@@ -56,3 +56,19 @@ def test_a_plain_board_saves_and_loads_with_its_style_and_colour():
     assert (again.style, again.color) == ("plain", "#1e5a8a")
     with pytest.raises(ValueError, match="plain"):
         PCB(style="fancy")
+
+
+def test_a_fibre_array_takes_fibres_at_its_tails():
+    from optodraw import FiberArray, FiberSwitch
+
+    array = FiberArray(count=4)
+    ports = array.ports()
+    assert set(ports) == {"o1", "o2", "o3", "o4", "f1", "f2", "f3", "f4"}
+    tail, face = ports["f2"], ports["o2"]
+    assert tail.orientation_deg == 180.0 and tail.kind == "fiber"
+    assert tail.center.y == pytest.approx(face.center.y)                     # each fibre runs straight through
+    assert tail.center.x == pytest.approx(-(array.LENGTH / 2.0 + array.STUB) * array.pitch)
+    scene = Scene(width=120, height=60, platform="mixed")
+    switch = scene.add(FiberSwitch(center=(-30, 0), outputs=4))
+    scene.add(array)
+    scene.route((switch, "o1"), (array, "f1"), kind="fiber")                  # a fibre ends on the array

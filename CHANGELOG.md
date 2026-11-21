@@ -6,6 +6,8 @@ All notable changes to Optodraw are documented here.
 
 ### Added
 
+- `FiberArray` has fibre ports `f1` to `fN` at the ends of its fibres, so a fibre route can end on the array, as
+  the fibres of a switch or a laser do on a packaged chip.
 - `FiberSwitch(outputs=N, state=k)`: a 1 x N fibre switch, drawn as a box with a switch arm in 1D, 2D and TikZ, a
   module with a lead per output in 3D; the light leaves by output `state`.
 - `spectrum(..., inputs=[InputSignal("port:<id>:<port>")])` brings light in at a port, as the 3D light player

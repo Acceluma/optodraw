@@ -21,6 +21,7 @@
   \foreach \odi in {1,...,\odn} {
     \pgfmathsetmacro\ody{(\odi-(\odn+1)/2)*0.12}
     \draw[od fibre] (-1.2,\ody) -- (-0.72,\ody);
+    \odport[fiber]{f\odi}{-1.2,\ody}
   }
   \draw[od fabase] (-0.72,-\odw) rectangle (0.72,\odw);
   \draw[od falid] (-0.216,-\odlw) rectangle (0.72,\odlw);

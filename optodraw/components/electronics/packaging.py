@@ -809,9 +809,15 @@ class FiberArray(Component):
         return [(i - (self.count - 1) / 2.0) * self.pitch for i in range(self.count)]
 
     def ports(self) -> dict[str, Port]:
-        x = self.LENGTH * self.pitch / 2.0
-        return {f"o{i + 1}": Port(f"o{i + 1}", Vec3(x, y, 0.0), orientation_deg=0.0, width=self.pitch, kind="fiber")
-                for i, y in enumerate(self._rows())}
+        """``o1`` to ``oN`` on the polished face, toward the chip; ``f1`` to ``fN`` at the ends of the fibres behind
+        the block, where fibre routes join them."""
+
+        x, tail = self.LENGTH * self.pitch / 2.0, (self.LENGTH / 2.0 + self.STUB) * self.pitch
+        rows = list(enumerate(self._rows(), 1))
+        return {**{f"o{i}": Port(f"o{i}", Vec3(x, y, 0.0), orientation_deg=0.0, width=self.pitch, kind="fiber")
+                   for i, y in rows},
+                **{f"f{i}": Port(f"f{i}", Vec3(-tail, y, 0.0), orientation_deg=180.0, width=self.pitch, kind="fiber")
+                   for i, y in rows}}
 
     def symbol_1d(self) -> tuple[str, dict[str, Any]]:
         return "fiberarray", {"count": self.count}
