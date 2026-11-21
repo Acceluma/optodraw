@@ -47,6 +47,7 @@ Play tour moves the camera from device to device and slows at each stop. Save th
 
 ```python
 scene.render_tour_video("tour.mp4", look="light", tour="auto", width=1920, height=1080, fps=30)
+scene.render_light_image("light.png", time=2.0)   # one frame of the light, no captions or labels: for a paper
 ```
 
 MP4 needs ffmpeg. Without it the video is WebM, in real time.

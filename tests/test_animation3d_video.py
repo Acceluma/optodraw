@@ -123,3 +123,40 @@ def test_a_failed_render_leaves_no_partial_file_and_keeps_an_earlier_video(tmp_p
     with pytest.raises(RuntimeError, match="frame failed"):
         render_video(_chip(), out, tour=_two_seconds(), **SMALL)
     assert list(tmp_path.iterdir()) == []
+
+
+def _mzi_with_heater(power_mw: float) -> Scene:
+    """A laser into an MZI with a detector on each output; the heater power sits in the scene, as the editor saves it."""
+
+    scene = Scene(width=600, height=200, platform="on_chip")
+    laser = scene.add(build_component("OnChipLaser", center=(-200, 0)))
+    mzi = scene.add(build_component("MZI", center=(0, 0)))
+    top = scene.add(build_component("OnChipPhotodetector", center=(200, 40)))
+    bottom = scene.add(build_component("OnChipPhotodetector", center=(200, -40)))
+    scene.route((laser, "o1"), (mzi, "o1"), kind="waveguide")
+    scene.route((mzi, "o3"), (top, "o1"), kind="waveguide")
+    scene.route((mzi, "o4"), (bottom, "o1"), kind="waveguide")
+    scene.leave_open(mzi, "o2", "h1", "h2")
+    scene.metadata["animation"] = {"look": "light", "params": {"heater:mzi1": power_mw}}
+    return scene
+
+
+@needs_chrome
+@pytest.mark.filterwarnings("ignore:.*unconnected port:RuntimeWarning")
+def test_a_light_image_is_one_png_at_its_size_and_the_same_twice(tmp_path):
+    from PIL import Image
+
+    a = _chip().render_light_image(tmp_path / "a.png", time=1.0, width=320, height=200, scale=1.0)
+    b = _chip().render_light_image(tmp_path / "b.png", time=1.0, width=320, height=200, scale=1.0)
+    assert a == tmp_path / "a.png" and Image.open(a).size == (320, 200)
+    assert a.read_bytes() == b.read_bytes()
+    early = _chip().render_light_image(tmp_path / "early.png", time=0.2, width=320, height=200, scale=1.0)
+    assert early.read_bytes() != a.read_bytes()            # the light moves: another time is another frame
+
+
+@needs_chrome
+@pytest.mark.filterwarnings("ignore:.*unconnected port:RuntimeWarning")
+def test_a_light_image_follows_the_heater_power_saved_in_the_scene(tmp_path):
+    cold = _mzi_with_heater(0.0).render_light_image(tmp_path / "cold.png", width=320, height=200, scale=1.0)
+    hot = _mzi_with_heater(20.0).render_light_image(tmp_path / "hot.png", width=320, height=200, scale=1.0)
+    assert cold.read_bytes() != hot.read_bytes()          # pi apart: the light leaves by the other output

@@ -194,6 +194,47 @@ def render_video(scene: Any, path: str | Path, *, look: str = "light", tour: str
     return out
 
 
+def render_light_image(scene: Any, path: str | Path, *, time: float = 2.0, look: str = "light",
+                       params: dict | None = None, inputs: list | None = None, width: int = 1600, height: int = 1000,
+                       scale: float = 2.0, chrome: str | None = None) -> Path:
+    """Save one frame of the 3D light of ``scene`` as a PNG: the light player's wide view at ``time`` seconds,
+    ``width`` x ``height`` times ``scale`` pixels, with no captions and no labels (a figure's caption carries the
+    words). The page is the one ``render_video`` records, seeded, so the same scene gives the same pixels. A failed
+    render leaves no file at ``path`` and keeps any earlier file there. Returns ``path``."""
+
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    width, height = int(width), int(height)
+    if width < 16 or height < 16:
+        raise ValueError("width and height must be at least 16 pixels")
+    out = Path(path)
+    html = ThreeJsRenderer(scene, look=look, params=params, inputs=inputs, tour_drives=True, tour=Tour([]),
+                           show_labels=False, video={"width": width, "height": height, "fps": 30}).render()
+    html = html.replace("</style>", "#od-captions { display: none !important; }\n</style>", 1)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="optodraw-light-") as folder:
+        page = Path(folder) / "scene.html"
+        page.write_text(html, encoding="utf-8")
+        pipe = _Pipe(chrome or find_chrome(), Path(folder) / "profile", width, height)
+        try:
+            target = pipe.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            session = pipe.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            pipe.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": height, "deviceScaleFactor": float(scale), "mobile": False}, session)
+            pipe.call("Page.navigate", {"url": page.as_uri()}, session)
+            _wait_ready(pipe, session)
+            _evaluate(pipe, session, f"(odLight.frameAt({float(time)!r}), new Promise((r) => "
+                      "requestAnimationFrame(() => r(1))))", timeout=FRAME_TIMEOUT_S, wait=True)
+            png = base64.b64decode(pipe.call("Page.captureScreenshot", {"format": "png"}, session,
+                                             timeout=FRAME_TIMEOUT_S)["data"])
+        finally:
+            pipe.close()
+    part = out.with_name(out.name + ".part")
+    part.write_bytes(png)
+    part.replace(out)
+    return out
+
+
 def _record_frames(pipe: _Pipe, session: str, ffmpeg: str, out: Path, folder: Path, seconds: float, fps: int,
                    kept: Path | None, progress: Callable[[int, int], None] | None) -> None:
     """Draw frame ``i`` at ``i / fps``, screenshot it and stream it to ffmpeg."""

@@ -325,6 +325,19 @@ class Scene:
             options.setdefault(name, value)
         return render_video(display_scene(self, "3d"), path, **options)
 
+    def render_light_image(self, path: str, **options) -> Path:
+        """Save one frame of the 3D light as a PNG (``render_tour_video`` saves the whole tour): the wide view at
+        ``time`` seconds (2), ``width`` x ``height`` (1600 x 1000) times ``scale`` (2) pixels, no captions, no labels.
+        ``look``, ``params`` and ``inputs`` follow ``metadata["animation"]`` unless given. Needs Chrome, Chromium or Edge."""
+        from optodraw.animation3d.payload import animation_settings
+        from optodraw.animation3d.video import render_light_image
+        from optodraw.core.view_layout import display_scene
+
+        look, params, inputs = animation_settings(self.metadata)
+        for name, value in (("look", look), ("params", params), ("inputs", inputs)):
+            options.setdefault(name, value)
+        return render_light_image(display_scene(self, "3d"), path, **options)
+
     def render_3d_image(self, filename: str, *, background: str = "none",
                         camera: str | tuple[float, float, float] = "isometric",
                         width: int = 1600, height: int = 1000, scale: float = 2.0, labels: bool = False,
