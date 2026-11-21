@@ -62,9 +62,11 @@ def ended_power(result: Any) -> dict[str, float]:
     return power
 
 
-def spectrum(scene: Any, *, start_nm: float, stop_nm: float, points: int, params: dict | None = None) -> Spectrum:
+def spectrum(scene: Any, *, start_nm: float, stop_nm: float, points: int, params: dict | None = None,
+             inputs: list | None = None) -> Spectrum:
     """The steady power at every output at ``points`` wavelengths from ``start_nm`` to ``stop_nm``, evenly spaced.
-    ``params`` are the solver's params; ``"wavelength"`` is set at each point."""
+    ``params`` are the solver's params; ``"wavelength"`` is set at each point. ``inputs`` (``InputSignal``) bring
+    light in at ports, as the 3D light player takes them: a chip with no laser of its own."""
 
     if points < 1:
         raise AnimationError(f"a spectrum needs one point or more, not {points}")
@@ -74,7 +76,7 @@ def spectrum(scene: Any, *, start_nm: float, stop_nm: float, points: int, params
     reached: set[str] = set()
     for k, wl in enumerate(wavelengths):
         # floor 0: every output keeps its record at every point, however dark, so each key has every value
-        result = steady_state(graph, {**(params or {}), "wavelength": float(wl)}, floor=0.0)
+        result = steady_state(graph, {**(params or {}), "wavelength": float(wl)}, floor=0.0, inputs=inputs or ())
         for key, value in ended_power(result).items():
             power.setdefault(key, np.zeros(len(wavelengths)))[k] += value
             reached.add(key.split(":", 1)[0])

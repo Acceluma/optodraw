@@ -91,3 +91,17 @@ def test_a_plot_target_on_a_chip_detector_port_gives_its_received_power():
     assert by_port == pytest.approx(by_part)
 
 
+
+
+def test_a_spectrum_takes_light_into_a_port_when_the_scene_has_no_source():
+    from optodraw.animation_engine import spectrum
+    from optodraw.animation_engine.inputs import InputSignal
+
+    scene = optodraw.Scene(width=300, height=120, platform="on_chip")
+    scene.add(optodraw.MZI(center=(0, 0)))                    # no laser: the light comes in at o1
+    light = [InputSignal("port:mzi1:o1")]
+    cold = spectrum(scene, start_nm=1550, stop_nm=1550, points=1, inputs=light)
+    hot = spectrum(scene, start_nm=1550, stop_nm=1550, points=1, inputs=light, params={"heater:mzi1": 20.0})
+    out = ("mzi1:o3", "mzi1:o4")
+    assert sum(cold.power[k][0] for k in out) == pytest.approx(1.0, rel=1e-6)
+    assert [cold.power[k][0] for k in out] == pytest.approx([hot.power[k][0] for k in reversed(out)], abs=1e-9)

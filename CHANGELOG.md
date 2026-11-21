@@ -6,6 +6,9 @@ All notable changes to Optodraw are documented here.
 
 ### Added
 
+- `spectrum(..., inputs=[InputSignal("port:<id>:<port>")])` brings light in at a port, as the 3D light player
+  does, so a chip with no laser of its own has a spectrum.
+- A docs example: light through the Clements mesh, in at mode 1 and out at mode 5, set by the heater powers.
 - `scene.render_light_image("light.png", time=2.0)` saves one frame of the 3D light as a PNG, with no captions and no
   labels: the frame the tour video shows at that time, for a figure.
 - `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
