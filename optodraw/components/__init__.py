@@ -34,6 +34,7 @@ from optodraw.components.optics import (
 	FiberCirculator,
 	FiberCoupler,
 	FiberSpool,
+	FiberSwitch,
 	VariableAttenuator,
 	Iris,
 	Pinhole,

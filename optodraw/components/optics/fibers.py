@@ -488,6 +488,73 @@ class FiberCoupler(Component):
         return _optical_metadata("fiber_coupler", ratio=self.ratio)
 
 
+class FiberSwitch(Component):
+    """A 1 x N fibre switch: the light from ``in`` leaves by output ``state`` (``o1`` to ``oN``); the others stay
+    dark. ``o1`` is the lowest output; the outputs are 0.075 ``length`` apart, as the symbol draws them."""
+
+    component_type = "FiberSwitch"
+    lies_on_table = True
+
+    def __init__(self, center=(0, 0), angle=0, outputs=4, state=1, length=40.0, **kwargs):
+        if int(outputs) < 2:
+            raise ValueError("a switch needs two outputs or more")
+        if not 1 <= int(state) <= int(outputs):
+            raise ValueError(f"state must name an output from 1 to {int(outputs)}")
+        self.outputs, self.state = int(outputs), int(state)
+        self.length = float(length)
+        self.port_pitch = 0.12 * self.length / 1.6       # the symbol's output pitch, at the part's scale
+        _set_common_free_space_fields(self, center, angle, kwargs, color=_HOUSING, opacity=1.0, material_preset="plastic")
+
+    def _y(self, k: int) -> float:
+        return (k - (self.outputs + 1) / 2.0) * self.port_pitch
+
+    @property
+    def _box(self) -> tuple[float, float]:
+        """Half the width and half the height of the body, as in the symbol (x 0.3 of 0.8, one pitch over the fibres)."""
+
+        return 0.3 * self.length / 1.6, (self.outputs / 2.0 + 0.5) * self.port_pitch
+
+    def ports(self) -> dict[str, Port]:
+        half = self.length / 2.0
+        return {"in": _fibre_port("in", -half, 0.0, 180.0),
+                **{f"o{k}": _fibre_port(f"o{k}", half, self._y(k), 0.0) for k in range(1, self.outputs + 1)}}
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(outputs=self.outputs, state=self.state, length=self.length)
+        return data
+
+    def symbol_1d(self) -> tuple[str, dict[str, Any]]:
+        return "fiberswitch", {"count": self.outputs}
+
+    def geometry_2d(self) -> dict[str, Any]:
+        half, (bx, by), s = self.length / 2.0, self._box, self.length / 1.6
+        pivot, contact = -0.12 * s, 0.18 * s
+        return {"type": "group", "children": [
+            _fibre_line(-half, 0.0, -bx, 0.0), *[_fibre_line(bx, self._y(k), half, self._y(k))
+                                                for k in range(1, self.outputs + 1)],
+            {"type": "rect", "cx": 0.0, "cy": 0.0, "w": 2.0 * bx, "h": 2.0 * by, "fill": self.color,
+             "stroke": "#94a3b8", "stroke_width": 0.2},
+            {"type": "line", "x1": pivot, "y1": 0.0, "x2": contact, "y2": self._y(self.state), "stroke": "#334155",
+             "stroke_width": 0.3},
+            {"type": "circle", "cx": pivot, "cy": 0.0, "r": 0.03 * s, "fill": "#334155"}]}
+
+    def geometry_3d(self) -> dict[str, Any]:
+        """The switch module lying on the table: one lead in, a lead out for each output, each from its boot."""
+
+        half, (bx, by) = self.length / 2.0, self._box
+        height = 0.25 * self.length / 1.6
+        leads = [_boot_x(-bx, -1.0), _lead_x(-half, -bx - _BOOT_L)]
+        for k in range(1, self.outputs + 1):
+            z = -self._y(k)
+            leads += [_cylinder_along_x(0.9, _BOOT_L, _BOOT_3D, position=[bx + _BOOT_L / 2.0, LEAD_HEIGHT, z]),
+                      _lead_x(bx + _BOOT_L, half, z)]
+        return {"shape": "group", "children": [_box_3d(2.0 * bx, 2.0 * by, height, _BODY_3D), *leads]}
+
+    def physics_metadata(self) -> dict[str, Any]:
+        return _optical_metadata("fiber_switch", outputs=self.outputs, state=self.state)
+
+
 class FiberSpool(Component):
     """A spool of fibre: a delay line or a fibre link of ``fiber_length_km``."""
 

@@ -72,6 +72,7 @@ from optodraw.components.optics.fibers import (
 	FiberCirculator,
 	FiberCoupler,
 	FiberSpool,
+	FiberSwitch,
 	VariableAttenuator,
 )
 from optodraw.components.optics.apertures_spectroscopy import (
@@ -143,6 +144,7 @@ __all__ = [
 	"FiberCirculator",
 	"FiberCoupler",
 	"FiberSpool",
+	"FiberSwitch",
 	"VariableAttenuator",
 	"Iris",
 	"Pinhole",

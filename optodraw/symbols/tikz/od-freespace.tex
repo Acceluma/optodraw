@@ -64,6 +64,28 @@
       -- (0.25,\ods*0.04) .. controls (0.45,\ods*0.04) and (0.55,\ods*0.2) .. (0.8,\ods*0.2);}
   \odport[fiber]{in1}{-0.8,0.2}\odport[fiber]{in2}{-0.8,-0.2}\odport[fiber]{out1}{0.8,0.2}\odport[fiber]{out2}{0.8,-0.2}
 }}}
+% A 1 x N fibre switch: one fibre in, an arm on a pivot that picks one of the count fibres out.
+\tikzset{pics/od fiberswitch/.default={}, pics/od fiberswitch/.style={code={
+  \pgfkeys{/od/.cd,#1}\gdef\odportlist{}
+  \pgfmathtruncatemacro\odn{\odget{count}}
+  \pgfmathsetmacro\odh{(\odn+1)*0.06}
+  \pgfmathsetmacro\odarm{(floor(\odn/2)+1-(\odn+1)/2)*0.12}
+  \draw[od fibre] (-0.8,0) -- (-0.3,0);
+  \foreach \odi in {1,...,\odn} {
+    \pgfmathsetmacro\ody{(\odi-(\odn+1)/2)*0.12}
+    \draw[od fibre] (0.3,\ody) -- (0.8,\ody);
+  }
+  \draw[od paint={od el, fill=white}{od hair, draw=ods500, top color=ods300, bottom color=ods500, od shadow},
+        rounded corners=0.04cm] (-0.3,-\odh) rectangle (0.3,\odh);
+  \draw[od el] (-0.3,0) -- (-0.12,0) -- (0.18,\odarm);
+  \fill (-0.12,0) circle [radius=0.025];
+  \foreach \odi in {1,...,\odn} {
+    \pgfmathsetmacro\ody{(\odi-(\odn+1)/2)*0.12}
+    \draw[od el] (0.18,\ody) -- (0.3,\ody);
+    \odport[fiber]{o\odi}{0.8,\ody}
+  }
+  \odport[fiber]{in}{-0.8,0}
+}}}
 % A spool seen from above: the flange, the windings of fibre, the hub.
 \tikzset{pics/od spool/.default={}, pics/od spool/.style={code={
   \pgfkeys{/od/.cd,#1}\gdef\odportlist{}

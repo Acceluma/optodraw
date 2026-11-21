@@ -12,6 +12,7 @@ FIBRE_PARTS = {
     "FiberCirculator": {"p1", "p2", "p3"},
     "FiberCoupler": {"in1", "in2", "out1", "out2"},
     "FiberSpool": {"in", "out"},
+    "FiberSwitch": {"in", "o1", "o2", "o3", "o4"},
     "VariableAttenuator": {"in", "out"},
 }
 
@@ -25,8 +26,25 @@ def test_the_coupler_and_the_spool_keep_their_numbers():
         optodraw.FiberCoupler(ratio=1.5)
 
 
+def test_a_1xn_switch_draws_every_output_and_sends_the_light_to_its_state():
+    from optodraw.animation_engine import spectrum
+    from optodraw.animation_engine.inputs import InputSignal
+
+    switch = optodraw.FiberSwitch(outputs=20, state=7)
+    assert set(switch.ports()) == {"in", *(f"o{k}" for k in range(1, 21))}
+    scene = optodraw.Scene(width=100, height=120, platform="free_space")
+    scene.add(switch)
+    assert "od fiberswitch" in scene.render_tikz(view="1d")            # its own symbol, not a labelled box
+    scene.render_tikz(strict=True)                                      # the 2D view draws in TikZ, no fallback
+    light = [InputSignal("port:fiberswitch1:in")]
+    power = spectrum(scene, start_nm=1550, stop_nm=1550, points=1, inputs=light).power
+    assert power["fiberswitch1:o7"][0] == pytest.approx(1.0)
+    with pytest.raises(ValueError):
+        optodraw.FiberSwitch(outputs=4, state=5)
+
+
 # ---------------------------------------------------------------- 3D: fibre parts lie on the table
-FIBRE_3D = ["FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberSpool", "VariableAttenuator",
+FIBRE_3D = ["FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberSpool", "FiberSwitch", "VariableAttenuator",
             "PolarizationController", "SNSPD"]
 
 

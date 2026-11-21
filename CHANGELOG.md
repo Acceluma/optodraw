@@ -6,6 +6,8 @@ All notable changes to Optodraw are documented here.
 
 ### Added
 
+- `FiberSwitch(outputs=N, state=k)`: a 1 x N fibre switch, drawn as a box with a switch arm in 1D, 2D and TikZ, a
+  module with a lead per output in 3D; the light leaves by output `state`.
 - `spectrum(..., inputs=[InputSignal("port:<id>:<port>")])` brings light in at a port, as the 3D light player
   does, so a chip with no laser of its own has a spectrum.
 - A docs example: light through the Clements mesh, in at mode 1 and out at mode 5, set by the heater powers.

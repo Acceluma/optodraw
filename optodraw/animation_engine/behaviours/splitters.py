@@ -206,6 +206,19 @@ class Circulator(Behaviour):
         return port == "p3"                       # light that comes back into p3 is absorbed
 
 
+@register("FiberSwitch")
+class Switch(Behaviour):
+    """1 x N: the input goes to output ``state`` and that output back to the input; the other outputs are dark."""
+
+    def transfers(self, part, sid, in_port, wavelength_nm, params):
+        chosen = f"o{part.state}"
+        out = chosen if in_port == "in" else "in" if in_port == chosen else None
+        return [Transfer(in_port, out, scalar(1.0), straight(part, in_port, out), index_of(part, in_port))] if out else []
+
+    def sinks(self, part, port):
+        return port not in ("in", f"o{part.state}")      # light into an output that is not chosen is lost
+
+
 @register("WaveguideCrossing")
 class Crossing(Behaviour):
     """Straight through: the output is the port facing the opposite way."""

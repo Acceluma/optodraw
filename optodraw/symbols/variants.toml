@@ -603,6 +603,17 @@ symbol = "fibercoupler"
 component = "FiberCoupler"
 
 [[variant]]
+symbol = "fiberswitch"
+params = { count = 4 }
+component = "FiberSwitch"
+
+[[variant]]
+symbol = "fiberswitch"
+params = { count = 8 }
+component = "FiberSwitch"
+args = { outputs = 8 }
+
+[[variant]]
 symbol = "spool"
 component = "FiberSpool"
 

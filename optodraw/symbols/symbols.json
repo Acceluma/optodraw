@@ -1,6 +1,6 @@
 {
  "version": 1,
- "source_hash": "bd0b8854798f51590b642fe78e6e211cfa25ff935fb1a723a813922b68eb43b7",
+ "source_hash": "d90f2b59d187792c76583b29a4caa84c0e0450b0bb2cf48fe556b76c09831690",
  "symbols": {
   "waveguide": {
    "symbol": "waveguide",
@@ -5503,6 +5503,116 @@
    },
    "component": "FiberCoupler",
    "args": {},
+   "also": []
+  },
+  "fiberswitch__count4": {
+   "symbol": "fiberswitch",
+   "params": {
+    "count": 4
+   },
+   "svg": "fiberswitch__count4.svg",
+   "svg2d": "fiberswitch__count4.2d.svg",
+   "width": 50.236144,
+   "height": 21.540134,
+   "origin": [
+    25.118,
+    10.77
+   ],
+   "ports": {
+    "o1": {
+     "x": 47.795,
+     "y": 15.872,
+     "kind": "fiber"
+    },
+    "o2": {
+     "x": 47.795,
+     "y": 12.471,
+     "kind": "fiber"
+    },
+    "o3": {
+     "x": 47.795,
+     "y": 9.069,
+     "kind": "fiber"
+    },
+    "o4": {
+     "x": 47.795,
+     "y": 5.668,
+     "kind": "fiber"
+    },
+    "in": {
+     "x": 2.441,
+     "y": 10.77,
+     "kind": "fiber"
+    }
+   },
+   "component": "FiberSwitch",
+   "args": {},
+   "also": []
+  },
+  "fiberswitch__count8": {
+   "symbol": "fiberswitch",
+   "params": {
+    "count": 8
+   },
+   "svg": "fiberswitch__count8.svg",
+   "svg2d": "fiberswitch__count8.2d.svg",
+   "width": 50.236144,
+   "height": 35.145883,
+   "origin": [
+    25.118,
+    17.573
+   ],
+   "ports": {
+    "o1": {
+     "x": 47.795,
+     "y": 29.478,
+     "kind": "fiber"
+    },
+    "o2": {
+     "x": 47.795,
+     "y": 26.077,
+     "kind": "fiber"
+    },
+    "o3": {
+     "x": 47.795,
+     "y": 22.675,
+     "kind": "fiber"
+    },
+    "o4": {
+     "x": 47.795,
+     "y": 19.274,
+     "kind": "fiber"
+    },
+    "o5": {
+     "x": 47.795,
+     "y": 15.872,
+     "kind": "fiber"
+    },
+    "o6": {
+     "x": 47.795,
+     "y": 12.471,
+     "kind": "fiber"
+    },
+    "o7": {
+     "x": 47.795,
+     "y": 9.069,
+     "kind": "fiber"
+    },
+    "o8": {
+     "x": 47.795,
+     "y": 5.668,
+     "kind": "fiber"
+    },
+    "in": {
+     "x": 2.441,
+     "y": 17.573,
+     "kind": "fiber"
+    }
+   },
+   "component": "FiberSwitch",
+   "args": {
+    "outputs": 8
+   },
    "also": []
   },
   "spool": {
