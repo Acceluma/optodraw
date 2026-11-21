@@ -2,6 +2,13 @@
 
 All notable changes to Optodraw are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a
+  document that inputs the library once can hold several figures.
+
 ## [0.10.1] (2026-11-18)
 
 ### Added

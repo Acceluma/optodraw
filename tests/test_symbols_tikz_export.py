@@ -53,6 +53,15 @@ def test_scene_render_tikz_takes_the_1d_view(tmp_path):
     assert "optodrawColor" in scene.render_tikz()               # the 2D export is as before
 
 
+def test_the_2d_export_leaves_the_library_out_when_asked():
+    from optodraw.symbols.art import library_tex
+
+    scene = _scene()
+    assert library_tex().rstrip() in scene.render_tikz()
+    without = scene.render_tikz(include_library=False)       # a document that inputs the library once
+    assert "od-core.tex" not in without and "\\begin{tikzpicture}" in without
+
+
 def test_a_label_is_written_where_the_layout_puts_it():
     from optodraw.symbols.schematic import build_schematic
     from optodraw.symbols.tikz_export import _cm

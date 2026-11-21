@@ -50,7 +50,7 @@ class TikzRenderer:
         body.extend(self._render_node(self.scene.root))
         body.append("\\end{tikzpicture}")
 
-        header = [library_tex().rstrip()] if self._uses_library else []
+        header = [library_tex().rstrip()] if self._uses_library and self.include_library else []
         for name, hex_color in self._colors.items():
             header.append(f"\\definecolor{{{name}}}{{HTML}}{{{hex_color[1:]}}}")
 
