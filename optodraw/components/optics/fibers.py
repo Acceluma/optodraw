@@ -525,7 +525,9 @@ class FiberSwitch(Component):
         return data
 
     def symbol_1d(self) -> tuple[str, dict[str, Any]]:
-        return "fiberswitch", {"count": self.outputs}
+        """The arm points at output ``state``; state 1 is the prebuilt symbol, another compiles once with LaTeX."""
+
+        return "fiberswitch", {"count": self.outputs, **({"state": self.state} if self.state != 1 else {})}
 
     def geometry_2d(self) -> dict[str, Any]:
         half, (bx, by), s = self.length / 2.0, self._box, self.length / 1.6

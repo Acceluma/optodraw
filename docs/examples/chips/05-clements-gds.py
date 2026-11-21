@@ -13,4 +13,5 @@ die, model = layout.build_scene(title="Clements mesh, GDS")
 # the cut: across the heater arm of the first MZI in column 1, at x = 145 um
 xs = cross_section(layout, "gdsfactory_generic", ((145, 32), (145, 53)))
 assert xs.check() == [], xs.check()
+assert not xs.regions["HEATER"].is_empty                                # the cut crosses the heater
 xs.svg()

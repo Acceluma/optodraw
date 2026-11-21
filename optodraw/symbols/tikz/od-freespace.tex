@@ -69,7 +69,7 @@
   \pgfkeys{/od/.cd,#1}\gdef\odportlist{}
   \pgfmathtruncatemacro\odn{\odget{count}}
   \pgfmathsetmacro\odh{(\odn+1)*0.06}
-  \pgfmathsetmacro\odarm{(floor(\odn/2)+1-(\odn+1)/2)*0.12}
+  \pgfmathsetmacro\odarm{(\odget{state}-(\odn+1)/2)*0.12}
   \draw[od fibre] (-0.8,0) -- (-0.3,0);
   \foreach \odi in {1,...,\odn} {
     \pgfmathsetmacro\ody{(\odi-(\odn+1)/2)*0.12}

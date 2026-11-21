@@ -43,6 +43,16 @@ def test_a_1xn_switch_draws_every_output_and_sends_the_light_to_its_state():
         optodraw.FiberSwitch(outputs=4, state=5)
 
 
+def test_the_switch_arm_points_at_the_output_the_light_takes():
+    def drawings(state):
+        scene = optodraw.Scene(width=100, height=80, platform="free_space")
+        scene.add(optodraw.FiberSwitch(outputs=4, state=state))
+        return scene.render_tikz(view="1d", include_library=False), scene.render_tikz(include_library=False)
+
+    assert all("state=3" in tikz for tikz in drawings(3))               # the 1D and the 2D pic both get the state
+    assert not any("state=" in tikz for tikz in drawings(1))            # the default draws the prebuilt symbol
+
+
 # ---------------------------------------------------------------- 3D: fibre parts lie on the table
 FIBRE_3D = ["FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberSpool", "FiberSwitch", "VariableAttenuator",
             "PolarizationController", "SNSPD"]

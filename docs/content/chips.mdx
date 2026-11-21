@@ -29,7 +29,7 @@ Nine modes, 36 MZIs, after Clements et al. (2016), Fig. 1b.
 - `steps=[{"x": ...}, {"y": ...}]`: the corners a route must pass, for a fold or a lane.
 - `kind="electrical"` or `kind="fiber"`: wires and fibres between electrical or fibre ports.
 - `scene.leave_open(part, "e1")`: a port the paper leaves open. A `SignalArrow` at a port marks the light.
-- `render_physical=True`: draw a part at its true size instead of its schematic size.
+- `render_physical=True`: draw a part at its true size.
 
 ## What it supports
 
@@ -40,12 +40,14 @@ modulators, AWGs and star couplers, Bragg gratings, detectors, lasers and SOAs, 
 ## How it works
 
 Parts are drawn schematically by default: thin features are widened so they read on a page. Every chip part
-stands on one open process stack, the GDSFactory generic one: the slab and the doping share the core's base,
-contacts rise from the slab to M1, and pads sit on top. In a schematic the oxide is drawn thinner; a scene
-with a foundry stack uses its heights. Routes attach to ports, never to the art. Render a layout and look before you call it done: a crossing route or an open port still draws cleanly.
+stands on one open process stack, the GDSFactory generic one. A scene with a foundry stack uses its heights. Routes attach to ports, never to the art. Render a layout and look: a crossing route or an open port still draws cleanly.
 
 ## References
 
+- Clements, W. R. et al. Optimal design for universal multiport interferometers. *Optica* 3, 1460 (2016).
+  [doi:10.1364/OPTICA.3.001460](https://doi.org/10.1364/OPTICA.3.001460)
+- Taballione, C. et al. 20-mode universal quantum photonic processor. *Quantum* 7, 1071 (2023), CC BY 4.0.
+  [doi:10.22331/q-2023-08-01-1071](https://doi.org/10.22331/q-2023-08-01-1071)
 - Borghi, M., Trenti, A. and Pavesi, L. Four wave mixing control in a photonic molecule made by silicon
   microring resonators. *Sci. Rep.* 9, 408 (2019). [doi:10.1038/s41598-018-36694-5](https://doi.org/10.1038/s41598-018-36694-5)
 - Wolf, S. et al. Silicon-organic hybrid (SOH) Mach-Zehnder modulators for 100 Gbit/s on-off keying.

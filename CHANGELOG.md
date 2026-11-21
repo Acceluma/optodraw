@@ -8,8 +8,8 @@ All notable changes to Optodraw are documented here.
 
 - `FiberArray` has fibre ports `f1` to `fN` at the ends of its fibres, so a fibre route can end on the array, as
   the fibres of a switch or a laser do on a packaged chip.
-- `FiberSwitch(outputs=N, state=k)`: a 1 x N fibre switch, drawn as a box with a switch arm in 1D, 2D and TikZ, a
-  module with a lead per output in 3D; the light leaves by output `state`.
+- `FiberSwitch(outputs=N, state=k)`: a 1 x N fibre switch, drawn as a box whose switch arm points at output `state`
+  in 1D, 2D and TikZ, a module with a lead per output in 3D; the light leaves by output `state`.
 - `spectrum(..., inputs=[InputSignal("port:<id>:<port>")])` brings light in at a port, as the 3D light player
   does, so a chip with no laser of its own has a spectrum.
 - A docs example: light through the Clements mesh, in at mode 1 and out at mode 5, set by the heater powers.
@@ -18,7 +18,7 @@ All notable changes to Optodraw are documented here.
 - A docs example: the same mesh as a GDS in the gdsfactory generic PDK (`docs/examples/chips/data/clements_gds.py`
   makes it), its die and a cross-section across one heater.
 - `scene.render_light_image("light.png", time=2.0)` saves one frame of the 3D light as a PNG, with no captions and no
-  labels: the frame the tour video shows at that time, for a figure.
+  labels: the light player's wide view at that time, for a figure.
 - `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
   and labels as `export_figure` frames it, with the labels at that size in the document's font.
 

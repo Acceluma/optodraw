@@ -72,3 +72,14 @@ def test_a_fibre_array_takes_fibres_at_its_tails():
     switch = scene.add(FiberSwitch(center=(-30, 0), outputs=4))
     scene.add(array)
     scene.route((switch, "o1"), (array, "f1"), kind="fiber")                  # a fibre ends on the array
+
+
+def test_light_into_a_fibre_of_the_array_leaves_at_its_face():
+    from optodraw import FiberArray
+    from optodraw.animation_engine import spectrum
+    from optodraw.animation_engine.inputs import InputSignal
+
+    scene = Scene(width=60, height=40, platform="mixed")
+    scene.add(FiberArray(count=4))
+    power = spectrum(scene, start_nm=1550, stop_nm=1550, points=1, inputs=[InputSignal("port:fiberarray1:f2")]).power
+    assert {port: round(float(p[0]), 6) for port, p in power.items() if p[0] > 0} == {"fiberarray1:o2": 1.0}

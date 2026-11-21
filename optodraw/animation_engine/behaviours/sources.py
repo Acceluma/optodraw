@@ -8,7 +8,7 @@ import math
 from ..errors import AnimationError
 from ..signals import linear, scalar
 from . import Behaviour, Emission, Transfer, register
-from .geometry import index_of, optical_path_points
+from .geometry import index_of, optical_path_points, straight
 
 
 @register("Laser", "Lamp", "FrequencyComb")
@@ -125,6 +125,21 @@ class TransmitterSource(Source):
         return [dataclasses.replace(emission, port="opt_out") for emission in super().emissions(part, sid, params)]
 
 
-@register("FiberArray", "OpticalIOBank")
+@register("OpticalIOBank")
 class ChipExit(Sink):
     """The light leaves the chip here, into fibres the drawing does not follow: it ends at the port it reaches."""
+
+
+@register("FiberArray")
+class FibreArray(Sink):
+    """Light into the end of fibre ``fN`` runs through the block and leaves at its face ``oN``, toward the chip. Light
+    that reaches the face from the chip ends there, as before the fibre ends had ports."""
+
+    def transfers(self, part, sid, in_port, wavelength_nm, params):
+        if not in_port.startswith("f"):
+            return []
+        out = "o" + in_port[1:]
+        return [Transfer(in_port, out, scalar(1.0), straight(part, in_port, out), index_of(part, in_port))]
+
+    def sinks(self, part, port):
+        return port.startswith("o")

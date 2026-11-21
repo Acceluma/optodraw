@@ -378,8 +378,10 @@ def lookup(component: Any, request: tuple[str, dict[str, Any]] | None = None) ->
         if compiled is not None and _kinds(compiled[0]) == wanted:
             return _symbol(*compiled, exact=True, source="compiled")
         near = _nearest(name, params, wanted)
-        if near is not None:
-            return _symbol(*near, exact=False, source="nearest")
+        if near is not None:                      # the SVG of the nearest variant; TikZ gets the asked params,
+            from dataclasses import replace                           # the reader's LaTeX draws them exactly
+
+            return replace(_symbol(*near, exact=False, source="nearest"), params=dict(params))
     return _block(component)
 
 
