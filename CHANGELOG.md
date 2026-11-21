@@ -4,6 +4,11 @@ All notable changes to Optodraw are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
+  and labels as `export_figure` frames it, with the labels at that size in the document's font.
+
 ### Fixed
 
 - `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a

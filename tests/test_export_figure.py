@@ -82,3 +82,14 @@ def test_with_neither_cairo_nor_a_browser_the_pdf_error_names_both(tmp_path, mon
     monkeypatch.setenv("OPTODRAW_CHROME", str(tmp_path / "no-browser"))
     with pytest.raises(RuntimeError, match="Chrome or Edge, or the cairo library"):
         svg_to_pdf('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', tmp_path / "x.pdf")
+
+
+def test_tikz_at_a_page_width_has_that_width_and_the_label_size():
+    tikz = _bench().render_tikz(width_mm=89.0, font_size_pt=8)
+    scale = float(re.search(r"\\begin\{tikzpicture\}\[[^\]]*\bscale=([0-9.]+)", tikz).group(1))   # pt per unit
+    box = re.search(r"\\useasboundingbox \(([-0-9.]+),([-0-9.]+)\) rectangle \(([-0-9.]+),([-0-9.]+)\)", tikz)
+    x0, _, x1, _ = (float(v) for v in box.groups())
+    assert (x1 - x0) * scale == pytest.approx(89.0 * 72.27 / 25.4, rel=1e-3)
+    for label in ("Laser", "PD"):
+        assert re.search(r"\\node\[[^\]]*font=\\fontsize\{8\}\{9\.6\}\\selectfont[^\]]*\] at \([^)]*\) \{" + label + r"\}",
+                         tikz), label

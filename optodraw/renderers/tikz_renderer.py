@@ -22,6 +22,8 @@ class TikzRenderer:
         ``scale`` controls the scene-unit to TikZ-point conversion used by
         callers that post-process coordinates. ``view="1d"`` selects compact
         monochrome component symbols instead of the default 2D geometry.
+        ``width_mm`` sizes the 2D drawing to that width on the page, framed on its content and labels as
+        ``export_figure`` frames it; ``font_size_pt`` sets the labels to that size (7 pt with ``width_mm``).
         """
 
         self.scene = scene
@@ -32,6 +34,10 @@ class TikzRenderer:
         self.view = view_keyword(kwargs, "TikZ view")
         self.include_library: bool = kwargs.get("include_library", True)
         self.strict: bool = kwargs.get("strict", False)
+        self.width_mm: float | None = kwargs.get("width_mm")
+        size = kwargs.get("font_size_pt", 7.0 if self.width_mm is not None else None)
+        self._font = f"\\fontsize{{{size:g}}}{{{1.2 * size:g}}}\\selectfont" if size else None
+        self._font_pt: float | None = size
         self.report = RenderReport()
         self._colors: dict[str, str] = {}
         self._uses_library = False                             # an art node needs the symbol library
@@ -46,7 +52,15 @@ class TikzRenderer:
         if self.view == "1d":
             return self._render_schematic(filename)
         self.beam_widths = drawn_widths([n for n in self.scene.walk() if isinstance(n, Beam)])
-        body = ["\\begin{tikzpicture}[x=1pt,y=1pt,line cap=round,line join=round]"]
+        picture = "x=1pt,y=1pt,line cap=round,line join=round"
+        frame = []
+        if self.width_mm is not None:
+            from optodraw.publication import _page_frame
+
+            box, mm_per_unit, _ = _page_frame(self.scene, float(self.width_mm), float(self._font_pt))
+            picture = f"x=1pt,y=1pt,scale={mm_per_unit * 72.27 / 25.4:.6g},line cap=round,line join=round"
+            frame = [f"\\useasboundingbox {self._fmt(box[0], box[1])} rectangle {self._fmt(box[2], box[3])};"]
+        body = ["\\begin{tikzpicture}[" + picture + "]", *frame]
         body.extend(self._render_node(self.scene.root))
         body.append("\\end{tikzpicture}")
 
@@ -92,6 +106,10 @@ class TikzRenderer:
             if existing == value:
                 return name
         return value
+
+    @property
+    def _font_option(self) -> str:
+        return f",font={self._font}" if self._font else ""
 
     def _fmt(self, x: float, y: float) -> str:
         return f"({x:.3f},{y:.3f})"
@@ -161,7 +179,7 @@ class TikzRenderer:
             anchor = {"start": "anchor=west,", "end": "anchor=east,"}.get(node.anchor, "")
             weight = "\\bfseries" if node.bold else ""
             if node.label and node.component_type != "Inset":
-                lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font=\\scriptsize{weight}] at "
+                lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font={self._font or "\\scriptsize"}{weight}] at "
                              f"{self._fmt(pos.x, pos.y)} {{{latex(node.label, self._latex_escape)}}};")
         elif node.label:
             from optodraw.renderers.labels import label_side, label_spot
@@ -170,12 +188,12 @@ class TikzRenderer:
             side = label_side(node)
             if side == "top":
                 label_offset = 8
-                lines.append(f"\\node[anchor=south] at {self._fmt(wpos.x, wpos.y + label_offset)} {{{latex(node.label, self._latex_escape)}}};")
+                lines.append(f"\\node[anchor=south{self._font_option}] at {self._fmt(wpos.x, wpos.y + label_offset)} {{{latex(node.label, self._latex_escape)}}};")
             else:
                 dx, dy = label_spot(node)
                 anchor = {"left": "east", "right": "west", "bottom": "north", "top-left": "south east",
                           "top-right": "south west", "bottom-left": "north east", "bottom-right": "north west"}[side]
-                lines.append(f"\\node[anchor={anchor}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{latex(node.label, self._latex_escape)}}};")
+                lines.append(f"\\node[anchor={anchor}{self._font_option}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{latex(node.label, self._latex_escape)}}};")
         return lines
 
     def _polyline(self, points: list[tuple[float, float, float]], color: str, width: float,

@@ -28,7 +28,7 @@ moves with its inset. `page.export("fig")` writes SVG, and PDF and PNG with the 
 | Call | Gives |
 |---|---|
 | `scene.render_svg("fig.svg")` | 2D drawing as SVG |
-| `scene.render_tikz("fig.tex", standalone=False)` | TikZ to `\input` in a paper |
+| `scene.render_tikz("fig.tex", standalone=False, width_mm=89, font_size_pt=8)` | TikZ to `\input` in a paper, at its width on the page |
 | `scene.export_figure("fig", width_mm=89)` | SVG, PDF and PNG at their size on the page |
 | `export_panels("fig", [[bench, "plot.svg"]], width_mm=183)` | Lettered panels from scenes, sections and files |
 | `"f_p, *k*, cm^2"` | Scripts and italics in any label |

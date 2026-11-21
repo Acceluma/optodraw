@@ -204,15 +204,13 @@ def _labelled(scene: Scene) -> list[Any]:
                                                                        "MetalRoute", "Inset"}]   # its label is a name
 
 
-def _fitted_svg(scene: Scene, options: dict[str, Any], *, width_mm: float) -> str:
-    """The 2D view framed on its content (labels included) and sized ``width_mm`` wide on the page, with the labels
-    at ``options["font_size_pt"]`` points on the page whatever the scene's units."""
-
-    import re
+def _page_frame(scene: Scene, width_mm: float, page_pt: float) -> tuple[tuple[float, float, float, float], float, float]:
+    """The frame of the 2D view on the page: its box in scene units (content and labels, labels at ``page_pt`` points
+    on the page), the mm per scene unit that makes it ``width_mm`` wide, and the label size the SVG renderer takes.
+    Insets are left at that print scale."""
 
     from optodraw.check import _label_box
 
-    page_pt = float(options.get("font_size_pt", 8.0))
     insets = [n for n in scene.walk() if getattr(n, "component_type", "") == "Inset"]
     for node in insets:                                  # one print state to start from: two exports of one scene
         node.set_print(1.0, page_pt)                     # give the same file; each pass asks a live source again
@@ -231,6 +229,16 @@ def _fitted_svg(scene: Scene, options: dict[str, Any], *, width_mm: float) -> st
         mm_per_unit = width_mm / (box[2] - box[0])
     for node in insets:
         node.set_print(mm_per_unit, page_pt)
+    return box, mm_per_unit, render_pt
+
+
+def _fitted_svg(scene: Scene, options: dict[str, Any], *, width_mm: float) -> str:
+    """The 2D view framed on its content (labels included) and sized ``width_mm`` wide on the page, with the labels
+    at ``options["font_size_pt"]`` points on the page whatever the scene's units."""
+
+    import re
+
+    box, mm_per_unit, render_pt = _page_frame(scene, width_mm, float(options.get("font_size_pt", 8.0)))
     width, height = box[2] - box[0], box[3] - box[1]
     original = scene.width, scene.height
     scene.width, scene.height = 2.0 * max(abs(box[0]), abs(box[2])), 2.0 * max(abs(box[1]), abs(box[3]))
