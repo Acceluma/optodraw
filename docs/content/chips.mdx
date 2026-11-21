@@ -19,6 +19,8 @@ Nine modes through 36 MZIs, after Clements et al. (2016), Fig. 1b.
 
 <!-- cell: chips/04-clements-light 3d -->
 
+<!-- cell: chips/05-clements-gds -->
+
 ## Options
 
 - `scene.route((a, "o2"), (b, "o1"), kind="waveguide", path_type="smooth")`: a waveguide with real bends.
@@ -38,8 +40,7 @@ modulators, AWGs and star couplers, Bragg gratings, detectors, lasers and SOAs, 
 Parts are drawn schematically by default: thin features are widened so they read on a page. Every chip part
 stands on one open process stack, the GDSFactory generic one: the slab and the doping share the core's base,
 contacts rise from the slab to M1, and pads sit on top. In a schematic the oxide is drawn thinner; a scene
-with a foundry stack uses its heights. Routes attach to ports, never to the art. Before you call a layout done, render it and look: a route that crosses another,
-or a port left open, still draws cleanly.
+with a foundry stack uses its heights. Routes attach to ports, never to the art. Render a layout and look before you call it done: a crossing route or an open port still draws cleanly.
 
 ## References
 
