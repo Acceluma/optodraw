@@ -18,7 +18,8 @@ All notable changes to Optodraw are documented here.
 - A docs example: the same mesh as a GDS in the gdsfactory generic PDK (`docs/examples/chips/data/clements_gds.py`
   makes it), its die and a cross-section across one heater.
 - `scene.render_light_image("light.png", time=2.0)` saves one frame of the 3D light as a PNG, with no captions and no
-  labels: the light player's wide view at that time, for a figure.
+  labels: the light player's wide view at that time, for a figure. It draws in the light world, so the parts show;
+  `world="night"` keeps the player's deep navy.
 - `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
   and labels as `export_figure` frames it, with the labels at that size in the document's font.
 

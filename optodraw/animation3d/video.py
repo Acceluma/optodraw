@@ -196,15 +196,19 @@ def render_video(scene: Any, path: str | Path, *, look: str = "light", tour: str
 
 def render_light_image(scene: Any, path: str | Path, *, time: float = 2.0, look: str = "light",
                        params: dict | None = None, inputs: list | None = None, width: int = 1600, height: int = 1000,
-                       scale: float = 2.0, chrome: str | None = None) -> Path:
+                       scale: float = 2.0, world: str = "light", chrome: str | None = None) -> Path:
     """Save one frame of the 3D light of ``scene`` as a PNG: the light player's wide view at ``time`` seconds,
     ``width`` x ``height`` times ``scale`` pixels, with no captions and no labels (a figure's caption carries the
-    words). The page is the one ``render_video`` records, seeded, so the same scene gives the same pixels. A failed
-    render leaves no file at ``path`` and keeps any earlier file there. Returns ``path``."""
+    words). The page is the one ``render_video`` records, seeded, so the same scene gives the same pixels. ``world``
+    is the 3D view's world: "light" (a light ground that shows the parts, for a figure), "dark", or "night" (the deep
+    navy the player takes while the light plays). A failed render leaves no file at ``path`` and keeps any earlier file
+    there. Returns ``path``."""
 
     from optodraw.renderers.threejs_renderer import ThreeJsRenderer
 
     width, height = int(width), int(height)
+    if world not in ("light", "dark", "night"):
+        raise ValueError(f"world {world!r}: give 'light', 'dark' or 'night'")
     if width < 16 or height < 16:
         raise ValueError("width and height must be at least 16 pixels")
     out = Path(path)
@@ -223,7 +227,10 @@ def render_light_image(scene: Any, path: str | Path, *, time: float = 2.0, look:
                       {"width": width, "height": height, "deviceScaleFactor": float(scale), "mobile": False}, session)
             pipe.call("Page.navigate", {"url": page.as_uri()}, session)
             _wait_ready(pipe, session)
-            _evaluate(pipe, session, f"(odLight.frameAt({float(time)!r}), new Promise((r) => "
+            # the first frame starts the light, which takes the night world; the world then set stays, and the
+            # second frame draws in it
+            frame = f"odLight.frameAt({float(time)!r})"
+            _evaluate(pipe, session, f"({frame}, __odWorld.apply('{world}'), {frame}, new Promise((r) => "
                       "requestAnimationFrame(() => r(1))))", timeout=FRAME_TIMEOUT_S, wait=True)
             png = base64.b64decode(pipe.call("Page.captureScreenshot", {"format": "png"}, session,
                                              timeout=FRAME_TIMEOUT_S)["data"])

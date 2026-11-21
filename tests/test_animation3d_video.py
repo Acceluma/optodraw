@@ -160,3 +160,18 @@ def test_a_light_image_follows_the_heater_power_saved_in_the_scene(tmp_path):
     cold = _mzi_with_heater(0.0).render_light_image(tmp_path / "cold.png", width=320, height=200, scale=1.0)
     hot = _mzi_with_heater(20.0).render_light_image(tmp_path / "hot.png", width=320, height=200, scale=1.0)
     assert cold.read_bytes() != hot.read_bytes()          # pi apart: the light leaves by the other output
+
+
+@needs_chrome
+@pytest.mark.filterwarnings("ignore:.*unconnected port:RuntimeWarning")
+def test_a_light_image_shows_the_parts_in_the_light_world_unless_it_asks_for_the_night(tmp_path):
+    from PIL import Image, ImageStat
+
+    def grey(path: Path) -> float:
+        return ImageStat.Stat(Image.open(path).convert("L")).mean[0]
+
+    light = _chip().render_light_image(tmp_path / "light.png", width=320, height=200, scale=1.0)
+    night = _chip().render_light_image(tmp_path / "night.png", world="night", width=320, height=200, scale=1.0)
+    assert grey(light) > grey(night) + 100                # a figure: light ground, lit parts; the player's navy night
+    with pytest.raises(ValueError, match="world"):
+        _chip().render_light_image(tmp_path / "x.png", world="sepia")
