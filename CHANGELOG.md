@@ -14,7 +14,8 @@ All notable changes to Optodraw are documented here.
   does, so a chip with no laser of its own has a spectrum.
 - A docs example: light through the Clements mesh, in at mode 1 and out at mode 5, set by the heater powers.
 - A docs example: a 20-mode processor on its test bench, after Taballione et al. (2023), Fig. 2: a laser, a 1 x 20
-  fibre switch, the packaged chip and 20 photodiodes, with the 20-mode mesh in an inset joined to the die.
+  fibre switch, the packaged chip and the photodiodes. Like the source it draws four of the 20 channels and dots for
+  the rest; the whole 20-mode mesh is in an inset joined to the die.
 - A docs example: the same mesh as a GDS in the gdsfactory generic PDK (`docs/examples/chips/data/clements_gds.py`
   makes it), its die and a cross-section across one heater.
 - `scene.render_light_image("light.png", time=2.0)` saves one frame of the 3D light as a PNG, with no captions and no
