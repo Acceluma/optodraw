@@ -84,12 +84,15 @@ def test_with_neither_cairo_nor_a_browser_the_pdf_error_names_both(tmp_path, mon
         svg_to_pdf('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', tmp_path / "x.pdf")
 
 
-def test_tikz_at_a_page_width_has_that_width_and_the_label_size():
-    tikz = _bench().render_tikz(width_mm=89.0, font_size_pt=8)
-    scale = float(re.search(r"\\begin\{tikzpicture\}\[[^\]]*\bscale=([0-9.]+)", tikz).group(1))   # pt per unit
+def test_tikz_at_a_page_width_has_the_frame_of_export_figure_and_the_label_size(tmp_path):
+    scene = _bench()
+    tikz = scene.render_tikz(width_mm=89.0, font_size_pt=8)
     box = re.search(r"\\useasboundingbox \(([-0-9.]+),([-0-9.]+)\) rectangle \(([-0-9.]+),([-0-9.]+)\)", tikz)
-    x0, _, x1, _ = (float(v) for v in box.groups())
-    assert (x1 - x0) * scale == pytest.approx(89.0 * 72.27 / 25.4, rel=1e-3)
+    x0, y0, x1, y1 = (float(v) for v in box.groups())
+    svg = scene.export_figure(tmp_path / "fig", width_mm=89.0, font_size_pt=8, formats=("svg",))["svg"].read_text()
+    vx, vy, vw, vh = (float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).split())
+    assert (x0, x1 - x0, -y1, y1 - y0) == pytest.approx((vx, vw, vy, vh), abs=2e-3)      # the same frame, labels in
     for label in ("Laser", "PD"):
         assert re.search(r"\\node\[[^\]]*font=\\fontsize\{8\}\{9\.6\}\\selectfont[^\]]*\] at \([^)]*\) \{" + label + r"\}",
                          tikz), label
+    assert "fontsize{7}" in scene.render_tikz(width_mm=89.0, font_size_pt=None)         # None takes the default

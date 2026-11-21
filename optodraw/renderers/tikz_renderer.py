@@ -35,7 +35,7 @@ class TikzRenderer:
         self.include_library: bool = kwargs.get("include_library", True)
         self.strict: bool = kwargs.get("strict", False)
         self.width_mm: float | None = kwargs.get("width_mm")
-        size = kwargs.get("font_size_pt", 7.0 if self.width_mm is not None else None)
+        size = kwargs.get("font_size_pt") or (7.0 if self.width_mm is not None else None)
         self._font = f"\\fontsize{{{size:g}}}{{{1.2 * size:g}}}\\selectfont" if size else None
         self._font_pt: float | None = size
         self.report = RenderReport()
@@ -179,7 +179,8 @@ class TikzRenderer:
             anchor = {"start": "anchor=west,", "end": "anchor=east,"}.get(node.anchor, "")
             weight = "\\bfseries" if node.bold else ""
             if node.label and node.component_type != "Inset":
-                lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font={self._font or "\\scriptsize"}{weight}] at "
+                font = self._font or "\\scriptsize"         # f-strings that nest quotes need Python 3.12; 3.10 is the floor
+                lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font={font}{weight}] at "
                              f"{self._fmt(pos.x, pos.y)} {{{latex(node.label, self._latex_escape)}}};")
         elif node.label:
             from optodraw.renderers.labels import label_side, label_spot
