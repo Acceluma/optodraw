@@ -473,7 +473,7 @@ class SvgRenderer:
         a part drawn mostly above its centre, like a weight bank over its bus,
         would otherwise carry its name inside the drawing."""
 
-        from optodraw.renderers.labels import label_side, label_spot
+        from optodraw.renderers.labels import label_side, label_spot, top_gap
 
         size = 3 * (self.font_size_pt / 8.0)
         if node.component_type in ANNOTATION_TYPES:
@@ -486,8 +486,8 @@ class SvgRenderer:
 
                 top = float(estimate_component_bounds(node)[3])
             except Exception:  # pragma: no cover - unknown geometry: keep the old gap
-                top = 0.0
-            x, y, anchor = 0, -max(top + 3.0, 8.0), "middle"   # an int: the default output keeps its bytes
+                top = 5.0
+            x, y, anchor = 0, -round(top + top_gap(self.font_size_pt), 2), "middle"
         else:                                      # beside or below: measured in the world, svg y runs down
             dx, dy = label_spot(node)
             below = side.startswith("bottom")

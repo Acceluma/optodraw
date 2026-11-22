@@ -400,7 +400,7 @@ def _label_box(node: Any, font_pt: float) -> tuple[float, float, float, float]:
 
     from optodraw.core.markup import plain
     from optodraw.layout import estimate_component_bounds
-    from optodraw.renderers.labels import label_side, label_spot
+    from optodraw.renderers.labels import label_side, label_spot, top_gap
 
     size = 3.0 * font_pt / 8.0
     width = len(plain(node.label)) * size * 0.62
@@ -411,7 +411,7 @@ def _label_box(node: Any, font_pt: float) -> tuple[float, float, float, float]:
     side = label_side(node)
     if side == "top":
         top = float(estimate_component_bounds(node)[3])
-        x, baseline, anchor = cx, cy + max(top + 3.0, 8.0), "middle"
+        x, baseline, anchor = cx, cy + top + top_gap(font_pt), "middle"
     else:
         dx, dy = label_spot(node)
         below = side.startswith("bottom")

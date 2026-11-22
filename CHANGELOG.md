@@ -28,6 +28,14 @@ All notable changes to Optodraw are documented here.
 
 - `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a
   document that inputs the library once can hold several figures.
+- A label above its part sits one text height past the top of the part, in SVG, PDF, PNG and TikZ. It sat at
+  least 8 units above the part's centre, so the name of a small part floated, and the TikZ export always used
+  8 units, so a tall part (an MZM with its electrodes) drew over its own name. On a page the gap follows the size
+  of the text.
+- The metal gap of a cross-section measures to the metal nearest the rib. It measured to the metal nearest in x,
+  often the top metal of a via stack, with an extension line down past the levels under it.
+- The Clements mesh example writes each mode number beside its own waveguide, and the beam expander example
+  writes the lens focal lengths below the lenses, clear of the laser's name.
 
 ## [0.10.1] (2026-11-18)
 

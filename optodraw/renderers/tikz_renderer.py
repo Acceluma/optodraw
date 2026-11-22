@@ -38,6 +38,7 @@ class TikzRenderer:
         size = kwargs.get("font_size_pt") or (7.0 if self.width_mm is not None else None)
         self._font = f"\\fontsize{{{size:g}}}{{{1.2 * size:g}}}\\selectfont" if size else None
         self._font_pt: float | None = size
+        self._label_pt = 8.0                                   # the label size in scene units, as the SVG takes it
         self.report = RenderReport()
         self._colors: dict[str, str] = {}
         self._uses_library = False                             # an art node needs the symbol library
@@ -57,7 +58,7 @@ class TikzRenderer:
         if self.width_mm is not None:
             from optodraw.publication import _page_frame
 
-            box, mm_per_unit, _ = _page_frame(self.scene, float(self.width_mm), float(self._font_pt))
+            box, mm_per_unit, self._label_pt = _page_frame(self.scene, float(self.width_mm), float(self._font_pt))
             picture = f"x=1pt,y=1pt,scale={mm_per_unit * 72.27 / 25.4:.6g},line cap=round,line join=round"
             frame = [f"\\useasboundingbox {self._fmt(box[0], box[1])} rectangle {self._fmt(box[2], box[3])};"]
         body = ["\\begin{tikzpicture}[" + picture + "]", *frame]
@@ -183,18 +184,14 @@ class TikzRenderer:
                 lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font={font}{weight}] at "
                              f"{self._fmt(pos.x, pos.y)} {{{latex(node.label, self._latex_escape)}}};")
         elif node.label:
-            from optodraw.renderers.labels import label_side, label_spot
+            from optodraw.renderers.labels import label_side, label_spot, top_gap
 
             wpos = node.world_position
             side = label_side(node)
-            if side == "top":
-                label_offset = 8
-                lines.append(f"\\node[anchor=south{self._font_option}] at {self._fmt(wpos.x, wpos.y + label_offset)} {{{latex(node.label, self._latex_escape)}}};")
-            else:
-                dx, dy = label_spot(node)
-                anchor = {"left": "east", "right": "west", "bottom": "north", "top-left": "south east",
-                          "top-right": "south west", "bottom-left": "north east", "bottom-right": "north west"}[side]
-                lines.append(f"\\node[anchor={anchor}{self._font_option}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{latex(node.label, self._latex_escape)}}};")
+            dx, dy = label_spot(node, gap=top_gap(self._label_pt)) if side == "top" else label_spot(node)
+            anchor = {"top": "base", "left": "east", "right": "west", "bottom": "north", "top-left": "south east",
+                      "top-right": "south west", "bottom-left": "north east", "bottom-right": "north west"}[side]
+            lines.append(f"\\node[anchor={anchor}{self._font_option}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{latex(node.label, self._latex_escape)}}};")
         return lines
 
     def _polyline(self, points: list[tuple[float, float, float]], color: str, width: float,

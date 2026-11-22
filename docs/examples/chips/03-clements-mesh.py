@@ -14,7 +14,7 @@ def clements(n):
 
     last = {}                                        # mode -> the part and port the light leaves by
     for mode in range(n):
-        coupler = mesh.add(EdgeCoupler(center=(-0.9 * STEP, y(mode)), label=str(mode + 1)))
+        coupler = mesh.add(EdgeCoupler(center=(-0.9 * STEP, y(mode)), label=str(mode + 1), label_side="left"))
         last[mode] = (coupler, "o1")
     for column in range(n):
         for low in range(column % 2, n - 1, 2):
@@ -24,7 +24,8 @@ def clements(n):
                 mesh.route(last[mode], (mzi, port_in), kind="waveguide", path_type="smooth")
                 last[mode] = (mzi, port_out)
     for mode in range(n):
-        coupler = mesh.add(EdgeCoupler(center=(n * STEP - 0.1 * STEP, y(mode)), angle=180, label=str(mode + 1)))
+        coupler = mesh.add(EdgeCoupler(center=(n * STEP - 0.1 * STEP, y(mode)), angle=180, label=str(mode + 1),
+                                       label_side="right"))     # each number on its own line
         mesh.route(last[mode], (coupler, "o1"), kind="waveguide", path_type="smooth")
     mesh.fit_frame(margin=10)
     return mesh

@@ -16,6 +16,13 @@ def label_side(node: Any) -> str:
     return side
 
 
+def top_gap(font_pt: float = 8.0) -> float:
+    """From the top of a part to the foot of its name: one text height, 3 units at the default 8 pt. A page export
+    sets the text to its size on paper, and the gap follows it."""
+
+    return 3.0 * font_pt / 8.0
+
+
 def _placing_bounds(node: Any) -> tuple[float, float, float, float]:
     """The local box a label is placed past. A part turned off the right angles uses its own 2D shapes: the
     square frame of its art, turned 45 degrees, reaches far past a thin plate or mirror."""

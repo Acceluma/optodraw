@@ -110,7 +110,8 @@ def dimension_lines(xs, frame, clip, dims, font: float, family: str) -> tuple[li
     metals = [g.intersection(clip) for name, g in xs.regions.items()
               if is_metal(xs.materials.get(name)) and not g.intersection(clip).is_empty]
     gap_side = 1                                            # the metal gap goes on the side of the nearest metal
-    nearest = None
+    nearest = None                                          # the metal nearest the rib itself, not the one nearest in x
+    rib = shapely.box(r0, bottom, r1, top)
     for metal in metals:
         for piece in _polygons(metal):
             m0, _, m1, _ = piece.bounds
@@ -120,7 +121,8 @@ def dimension_lines(xs, frame, clip, dims, font: float, family: str) -> tuple[li
                 candidate = (r0 - m1, -1, m1, piece)
             else:
                 continue
-            if nearest is None or candidate[0] < nearest[0]:
+            candidate = (*candidate, piece.distance(rib))
+            if nearest is None or candidate[4] < nearest[4]:
                 nearest = candidate
     if nearest is not None:
         gap_side = nearest[1]
@@ -157,7 +159,7 @@ def dimension_lines(xs, frame, clip, dims, font: float, family: str) -> tuple[li
                 break
 
     if "metal gap" in wanted and nearest is not None:
-        gap, side, edge_s, piece = nearest
+        gap, side, edge_s, piece, _ = nearest
         xm = frame.x(edge_s)
         xr = x1 if side > 0 else x0
         parts = [*_arrows(xr, line_y, xm, line_y)]
@@ -172,9 +174,17 @@ def dimension_lines(xs, frame, clip, dims, font: float, family: str) -> tuple[li
         middle, half = (xr + xm) / 2, abs(xm - xr) / 2
         toward = 1.0 if xm > xr else -1.0
         room = half - len(text) * font * 0.3 - 0.5          # the value stays between its extension lines
-        spots = [(lift, middle + toward * shift) for lift in (0.0, 1.1 * font, 2.2 * font)
+        lifts = (0.0, 1.1 * font, 2.2 * font)
+        spots = [(lift, middle + toward * shift, "middle") for lift in lifts
                  for shift in (0.0, 2.0, 4.0, 6.0, -2.0, -4.0) if abs(shift) <= max(room, 0.0)]
-        for lift, x in spots:                               # slide along the line first, then lift
-            if keep(parts, text, x, line_y - 0.7 - lift, "middle", lines):
+        beside = [(xm - 0.6, "end"), (xm + 0.6, "start")][::int(toward)]   # too short: beside the line, rib side first
+        spots += [(lift, x, anchor) for lift in lifts for x, anchor in beside]
+        for lift, x, anchor in spots:                       # slide along the line first, then lift
+            ty = line_y - 0.7 - lift
+            left, top, right, _ = text_box(x, ty, text, font, anchor)
+            if any(left < max(a, c) + 0.2 and min(a, c) - 0.2 < right and top < max(b, d) and min(b, d) < ty
+                   for a, b, c, d in lines):              # its own lines stay out of the value too
+                continue
+            if keep(parts, text, x, ty, anchor, lines):
                 break
     return out, taken

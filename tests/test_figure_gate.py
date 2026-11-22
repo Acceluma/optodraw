@@ -34,7 +34,7 @@ def _cone(label_at=None):
 
 def test_a_label_on_a_focusing_beam_is_found():
     scene = _cone()
-    scene.add(Photodiode(center=(0, -8), label="Below"))        # its label sits above it, across the cone
+    scene.add(Photodiode(center=(0, -6), label="Below"))        # its label sits above it, across the cone
     assert any("Below" in f and "beam" in f for f in check_figure(scene, view="2d"))
 
 
