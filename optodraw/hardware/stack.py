@@ -139,3 +139,22 @@ def post_stack(top, yaw: float, board_top: float, standard: str = "metric", base
     elif base == "fork":
         parts.append(Placement("fork_cf125", (top[0], board_top, top[2]), turn))
     return parts
+
+
+def _plan_radius(model: str, at=(0.0, 0.0)) -> float:
+    """The largest distance in plan (CAD x, y, mm) from ``at`` to a corner of a model's box."""
+
+    x0, y0, _, x1, y1, _ = catalog.models()[model].bounds
+    return max(math.hypot(x - at[0], y - at[1]) for x in (x0, x1) for y in (y0, y1))
+
+
+def footprint_radius(part) -> float:
+    """The room a part on a post takes on the table, in view units: its holder with the thumbscrew, or its CAD
+    mount round the optic, whichever reaches further."""
+
+    radius = _plan_radius(HOLDERS["metric"])
+    hardware = part.hardware() if callable(getattr(part, "hardware", None)) else None
+    if hardware:
+        optic = catalog.models()[hardware["mount"]].anchors["optic"].origin
+        radius = max(radius, _plan_radius(hardware["mount"], optic[:2]))
+    return radius / MM_PER_UNIT

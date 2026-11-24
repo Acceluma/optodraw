@@ -472,21 +472,32 @@ class ThreeJsRenderer:
         """Give each part on a post its stack of CAD models (post and holder), computed once here for the page and
         the vector view: the post holds the point the page measures (``post_point``)."""
 
-        from optodraw.hardware.stack import post_stack
+        import numpy as np
+
+        from optodraw.hardware.stack import _turn, post_stack, stack
         from optodraw.renderers.vector3d_scene import post_point
 
         posted = [i for i in items if i.get("type") == "mesh" and i.get("beamPlane") and i.get("geometry")
-                  and i.get("baseMount", "post") in ("post", "post_beam")]
+                  and (i.get("baseMount", "post") in ("post", "post_beam") or i.get("hardware"))]
         if not posted:
             return
         k = self.page_constants(items)
         standard = self._hardware_standard()
         for item in posted:
-            top = post_point(item, k, item["geometry"], lenient=True)   # a shape only the page draws is left out
-            yaw = (item.get("rotation") or (0.0, 0.0, 0.0))[1]
+            rotation = item.get("rotation") or (0.0, 0.0, 0.0)
+            hardware = item.get("hardware")
+            if hardware:                                 # the mount round the optic, the post under the mount
+                x, _, z = item["position"]
+                centre = np.array([x, k.beam_plane + (item.get("lift") or 0.0), z])
+                optic = centre + _turn(rotation) @ np.array(hardware["optic"], dtype=float)
+                parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard)
+                if item.get("baseMount", "post") not in ("post", "post_beam"):
+                    parts = parts[:1]                    # no post: the mount alone
+            else:
+                top = post_point(item, k, item["geometry"], lenient=True)   # a shape only the page draws is left out
+                parts = post_stack(top, rotation[1], k.board_top, standard)
             item["stack"] = [{"shape": "model", "model": part.model, "position": list(part.position),
-                              "rotation": list(part.rotation), "scale": list(part.scale)}
-                             for part in post_stack(top, yaw, k.board_top, standard)]
+                              "rotation": list(part.rotation), "scale": list(part.scale)} for part in parts]
 
     def _cladding_entry(self, items: list[dict]) -> dict[str, Any] | None:
         """The foundry stack's upper cladding over the chip parts, one clear entry that the page and the vector view
@@ -768,6 +779,9 @@ class ThreeJsRenderer:
             if lift:
                 entry["lift"] = lift  # above the bench beam plane: the run after a periscope
             entry["baseMount"] = getattr(node, "base_mount", "post")  # "post" | "stage" | "xyz_stage" | "rotation_stage" | "post_beam" | "none"
+            hardware = node.hardware() if callable(getattr(node, "hardware", None)) else None
+            if hardware:
+                entry["hardware"] = hardware              # the CAD mount round the optic (optodraw.hardware)
             mh = getattr(node, "mount_height", None)
             if mh is not None:
                 try:

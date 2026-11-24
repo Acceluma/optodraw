@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import math
+import warnings
 
 from optodraw.core.component import Component, LINK_TYPES
 from optodraw.core.transform import Vec3
@@ -36,10 +37,12 @@ def validate_layout(layout):
 
 
 def automatic_spacing(scene, clearance):
-    """Estimate separation using drawing footprints and the 7.5-unit pedestal radius.
+    """Estimate separation using drawing footprints and the room each post stack takes on the table (its holder,
+    or its CAD mount: ``optodraw.hardware.stack.footprint_radius``).
 
     This is a floor-layout estimate, not a mesh collision or optical check.
     """
+    from optodraw.hardware.stack import footprint_radius
     from optodraw.layout import estimate_component_bounds
 
     discs = []
@@ -47,7 +50,7 @@ def automatic_spacing(scene, clearance):
         left, bottom, right, top = estimate_component_bounds(part)
         radius = max(math.hypot(x, y) for x in (left, right) for y in (bottom, top))
         if getattr(part, "base_mount", "post") != "none":
-            radius = max(radius, 7.5)
+            radius = max(radius, footprint_radius(part))
         discs.append((part, part.world_position, radius))
     spacing = 1.0
     for i, (part, point, radius) in enumerate(discs):
@@ -89,6 +92,11 @@ def display_scene(scene, mode):
     settings = scene.metadata.get("view_layout", {}).get(mode, {})
     spacing = settings.get("spacing", 1.0)
     if spacing == 1.0:
+        return scene
+    if mode == "3d" and any(getattr(n, "component_type", "") in ("OpticalTable", "Breadboard", "Baseplate")
+                            for n in scene.walk()):
+        warnings.warn(f"a scene with a table keeps 3D spacing 1, so its parts stay on their holes; spacing "
+                      f"{spacing!r} is ignored", UserWarning, stacklevel=2)
         return scene
     if scene.platform != "free_space":
         raise ValueError("Display spacing currently supports free-space scenes only")

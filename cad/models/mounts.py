@@ -35,7 +35,7 @@ TAP_DEPTH = 6.0                                     # src: post-top-depth
 
 LMR05 = (17.8, 24.9, 16.0, 7.6, 11.4, 11.0, 3.8)    # src: lmr05
 LMR1_OD, LMR1_HEIGHT, LMR1_C, LMR1_T = 30.5, 37.3, 22.1, 10.2    # src: lmr1-body
-LMR1_BORE, LMR1_CA, LMR1_LIP = 23.7, 22.9, 1.0      # src: lmr1-bore
+LMR1_CA, LMR1_LIP = 22.9, 1.0                       # src: lmr1-bore
 LMR1_TAP = 5.1                                      # src: lmr1-tap
 LMR1_FLAT = 16.0                                    # src: lmr1-flat
 LMR2 = (55.9, 34.4, 12.7, 48.3, 51.7, 5.6)          # src: lmr2
@@ -43,6 +43,9 @@ LMR05_FLAT, LMR2_FLAT = 9.3, 25.0                   # src: lmr-flat
 
 SM1_MAJOR = 26.29                                   # src: sm1-thread
 SM1_MINOR = 25.60                                   # src: sm1-minor
+SM05_MINOR = 12.90                                  # src: sm05-minor
+SM2_MINOR = 51.00                                   # src: sm2-minor
+BORE_CLEARANCE = 0.2                                # src: bore-clearance
 TUBE_OD, TUBE_DEPTH, TUBE_THREAD, TUBE_CA = 30.5, 25.4, 3.0, 22.9   # src: sm1l10
 IRIS_OD, IRIS_T, IRIS_THREAD, IRIS_OPEN = 35.8, 11.9, 3.3, 12.0     # src: sm1d12d
 
@@ -64,7 +67,7 @@ def kinematic(width, centre, stack, bore, bore_depth, clear, inset, knob_dia, kn
         return body - bd.Pos(x0 + thick / 2, 0, centre_z) * bd.Rot(0, 90, 0) * bd.Cylinder(hole / 2, thick)
 
     front = plate(0.0, front_t, clear)
-    front -= bd.Pos(bore_depth / 2, 0, centre_z) * bd.Rot(0, 90, 0) * bd.Cylinder(bore / 2, bore_depth)
+    front -= bd.Pos(bore_depth / 2, 0, centre_z) * bd.Rot(0, 90, 0) * bd.Cylinder((bore + BORE_CLEARANCE) / 2, bore_depth)
     back = plate(front_t + PLATE_GAP, back_t, clear)
     body = front + back
     rear = stack
@@ -76,7 +79,8 @@ def kinematic(width, centre, stack, bore, bore_depth, clear, inset, knob_dia, kn
 
 
 def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
-    """A ring round the optic on a flat foot: the bore through, a lip at the front, the tapped hole in the foot."""
+    """A ring round the optic on a flat foot: the threaded bore (``bore``, the thread's minor diameter, which the
+    lens slips into) behind a lip of ``clear`` aperture at the front, the tapped hole in the foot."""
 
     ring = bd.Pos(thick / 2, 0, centre) * bd.Rot(0, 90, 0) * bd.Cylinder(od / 2, thick)
     foot_h = centre
@@ -131,19 +135,19 @@ def mount_km200():
 
 @model
 def mount_lmr05():
-    od, height, centre, thick, bore, clear, tap = LMR05
-    return lens_ring(od, centre, thick, bore, clear, LMR1_LIP, tap, LMR05_FLAT)
+    od, height, centre, thick, _, clear, tap = LMR05
+    return lens_ring(od, centre, thick, SM05_MINOR, clear, LMR1_LIP, tap, LMR05_FLAT)
 
 
 @model
 def mount_lmr1():
-    return lens_ring(LMR1_OD, LMR1_C, LMR1_T, LMR1_BORE, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT)
+    return lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT)
 
 
 @model
 def mount_lmr2():
-    od, centre, thick, bore, clear, tap = LMR2
-    return lens_ring(od, centre, thick, bore, clear, LMR1_LIP, tap, LMR2_FLAT)
+    od, centre, thick, lip_bore, _, tap = LMR2
+    return lens_ring(od, centre, thick, SM2_MINOR, lip_bore, LMR1_LIP, tap, LMR2_FLAT)
 
 
 @model
@@ -156,9 +160,12 @@ def iris_sm1d12d():
     return iris()
 
 
-def _mount(fn, title, cls, centre, post_x, sources):
+def _mount(fn, title, cls, centre, post_x, sources, optic_x=0.0):
+    """A mount's anchors: ``optic`` on the optic's axis at ``optic_x`` (a mirror's face sits on the front face; a
+    lens sits in the middle of its ring), ``post_top`` at the tapped hole underneath."""
+
     return Spec(model=fn, title=title, cls=cls, sources=sources,
-                anchors={"optic": Frame((0.0, 0.0, centre)), "post_top": Frame((post_x, 0.0, 0.0))})
+                anchors={"optic": Frame((optic_x, 0.0, centre)), "post_top": Frame((post_x, 0.0, 0.0))})
 
 
 KM = ["km-knob", "km-plates", "m4-minor", "n8-32-minor"]
@@ -173,11 +180,11 @@ MODELS = {
                           ["km200", "km200-bore", "km200-depth", "km200-bore-depth", "km200-adjusters",
                            "km-post-hole-x", *KM]),
     "mount_lmr05": _mount(mount_lmr05, "Lens mount, 1/2 in", "LMR05-class", LMR05[2], LMR05[6],
-                          ["lmr05", "lmr-flat", "n8-32-minor"]),
+                          ["lmr05", "lmr-flat", "n8-32-minor"], optic_x=LMR05[3] / 2),
     "mount_lmr1": _mount(mount_lmr1, "Lens mount, 1 in", "LMR1-class", LMR1_C, LMR1_TAP,
-                         ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor"]),
+                         ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor"], optic_x=LMR1_T / 2),
     "mount_lmr2": _mount(mount_lmr2, "Lens mount, 2 in", "LMR2-class", LMR2[1], LMR2[5],
-                         ["lmr2", "lmr-flat", "n8-32-minor"]),
+                         ["lmr2", "lmr-flat", "n8-32-minor"], optic_x=LMR2[2] / 2),
     "tube_sm1l10": Spec(model=tube_sm1l10, title="SM1 lens tube, 1 in deep", cls="SM1L10-class",
                         anchors={"optic": Frame((TUBE_DEPTH / 2, 0.0, 0.0))},
                         sources=["sm1l10", "sm1-thread", "sm1-minor"]),

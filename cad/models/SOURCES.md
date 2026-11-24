@@ -69,3 +69,6 @@ yet; it is listed for review and replaced when its source is read.
 | km-post-hole-x | KM05, KM200 mounts | the post hole half way along the plate stack (KM100 is 16.0 of 21.1) | 0.5 | not dimensioned on the KM05 and KM200 drawings | 2026-11-24 | estimated |
 | lmr-flat | LMR05, LMR2 lens mounts | width of the flat base | 9.3; 25.0 | scaled from the drawings; not dimensioned | 2026-11-24 | estimated |
 | sm1-minor | SM1 thread | basic minor diameter: 26.289 - 1.082532 x 0.635 (1.035-40) | 25.60 | derived from the SM1 thread, 1.035 in - 40 TPI | 2026-11-24 | sourced |
+| bore-clearance | KM-class mounts | the optic bore over the optic diameter (a slip fit; equal walls flicker in a render) | 0.2 | not on the drawings | 2026-11-24 | estimated |
+| sm05-minor | SM05 thread | basic minor diameter: 13.589 - 1.082532 x 0.635 (0.535-40) | 12.90 | derived from the SM05 thread, 0.535 in - 40 TPI (LMR05 drawing names SM05) | 2026-11-24 | sourced |
+| sm2-minor | SM2 thread | basic minor diameter: 51.689 - 1.082532 x 0.635 (2.035-40) | 51.00 | derived from the SM2 thread, 2.035 in - 40 TPI (LMR2 drawing names SM2) | 2026-11-24 | sourced |

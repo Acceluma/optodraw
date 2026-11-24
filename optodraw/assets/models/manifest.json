@@ -656,7 +656,7 @@
     24.5,
     49.9
    ],
-   "bytes": 135304,
+   "bytes": 135300,
    "cls": "KM100-class",
    "glb": "mount_km100.glb",
    "lod": "mount_km100.lod.glb",
@@ -749,7 +749,7 @@
    "anchors": {
     "optic": {
      "origin": [
-      0.0,
+      3.8,
       0.0,
       16.0
      ],
@@ -790,7 +790,7 @@
     8.9,
     24.9
    ],
-   "bytes": 87608,
+   "bytes": 87848,
    "cls": "LMR05-class",
    "glb": "mount_lmr05.glb",
    "lod": "mount_lmr05.lod.glb",
@@ -802,14 +802,14 @@
    "title": "Lens mount, 1/2 in",
    "triangles": {
     "glb": 2216,
-    "lod": 600
+    "lod": 608
    }
   },
   "mount_lmr1": {
    "anchors": {
     "optic": {
      "origin": [
-      0.0,
+      5.1,
       0.0,
       22.1
      ],
@@ -850,7 +850,7 @@
     15.25,
     37.35
    ],
-   "bytes": 89292,
+   "bytes": 89532,
    "cls": "LMR1-class",
    "glb": "mount_lmr1.glb",
    "lod": "mount_lmr1.lod.glb",
@@ -864,14 +864,14 @@
    "title": "Lens mount, 1 in",
    "triangles": {
     "glb": 2216,
-    "lod": 656
+    "lod": 664
    }
   },
   "mount_lmr2": {
    "anchors": {
     "optic": {
      "origin": [
-      0.0,
+      6.35,
       0.0,
       34.4
      ],

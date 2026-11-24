@@ -80,3 +80,68 @@ def test_a_post_top_stands_above_its_holder_or_no_holder_is_used():
     assert choose_post(30.0) is None                       # a 50 mm holder would swallow the mount
     name, bottom = choose_post(52.0)
     assert bottom + 20.0 == pytest.approx(52.0) and name == "post_tr_m_20"
+
+
+def _roles(tree):
+    if isinstance(tree, dict):
+        if tree.get("role"):
+            yield tree["role"]
+        for value in tree.get("children") or []:
+            yield from _roles(value)
+
+
+def test_the_ligo_mirrors_hold_their_optics_in_km100_class_mounts_on_posts():
+    from optodraw.hardware.stack import world_anchor, Placement
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    renderer = ThreeJsRenderer(_ligo())
+    data = renderer._collect_scene_data()
+    beam = renderer.page_constants(data).beam_plane
+    mirrors = [i for i in data if i.get("sid", "").startswith(("mirror", "partialmirror"))]
+    assert len(mirrors) == 6                                                  # 2 end mirrors, 4 partial mirrors
+    for item in mirrors:
+        models = [geo["model"] for geo in item["stack"]]
+        assert models[0] == "mount_km100" and any(m.startswith("post_tr_m_") for m in models), models
+        assert not {"plate", "knob"} & set(_roles(item["geometry"]))          # the drawn mount is gone
+        mount = item["stack"][0]
+        placed = Placement(mount["model"], tuple(mount["position"]), tuple(mount["rotation"]))
+        assert world_anchor(placed, "optic")[1] == pytest.approx(beam + (item.get("lift") or 0.0))   # at the beam
+
+
+def test_a_lens_sits_in_an_lmr_class_mount_and_a_flip_mirror_keeps_its_look():
+    from optodraw import FlipMirror, Lens, Scene
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = Scene(title="t", width=100, height=60, platform="free_space")
+    scene.add(Lens(center=(-20, 0), focal_length=50))
+    scene.add(FlipMirror(center=(20, 0)))
+    data = {i["sid"]: i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("sid")}
+    assert data["lens1"]["stack"][0]["model"] == "mount_lmr1"
+    assert not any(geo["model"].startswith("mount_") for geo in data["flipmirror1"]["stack"])
+    assert "plate" in set(_roles(data["flipmirror1"]["geometry"]))
+
+
+def test_automatic_spacing_makes_room_for_the_real_mounts():
+    from optodraw import Mirror, Scene
+    from optodraw.core.view_layout import automatic_spacing
+    from optodraw.hardware.stack import footprint_radius
+
+    scene = Scene(title="t", width=100, height=60, platform="free_space")
+    scene.add(Mirror(center=(0, 0)))
+    scene.add(Mirror(center=(10, 0)))
+    radius = footprint_radius(Mirror())
+    assert radius > 9.0                                       # a KM100-class mount is 49.9 mm across
+    assert automatic_spacing(scene, 0.0) == pytest.approx(2 * radius / 10.0)
+
+
+def test_a_table_scene_keeps_spacing_1_and_warns():
+    from optodraw import Mirror, OpticalTable, Scene
+    from optodraw.core.view_layout import display_scene
+
+    scene = Scene(title="t", width=200, height=200, platform="free_space")
+    scene.add(OpticalTable(center=(0, 0), length=150, width=100))
+    scene.add(Mirror(center=(0, 0)))
+    scene.add(Mirror(center=(20, 0)))
+    scene.set_view_layout({"3d": {"spacing": "auto"}})
+    with pytest.warns(UserWarning, match="table"):
+        assert display_scene(scene, "3d") is scene

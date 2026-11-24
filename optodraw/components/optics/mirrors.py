@@ -12,6 +12,7 @@ from optodraw.core.transform import Vec3
 
 from .beamsplitters import BeamSplitter
 from ._shared import (
+    _replica_mount,
     _pass_band,
     _kinematic_mount,
     _cylinder_along_x,
@@ -211,6 +212,13 @@ class Mirror(Component):
             _rim_along_x(self.aperture * 0.49, max(self.aperture * 0.025, 0.08), {"color": "#e2ebf1", "metalness": 0.65, "roughness": 0.12, "preset": "steel"}, position=[face_x + side * self.thickness * 0.035, 0.0, 0.0]),
         ]
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD mount the 3D view puts round this mirror: a KM-class mount with its front face on the mirror's
+        face. None with a piezo, on a stage, or past 2 in (the drawn mount stays)."""
+
+        mount = None if self.piezo else _replica_mount(self, "mirror")
+        return None if mount is None else {"mount": mount, "optic": [-self.thickness * 0.52, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         front_mode = "flat" if self.surface_type == "flat" else ("convex" if "convex" in self.surface_type else "concave")
         ap, th = self.aperture, self.thickness
@@ -232,7 +240,7 @@ class Mirror(Component):
         children = [
             _cylinder_along_x(ap * 0.5, depth, {"color": "#dbe4ec", "metalness": 0.25, "roughness": 0.25, "preset": "glass"}, position=[face + depth / 2.0, 0.0, 0.0]),
             *self._mirror_surface_3d(-1, front_mode),
-            *mount,
+            *([] if self.hardware() else mount),       # a CAD mount (hardware) takes the drawn one's place
         ]
         if stack:
             children.append({**_ring_along_x(ap * 0.18, ap * 0.4, stack, _CERAMIC, x=face + depth + stack / 2.0), "role": "piezo"})
@@ -331,6 +339,11 @@ class FlipMirror(Mirror):
         """Along the face: where the painted mirror sits, and where its dashed outline sits."""
 
         return (self.out_offset, 0.0) if self.out_of_beam else (0.0, self.out_offset)
+
+    def hardware(self) -> None:
+        """A flip mount has no catalogue model yet: it keeps its drawn mount."""
+
+        return None
 
     def geometry_3d(self) -> dict[str, Any]:
         geometry = super().geometry_3d()

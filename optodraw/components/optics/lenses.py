@@ -11,6 +11,7 @@ from optodraw.core.ports import Port
 from optodraw.core.transform import Vec3
 
 from ._shared import (
+    _replica_mount,
     _KNOB_STEEL,
     _MOUNT_ALU,
     _MOUNT_BLACK,
@@ -94,6 +95,12 @@ class Lens(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD mount the 3D view puts round this lens: an LMR-class ring centred on the lens."""
+
+        mount = _replica_mount(self, "lens")
+        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         material = {"color": self.color, "opacity": self.opacity, "transparent": True, "preset": self.material_preset, "roughness": 0.02, "transmission": 0.58, "ior": 1.52}
 
@@ -116,13 +123,16 @@ class Lens(Component):
                 "position": [-self.center_thickness * 0.16, 0.0, 0.0],
                 "material": material,
             },
-            # machined cell: a TRUE ring — the lens edge is seated in its bore, and the
-            # glass is visible from both sides through the opening
-            _ring_along_x(self.aperture * 0.485, self.aperture * 0.6, max(self.center_thickness * 0.8, self.aperture * 0.12), _MOUNT_BLACK),
-            _post_boss(self.aperture * 0.6, max(self.center_thickness * 0.8, self.aperture * 0.12)),
-            # brushed retaining ring threaded into the front of the cell
-            _ring_along_x(self.aperture * 0.44, self.aperture * 0.52, max(self.center_thickness * 0.14, 0.1), _MOUNT_ALU, x=-max(self.center_thickness * 0.42, self.aperture * 0.065)),
         ]
+        if not self.hardware():                    # a CAD mount (hardware) takes the drawn cell's place
+            children += [
+                # machined cell: a TRUE ring — the lens edge is seated in its bore, and the
+                # glass is visible from both sides through the opening
+                _ring_along_x(self.aperture * 0.485, self.aperture * 0.6, max(self.center_thickness * 0.8, self.aperture * 0.12), _MOUNT_BLACK),
+                _post_boss(self.aperture * 0.6, max(self.center_thickness * 0.8, self.aperture * 0.12)),
+                # brushed retaining ring threaded into the front of the cell
+                _ring_along_x(self.aperture * 0.44, self.aperture * 0.52, max(self.center_thickness * 0.14, 0.1), _MOUNT_ALU, x=-max(self.center_thickness * 0.42, self.aperture * 0.065)),
+            ]
         return {
             "shape": "group",
             "children": children,

@@ -135,6 +135,17 @@ def _rim_along_x(radius: float, tube: float, material: dict[str, Any], **extra: 
     return ring
 
 
+def _replica_mount(part: Any, kind: str) -> str | None:
+    """The catalogue CAD mount the 3D view draws round this optic (``optodraw.hardware``), or None: on a stage, or
+    larger than every mount class, the optic keeps its drawn mount."""
+
+    if getattr(part, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+        return None
+    from optodraw.hardware.stack import mount_for
+
+    return mount_for(kind, float(part.aperture))
+
+
 def _kinematic_mount(front: float, side: float, optic_r: float) -> list[dict[str, Any]]:
     """A kinematic mount (KM100 or KM200 silhouette) whose front plate starts at x = ``front``: a square front
     plate of ``side`` with a round bore for an optic of radius ``optic_r`` and one corner chamfered; behind a narrow gap, an

@@ -112,7 +112,8 @@ def check_part_3d(part: Any) -> list[str]:
         findings += [f"{_name(solids[j][0])} touches nothing: it hangs in the air" for j in sorted(group)]
 
     spec = component_registry().get(getattr(part, "component_type", ""))
-    if (getattr(part, "base_mount", "post") == "post" and not on_table
+    held = callable(getattr(part, "hardware", None)) and part.hardware()     # its post joins a CAD mount instead
+    if (getattr(part, "base_mount", "post") == "post" and not on_table and not held
             and is_beam_plane_optic(part, spec.category if spec else "")):
         if "post_at" in geo:
             x, top, z = (float(v) for v in geo["post_at"])

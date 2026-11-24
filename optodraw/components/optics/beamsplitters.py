@@ -11,6 +11,7 @@ from optodraw.core.ports import Port
 from optodraw.core.transform import Vec3
 
 from ._shared import (
+    _replica_mount,
     _kinematic_mount,
     _KNOB_STEEL,
     _MOUNT_ALU,
@@ -84,6 +85,12 @@ class BeamSplitter(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD mount the 3D view puts round this plate: a KM-class mount with its front face on the coating."""
+
+        mount = _replica_mount(self, "mirror")
+        return None if mount is None else {"mount": mount, "optic": [-self.thickness / 2.0, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         """A round glass plate in the bore of a kinematic mount; the bore and the open middle of the L back
         plate let the transmitted beam pass. The coating sits on the front face."""
@@ -94,7 +101,7 @@ class BeamSplitter(Component):
         children = [
             _cylinder_along_x(ap * 0.5, th, glass),
             _cylinder_along_x(ap * 0.48, max(th * 0.06, 0.03), self._coating(), position=[-th / 2.0, 0.0, 0.0]),
-            *_kinematic_mount(-th / 2.0, ap * 1.4, ap * 0.5),
+            *([] if self.hardware() else _kinematic_mount(-th / 2.0, ap * 1.4, ap * 0.5)),
         ]
         return {"shape": "group", "children": children}
 

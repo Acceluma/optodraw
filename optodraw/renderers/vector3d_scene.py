@@ -147,13 +147,11 @@ def _mount_for(item: dict, k: PageConstants, root: dict) -> dict | None:
     """The mount the mesh branch puts under a part on the beam plane, in world units: its stage, or its stack of
     CAD models (the renderer's ``stack``)."""
 
-    if item.get("baseMount") == "none":
-        return None
+    if item.get("stack"):
+        return {"shape": "group", "children": item["stack"]}
     if item.get("baseMount") in STAGES:
         px, top, pz = post_point(item, k, root)
         return STAGES[item["baseMount"]](px, pz, top, k)
-    if item.get("stack"):
-        return {"shape": "group", "children": item["stack"]}
     return None
 
 

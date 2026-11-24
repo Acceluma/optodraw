@@ -21,7 +21,8 @@ def test_a_stack_holds_the_mirror_out_of_its_mount_and_a_3axis_mount_has_three_a
 
     assert len(solids(Mirror(piezo="stack"), "piezo")) == 1
     assert len(solids(Mirror(piezo="3axis"), "piezo")) == 3 and not solids(Mirror(piezo="3axis"), "knob")
-    assert solids(Mirror(), "knob") and not solids(Mirror(), "piezo")
+    assert Mirror().hardware()["mount"] == "mount_km100" and not solids(Mirror(), "piezo")   # a CAD mount, no piezo
+    assert Mirror(piezo="stack").hardware() is None                       # a piezo mount keeps its drawn mount
     for part in (Mirror(piezo="stack"), Mirror(piezo="3axis"), ConcaveMirror(piezo="stack"), ConcaveMirror(piezo="3axis")):
         assert check_part_3d(part) == []
 
