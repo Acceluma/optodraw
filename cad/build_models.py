@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -31,47 +30,19 @@ LIGHT = {"tolerance": 0.5, "angle": 20}
 sys.path.insert(0, str(SOURCE))
 
 
-def _node_matrix(node: dict) -> np.ndarray:
-    if "matrix" in node:
-        return np.array(node["matrix"], dtype=float).reshape(4, 4).T
-    x, y, z, w = node.get("rotation", [0.0, 0.0, 0.0, 1.0])
-    turn = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-    out = np.eye(4)
-    out[:3, :3] = turn * np.array(node.get("scale", [1.0, 1.0, 1.0]))
-    out[:3, 3] = node.get("translation", [0.0, 0.0, 0.0])
-    return out
+def _reader():
+    """optodraw's own GLB reader, loaded by its path: it imports only numpy."""
+
+    spec = importlib.util.spec_from_file_location("od_glb", ROOT / "optodraw" / "hardware" / "glb.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module             # @dataclass looks its module up there
+    spec.loader.exec_module(module)
+    return module.read_glb
 
 
 def _triangles_and_extent(path: Path) -> tuple[int, np.ndarray]:
-    """The triangle count and the x, y, z extent of a GLB, with its node transforms, from the accessor bounds.
-    Shortcut until Task 2's reader replaces it."""
-
-    data = path.read_bytes()
-    length = struct.unpack_from("<I", data, 12)[0]
-    gltf = json.loads(data[20:20 + length])
-    triangles, corners = 0, []
-
-    def walk(index: int, parent: np.ndarray) -> None:
-        nonlocal triangles
-        node = gltf["nodes"][index]
-        here = parent @ _node_matrix(node)
-        for primitive in gltf["meshes"][node["mesh"]]["primitives"] if "mesh" in node else []:
-            position = gltf["accessors"][primitive["attributes"]["POSITION"]]
-            low, high = position["min"], position["max"]
-            for k in range(8):
-                point = [high[i] if k >> i & 1 else low[i] for i in range(3)] + [1.0]
-                corners.append((here @ point)[:3])
-            count = gltf["accessors"][primitive["indices"]]["count"] if "indices" in primitive else position["count"]
-            triangles += count // 3
-        for child in node.get("children", []):
-            walk(child, here)
-
-    for root in gltf["scenes"][gltf.get("scene", 0)]["nodes"]:
-        walk(root, np.eye(4))
-    corners = np.array(corners)
-    return triangles, corners.max(axis=0) - corners.min(axis=0)
+    mesh = _reader()(path)
+    return len(mesh.faces), np.ptp(mesh.vertices, axis=0)
 
 
 def _specs(words: list[str]):
