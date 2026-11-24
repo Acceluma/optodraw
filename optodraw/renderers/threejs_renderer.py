@@ -22,6 +22,7 @@ from optodraw.core.component import Component, Group
 from optodraw.core.beam import Beam, FocusingBeam
 from optodraw.core.beam_heights import BeamHeights, link_beam_heights
 from optodraw.core.routing import Route, WireBond
+from optodraw.hardware import MM_PER_UNIT
 from optodraw.components.optics.fibers import LEAD_HEIGHT
 from optodraw.components.optics.optomech import BEAM_HEIGHT
 from optodraw.materials import material_catalog
@@ -428,6 +429,9 @@ class ThreeJsRenderer:
 
         want_offline = self.offline if offline is None else offline
         scene_data = self._collect_scene_data()
+        from optodraw.hardware import embed
+
+        self._model_uris = embed.prepare(scene_data)          # each CAD model the page uses, once, as a data URI
         html = self._build_html(scene_data)
         if filename:
             Path(filename).write_text(html, encoding="utf-8")
@@ -1467,6 +1471,7 @@ document.getElementById('btn-fullscreen')?.addEventListener('click', odToggleFul
         if self.capture:
             info_html = ('<textarea id="od-capture" style="display:none"></textarea>'
                          '<textarea id="od-stage" style="display:none"></textarea>'
+                         '<textarea id="od-models" style="display:none"></textarea>'
                          # a page error ends the capture at once with its message, not at the timeout
                          "<script>(function(){function fail(m){var o=document.getElementById('od-capture');"
                          "if(o&&!o.value)o.value='error: '+m;}"
@@ -1808,6 +1813,8 @@ window.__odWorld = {{ apply: applyWorld, name: () => _world, background: () => s
   lights: () => {{ const out = []; scene.traverse((o) => {{ if (o.isLight) out.push(o.intensity); }}); return out.concat([scene.environmentIntensity]); }} }};
 
 // --- Build scene from data ---
+window.__odModels = {json.dumps(getattr(self, "_model_uris", {}))};   // CAD models (optodraw.hardware), once each
+const MM_PER_UNIT = {MM_PER_UNIT};                   // the view's unit: 10 units = 1 in
 const sceneData = {data_json};
 const odViewsNote = {views_note_json};
 const materialPresets = {material_json};
@@ -2078,7 +2085,53 @@ function odHolePlateTexture(t) {{
 
 {_js("user_parts.js")}
 
+// CAD models: each GLB loads once from its data URI; every use is a placeholder group, filled when the model
+// arrives. A template's placeholder is cloned before then, so the fill finds every clone by its key.
+const odModelLoads = new Map();   // key -> Promise<THREE.Object3D>
+function odModelLoad(key) {{
+  if (!odModelLoads.has(key)) odModelLoads.set(key, new Promise((resolve, reject) => {{
+    const uri = (window.__odModels || {{}})[key];
+    if (!uri) {{ reject(new Error('the page holds no model ' + key)); return; }}
+    new GLTFLoader().load(uri, (gltf) => resolve(gltf.scene), undefined, reject);
+  }}));
+  return odModelLoads.get(key);
+}}
+function odFillModel(holder, source) {{
+  const geo = holder.userData.odModel;
+  const perMm = {{ m: 1000, cm: 10, mm: 1, in: 25.4 }}[geo.units] || 1;
+  const copy = source.clone(true);
+  copy.scale.setScalar(perMm / MM_PER_UNIT);
+  if (geo.up === 'z') copy.rotation.x = -Math.PI / 2;          // a z-up file into the view's y up
+  copy.traverse((o) => {{ if (o.isMesh) {{ o.castShadow = true; o.receiveShadow = true; }} }});
+  holder.add(copy);
+  holder.userData.odModelFilled = true;
+}}
+function odModelNode(geo) {{
+  const holder = new THREE.Group();
+  holder.userData.odModel = {{ key: geo.key, units: geo.units, up: geo.up }};
+  odModelLoad(geo.key).then((source) => {{
+    const fill = (root) => root.traverse((o) => {{
+      if (o.userData.odModel && o.userData.odModel.key === geo.key && !o.userData.odModelFilled) odFillModel(o, source);
+    }});
+    fill(holder);
+    fill(odContent);
+  }}, (error) => console.warn('[optodraw] ' + error.message));
+  if (geo.position) holder.position.set(...geo.position);
+  if (geo.rotation) holder.rotation.set(...geo.rotation);
+  if (geo.scale) holder.scale.set(...geo.scale);
+  return holder;
+}}
+// settles when every model asked for so far has loaded (or failed) and filled its placeholders
+function odModelsReady() {{
+  return Promise.allSettled([...odModelLoads.values()]).then(() => new Promise((r) => setTimeout(r, 0)));
+}}
+function odModelCount() {{
+  let n = 0;
+  odContent.traverse((o) => {{ if (o.userData.odModelFilled) n += 1; }});
+  return n;
+}}
 function makeGeometry(geo) {{
+  if (geo.shape === 'model') return odModelNode(geo);
   return odSharedGeometry(geo, makeGeometryTemplate);
 }}
 
@@ -2838,7 +2891,13 @@ function animate() {{
   if (window.odLight) window.odLight.tick();
   odRenderFrame();
 }}
-if (OD_CAPTURE) odCapture(); else if (OD_VIDEO) odRenderFrame(); else animate();
+if (OD_CAPTURE) odModelsReady().then(() => {{
+  const models = document.getElementById('od-models');
+  if (models) models.value = JSON.stringify({{ models: odModelCount() }});
+  odCapture();
+}});
+else if (OD_VIDEO) odModelsReady().then(odRenderFrame);
+else animate();
 
 window.addEventListener('resize', () => {{
   camera.aspect = window.innerWidth / window.innerHeight;

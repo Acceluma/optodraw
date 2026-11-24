@@ -80,6 +80,7 @@ THREEJS_3D: dict[str, str] = {
     "tube_path": FULL,
     "text_sprite": FULL,
     "text_decal": FULL,
+    "model": FULL,  # a CAD model (optodraw.hardware), embedded once as GLB
 }
 
 TABLES: dict[str, dict[str, str]] = {
