@@ -136,3 +136,26 @@ def sync_bench() -> Scene:
     s.set_view_layout({"1d": {"spacing": 1}})                   # the 1D copies the 2D, cables on their 2D paths
     return s
 
+
+
+def lab_bench_150() -> Scene:
+    """A lab-size bench for measuring the 3D view: a 1.2 m x 2.4 m metric table with ten beam lines of fifteen parts on
+    posts, every post on a hole (``scene.add(..., on=)``), and their beams. Each line is a laser, twelve optics in a
+    row, and a mirror that folds the beam two hole rows up to a photodiode."""
+
+    from optodraw import OpticalTable
+
+    scene = Scene(title="Lab bench, 150 parts", width=1000, height=520, platform="free_space")
+    table = scene.add(OpticalTable(center=(0, 0), length=2400 / 2.54, width=1200 / 2.54, holes="metric"))
+    inline = (Lens, Iris, Lens, HalfWavePlate, Filter, Iris, Lens, QuarterWavePlate, Lens, Iris, Filter, Lens)
+    end = 9 + 5 * len(inline)                                   # the column of the folding mirror
+    for line in range(10):
+        row = 3 + 4 * line
+        stops = [scene.add(Laser(center=(0, 0), wavelength=633), on=(table, 4, row))]
+        stops += [scene.add(kind(center=(0, 0)), on=(table, 9 + 5 * k, row)) for k, kind in enumerate(inline)]
+        mirror, detector = Mirror(center=table.hole(end, row)), Photodiode(center=table.hole(end, row + 2))
+        aim(mirror, stops[-1], detector)
+        face(detector, mirror)
+        stops += [scene.add(mirror, on=(table, end, row)), scene.add(detector, on=(table, end, row + 2))]
+        scene.add(Beam.through(*stops, wavelength=633))
+    return scene

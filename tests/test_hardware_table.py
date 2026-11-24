@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from optodraw import Laser, Mirror, OpticalTable, Scene
+from optodraw import Beam, Laser, Mirror, OpticalTable, Scene
 
 
 def test_a_metric_table_has_25_mm_holes_and_finds_the_nearest():
@@ -73,3 +73,18 @@ def test_on_a_hole_that_does_not_exist_names_the_table_size():
     table = scene.add(OpticalTable(center=(0, 0), length=100, width=60))
     with pytest.raises(ValueError, match="columns"):
         scene.add(Mirror(center=(0, 0)), on=(table, 99, 0))
+
+
+def test_the_lab_bench_has_150_parts_on_holes():
+    from bench_scenes import lab_bench_150
+
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = lab_bench_150()
+    table = next(n for n in scene.walk() if isinstance(n, OpticalTable))
+    parts = [n for n in scene.walk() if not isinstance(n, (Beam, OpticalTable))]
+    posts = [geo["position"] for item in ThreeJsRenderer(scene)._collect_scene_data() for geo in item.get("stack") or []
+             if geo.get("model", "").startswith("post_tr_")]
+    assert len(parts) == 150 and len(posts) == 150
+    for x, _, z in posts:
+        assert (x, -z) == pytest.approx(table.hole(*table.nearest_hole((x, -z))), abs=1e-6)
