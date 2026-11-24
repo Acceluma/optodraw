@@ -53,7 +53,7 @@ const READ = {
   value: coerce,
 };
 
-export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize }) {
+export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onImportLook, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize }) {
   // Apply edits live without letting a stale timer overwrite a later change.
   function bindLive(input, commit) {
     let timer = null;
@@ -727,6 +727,31 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
         onChange(entry.id, { beam_height: v === "" ? null : Number(v) });
       });
       mountBody.appendChild(field("Beam height (3D)", height));
+    }
+
+    // -- 3D look (the user's own CAD file: in place of the part's mount, or of its whole drawn look) ---
+    if (onImportLook && !isGds && describe && describe.platform === "free_space" && !STRUCTURAL_BASE.has(entry.type)) {
+      const lookBody = addSection(formEl, "3D look");
+      const links = document.createElement("div");
+      links.className = "gds-stack-links";
+      if (entry.model && entry.model.path) {
+        const name = document.createElement("span");
+        name.textContent = entry.model.path.split(/[\\/]/).pop().replace(/^[0-9a-f]{16}_/, "");
+        links.appendChild(name);
+      }
+      const add = document.createElement("a");
+      add.href = "#"; add.textContent = "Import 3D look";
+      add.title = "Your GLB, STL or STEP file in place of the part's mount; a part with no mount takes it as its whole 3D look";
+      add.addEventListener("click", (e) => { e.preventDefault(); onImportLook(entry.id); });
+      links.appendChild(add);
+      if (entry.model) {
+        const remove = document.createElement("a");
+        remove.href = "#"; remove.textContent = "Remove";
+        remove.title = "Draw the part's own look again";
+        remove.addEventListener("click", (e) => { e.preventDefault(); onChange(entry.id, { model: null }); });
+        links.appendChild(remove);
+      }
+      lookBody.appendChild(links);
     }
 
     // -- Light (the settings that drive the 3D light) --------------------------

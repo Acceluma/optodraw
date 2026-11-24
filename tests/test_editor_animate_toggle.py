@@ -66,8 +66,8 @@ def test_the_editor_fetches_the_light_only_while_it_is_on():
     refresh = source[source.index("async function refresh3D"):source.index("let savedTimer")]
     assert "withLight = animState.enabled || withTour" in refresh
     # the items first (no light), then the light only while it is on
-    assert refresh.index("api.scene3d(false)") < refresh.index("if (!withLight) return true;") < refresh.index(
-        "api.scene3d(true, withTour)")
+    assert refresh.index("api.scene3d(false, false, have)") < refresh.index("if (!withLight) return true;") < refresh.index(
+        "api.scene3d(true, withTour, have)")
     sync = source[source.index("async function syncAnimTo3d"):source.index("function syncAnimButton")]
     assert sync.index("await refresh3D()") < sync.index('postAnim("enabled"')
 

@@ -2236,6 +2236,11 @@ function odModelsReady() {{
   return Promise.allSettled([...odModelLoads.values()]).then(() => new Promise((r) => setTimeout(r, 0)));
 }}
 window.__odModelsReady = odModelsReady;                  // for checks that rebuild the page
+window.__odFilledKeys = () => {{                          // the keys of the models drawn, for checks
+  const keys = new Set();
+  odContent.traverse((o) => {{ if (o.userData.odModelFilled) keys.add(o.userData.odModel.key); }});
+  return [...keys].sort();
+}};
 function odModelCount() {{
   const out = {{ models: 0, instances: 0 }};
   odContent.traverse((o) => {{

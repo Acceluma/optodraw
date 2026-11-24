@@ -155,6 +155,7 @@ const properties = createProperties({
   onDuplicate: () => duplicateSelected(),
   onCrossSection: (id, opts) => renderCrossSection(id, opts),
   onAttachTech: (id, kind) => { techTargetId = id; document.getElementById(kind === "folder" ? "folder-tech" : "file-tech").click(); },
+  onImportLook: (id) => { lookTargetId = id; document.getElementById("file-look").click(); },
   onApplyPdk: (id, name) => withStatus(`Applying ${name} PDK`, async () => {
     const payload = await api.applyPdk(id, name);
     commit(payload);
@@ -480,11 +481,13 @@ async function refresh3D(withTour = false) {
   // draws none (pending). Play tour changes no item: the items and the light with the tour's drive tables come in
   // one response, so a failure leaves the page and its light as they are.
   const withLight = animState.enabled || withTour;
+  let have = [];
+  try { have = Object.keys(win.__odModels || {}); } catch (_) { /* the page is still loading */ }
   if (!withTour) {
     try {
-      const { items } = await api.scene3d(false);
+      const { items, models } = await api.scene3d(false, false, have);
       if (seq !== refreshSeq) return;
-      win.postMessage({ type: "optodraw-rebuild", items, light: null, pending: withLight }, "*");
+      win.postMessage({ type: "optodraw-rebuild", items, models, light: null, pending: withLight }, "*");
       if (!withLight) return true;
     } catch (_) {
       return; // the iframe may still be loading; the next edit re-syncs
@@ -493,9 +496,9 @@ async function refresh3D(withTour = false) {
     els.status.style.color = "var(--text-3)";
   }
   try {
-    const { items, light } = await api.scene3d(true, withTour);
+    const { items, models, light } = await api.scene3d(true, withTour, have);
     if (seq !== refreshSeq) return;
-    if (withTour) win.postMessage({ type: "optodraw-rebuild", items, light }, "*");
+    if (withTour) win.postMessage({ type: "optodraw-rebuild", items, models, light }, "*");
     else win.postMessage({ type: "optodraw-light", light }, "*");
     if (els.status.textContent === BUILDING_LIGHT) setStatus("");
     return true;
@@ -1405,6 +1408,19 @@ document.getElementById("file-gds").addEventListener("change", (e) => {
     commit(payload);
     canvas.select(payload.id);
     requestAnimationFrame(() => canvas.fit()); // large GDS may exceed the scene bounds
+  });
+});
+
+// The user's GLB, STL or STEP file as the selected part's 3D look, in place of its mount.
+let lookTargetId = null;
+document.getElementById("file-look").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  const id = lookTargetId;
+  e.target.value = "";
+  if (!file || !id) return;
+  withStatus(`Importing ${file.name}`, async () => {
+    commit(await api.importLook(id, file));
+    canvas.select(id);
   });
 });
 

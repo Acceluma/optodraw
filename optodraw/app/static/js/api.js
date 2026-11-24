@@ -154,13 +154,16 @@ export const api = {
   renderSvg: () => request("GET", "/api/render/svg"),
   render1dUrl: () => "/api/render/1d.svg",
   save1dLayout: (positions) => request("PUT", "/api/scene/1d/layout", positions),
-  scene3d: (light = false, tour = false) =>
-    request("GET", tour ? "/api/scene3d?light=1&tour=1" : light ? "/api/scene3d?light=1" : "/api/scene3d"),
+  // have: the keys of the CAD models the 3D page holds; the reply brings the others the items use
+  scene3d: (light = false, tour = false, have = []) =>
+    request("GET", (tour ? "/api/scene3d?light=1&tour=1" : light ? "/api/scene3d?light=1" : "/api/scene3d?light=0")
+      + `&have=${encodeURIComponent(have.join(","))}`),
   threejsUrl: () => "/api/render/threejs",
   tikzUrl: (view = "2d") => `/api/render/tikz?view=${encodeURIComponent(view)}`,
   downloadUrl: () => "/api/scene/download",
   importGds: (file) => uploadFile("/api/gds/import", file),
   importModel: (file) => uploadFile("/api/model/import", file),
+  importLook: (id, file) => uploadFile(`/api/component/${encodeURIComponent(id)}/model`, file),
   glbUrl: () => "/api/export/glb",
   blenderScriptUrl: (glb) => `/api/export/blender?glb=${encodeURIComponent(glb)}`,
   gdsLayers: (id) => request("GET", `/api/gds/${encodeURIComponent(id)}/layers`),

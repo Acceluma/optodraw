@@ -146,6 +146,7 @@
     } else if (d.type === 'optodraw-rebuild' && Array.isArray(d.items)) {
       const sel = highlightId; // rebuild content in place, then restore selection
       lastItems = d.items;
+      if (d.models) window.__odModels = Object.assign(window.__odModels || {}, d.models);   // CAD models new to the page
       // pending: the light comes in a later 'optodraw-light'; the player keeps it on and draws none until then
       if (window.__odRebuild) window.__odRebuild(d.items, d.light || null, !!d.pending);
       saved.clear();

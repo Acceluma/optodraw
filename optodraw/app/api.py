@@ -999,12 +999,14 @@ def _light_for(scene: Any, spec: dict[str, Any], tour: bool = False) -> dict[str
 
 
 @router.get("/scene3d")
-def scene3d(light: bool = False, tour: bool = False) -> dict[str, Any]:
-    """Return the 3D scene-data items for in-place rebuilds of the editor's 3D view.
+def scene3d(light: bool = False, tour: bool = False, have: str = "") -> dict[str, Any]:
+    """Return the 3D scene-data items for in-place rebuilds of the editor's 3D view, with the CAD models they use
+    that the page does not hold yet (``have``: the keys it holds, comma-separated), as data URIs.
 
     ``light`` is null unless asked for with ``light=1``: the payload is slow to build on a large chip, so the
     editor asks for it only while the light is on. ``tour=1`` asks for it with the tour's drive tables (Play tour)."""
 
+    from optodraw.hardware import embed
     from optodraw.renderers.threejs_renderer import ThreeJsRenderer
 
     session = _session()
@@ -1015,7 +1017,10 @@ def scene3d(light: bool = False, tour: bool = False) -> dict[str, Any]:
         show_labels=meta.get("show_labels_3d", False), show_grid=meta.get("show_grid_3d", True),
         beam_height=meta.get("beam_height", BEAM_HEIGHT),
     )
-    return {"items": renderer._collect_scene_data(), "light": _light_for(scene, meta, tour) if light or tour else None}
+    items = renderer._collect_scene_data()
+    held = set(have.split(","))
+    models = {key: uri for key, uri in embed.prepare(items).items() if key not in held}
+    return {"items": items, "models": models, "light": _light_for(scene, meta, tour) if light or tour else None}
 
 
 @router.get("/render/threejs", response_class=HTMLResponse)
@@ -1097,6 +1102,42 @@ async def import_model(request: Request, filename: str = "model.glb") -> dict[st
     except Exception as error:  # unreadable / unsupported model
         raise HTTPException(status_code=400, detail=f"could not load model: {error}") from error
     return {"id": cid, **_svg_payload(session)}
+
+
+@router.post("/component/{component_id}/model")
+async def import_look(component_id: str, request: Request, filename: str = "model.glb") -> dict[str, Any]:
+    """The user's GLB, STL or STEP file as a part's 3D look (``model=``), in place of its mount. The file is kept in
+    the workspace folder, so the scene still finds it after a restart."""
+
+    import hashlib
+
+    from optodraw.hardware.vendor import VendorModel, look
+
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty model upload")
+    if len(data) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    session = _session()
+    if not any(entry.get("id") == component_id for entry in session.spec["components"]):
+        raise HTTPException(status_code=404, detail=f"Unknown item '{component_id}'")
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "model.glb"
+    path = _store.workspaces.root / ".models" / f"{hashlib.sha256(data).hexdigest()[:16]}_{safe}"
+    try:
+        model = VendorModel(path)                       # GLB, STL or STEP, by the name
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    new = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    try:
+        look(model)                                     # read it now (a STEP is converted): refused here, not later
+    except Exception as error:                          # not a mesh, or a STEP with no CAD extra
+        if new:
+            path.unlink()
+        raise HTTPException(status_code=400, detail=f"could not read {safe}: {error}") from error
+    session.update(component_id, {"model": model.to_dict()})
+    return {"id": component_id, **_svg_payload(session)}
 
 
 def _find_gds_node(component_id: str) -> Any:

@@ -1,0 +1,85 @@
+"""The editor's "Import 3D look": the user's GLB, STL or STEP file in place of a selected part's mount."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from optodraw.app.server import create_app  # noqa: E402
+from optodraw.hardware import catalog  # noqa: E402
+
+GLB = catalog.models()["table_cell_m6_25"].path("glb")              # any GLB will do
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    test_client = TestClient(create_app())
+    test_client.post("/api/scene/new", json={})
+    return test_client
+
+
+def test_a_file_sent_to_a_mirror_becomes_its_model_and_stays_in_the_workspace(client):
+    from optodraw.app.api import _store
+
+    mid = client.post("/api/component", json={"name": "Mirror"}).json()["id"]
+    reply = client.post(f"/api/component/{mid}/model", params={"filename": "my km.glb"}, content=GLB.read_bytes())
+    assert reply.status_code == 200
+    entry = next(c for c in reply.json()["spec"]["components"] if c["id"] == mid)
+    stored = Path(entry["model"]["path"])
+    assert stored.read_bytes() == GLB.read_bytes()
+    assert stored.is_relative_to(_store.workspaces.root)                # a temp folder is gone after a restart
+
+
+def test_a_file_the_editor_cannot_use_is_refused(client):
+    mid = client.post("/api/component", json={"name": "Mirror"}).json()["id"]
+    assert client.post(f"/api/component/{mid}/model", params={"filename": "m.obj"}, content=b"v 0 0 0").status_code == 400
+    assert client.post(f"/api/component/{mid}/model", params={"filename": "m.glb"}, content=b"not a glb").status_code == 400
+    assert client.post("/api/component/ghost/model", params={"filename": "m.glb"}, content=GLB.read_bytes()).status_code == 404
+
+
+# -- the real editor page ------------------------------------------------------ #
+
+from test_editor_layout_view import editor, needs_chrome  # noqa: E402, F401  (the module-scoped editor fixture)
+
+FRAME = "document.getElementById('view3d').contentWindow"
+
+
+def _filled(editor) -> list[str]:
+    """The keys of the CAD models the 3D view has drawn, once its models have settled."""
+
+    return editor.js(f"(async () => {{ const w = {FRAME}; if (!w || !w.__odFilledKeys) return null;"
+                     " await w.__odModelsReady(); return w.__odFilledKeys(); })()") or []
+
+
+@needs_chrome
+def test_the_3d_view_draws_the_imported_look_in_place_of_the_mount(editor):
+    editor.api("POST", "/api/scene/new", {})
+    mid = editor.api("POST", "/api/component", {"name": "Mirror"})["id"]
+    shape = f"document.querySelector('[data-component-id=\"{mid}\"]')"
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait(f"!!{shape}")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    x, y = editor.js(f"(() => {{ const r = {shape}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+    for kind in ("mousePressed", "mouseReleased"):                       # select the mirror as a user does
+        editor.pipe.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1},
+                         editor.session)
+    link = "[...document.querySelectorAll('#props-form a')].find(a => a.textContent === 'Import 3D look')"
+    editor.wait(f"!!{link}")
+    editor.js("document.getElementById('btn-view-3d').click()")
+    editor.wait(f"(() => {{ try {{ return !!{FRAME}.__odFilledKeys; }} catch (e) {{ return false; }} }})()")
+    assert "mount_km100" in _filled(editor)
+
+    editor.js(f"{link}.click()")
+    data = base64.b64encode(GLB.read_bytes()).decode()
+    editor.js("(() => { const input = document.getElementById('file-look'); const t = new DataTransfer();"
+              f" t.items.add(new File([Uint8Array.from(atob('{data}'), c => c.charCodeAt(0))], 'my-km.glb'));"
+              " input.files = t.files; input.dispatchEvent(new Event('change')); })()")
+    editor.wait(f"(async () => {{ try {{ const w = {FRAME}; await w.__odModelsReady();"
+                " return w.__odFilledKeys().some(k => k.startsWith('src-')); } catch (e) { return false; } })()")
+    assert "mount_km100" not in _filled(editor)
