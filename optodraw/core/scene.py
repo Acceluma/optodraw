@@ -99,8 +99,17 @@ class Scene:
         self.foundry_stack = str(name_or_path)
         return heights
 
-    def add(self, component: Component) -> Component:
-        """Add a component to the scene root."""
+    def add(self, component: Component, on: tuple | None = None) -> Component:
+        """Add a component to the scene root. ``on=(table, col, row)`` puts the axis of its post on that hole of the
+        table (``OpticalTable.hole``), at the part's angle; a part with no post puts its centre there."""
+
+        if on is not None:
+            from optodraw.hardware.stack import post_offset
+
+            table, col, row = on
+            hx, hy = table.hole(col, row)
+            dx, dy = post_offset(component)
+            component.transform.position = Vec3(hx - dx, hy - dy, component.transform.position.z)
         return self.root.add(component)
 
     def group(self, label: str = "", **kwargs) -> Group:

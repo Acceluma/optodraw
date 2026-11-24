@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from optodraw import OpticalTable, Scene
+from optodraw import Laser, Mirror, OpticalTable, Scene
 
 
 def test_a_metric_table_has_25_mm_holes_and_finds_the_nearest():
@@ -51,3 +51,25 @@ def test_a_300_mm_metric_breadboard_has_12_by_12_holes_half_a_pitch_from_its_edg
     assert (board.columns, board.rows) == (12, 12)
     x0, y0 = board.hole(0, 0)
     assert (x0 + board.length / 2) * 2.54 == pytest.approx(12.5)
+
+
+@pytest.mark.parametrize("make", [lambda: Mirror(center=(0, 0)), lambda: Mirror(center=(0, 0), angle=30),
+                                  lambda: Laser(center=(0, 0), angle=30)], ids=["mirror", "mirror-30", "laser-30"])
+def test_on_a_hole_the_post_axis_is_on_the_hole(make):                     # Review Focus 5
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = Scene(title="t", width=120, height=80, platform="free_space")
+    table = scene.add(OpticalTable(center=(0, 0), length=100, width=60, holes="metric"))
+    scene.add(make(), on=(table, 3, 2))
+    posts = [geo for item in ThreeJsRenderer(scene)._collect_scene_data() for geo in item.get("stack") or []
+             if geo.get("model", "").startswith("post_tr_")]
+    assert len(posts) == 1
+    x, _, z = posts[0]["position"]
+    assert (x, -z) == pytest.approx(table.hole(3, 2), abs=1e-6)             # the view's z is the scene's -y
+
+
+def test_on_a_hole_that_does_not_exist_names_the_table_size():
+    scene = Scene(title="t", width=120, height=80, platform="free_space")
+    table = scene.add(OpticalTable(center=(0, 0), length=100, width=60))
+    with pytest.raises(ValueError, match="columns"):
+        scene.add(Mirror(center=(0, 0)), on=(table, 99, 0))
