@@ -83,3 +83,32 @@ def test_the_3d_view_draws_the_imported_look_in_place_of_the_mount(editor):
     editor.wait(f"(async () => {{ try {{ const w = {FRAME}; await w.__odModelsReady();"
                 " return w.__odFilledKeys().some(k => k.startsWith('src-')); } catch (e) { return false; } })()")
     assert "mount_km100" not in _filled(editor)
+
+
+@needs_chrome
+def test_the_3d_view_picks_a_mount_with_its_part_and_drags_it_along(editor):
+    editor.api("POST", "/api/scene/new", {})
+    mid = editor.api("POST", "/api/component", {"name": "Mirror"})["id"]
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait(f"!!document.querySelector('[data-component-id=\"{mid}\"]')")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    editor.js("document.getElementById('btn-view-3d').click()")
+    editor.wait(f"(() => {{ try {{ return !!{FRAME}.__odFilledKeys; }} catch (e) {{ return false; }} }})()")
+    assert "mount_km100" in _filled(editor)
+    picked = editor.js(f"(() => {{ const w = {FRAME}; return w.__odPickables.filter((p) => p.userData.componentId === '{mid}')"
+                       ".some((p) => { let found = false; p.traverse((o) => { if (o.userData.odModel"
+                       " && o.userData.odModel.key === 'mount_km100') found = true; }); return found; }); })()")
+    assert picked                                                         # a click on the mount selects the mirror
+    moved = editor.js(f"""(async () => {{ const w = {FRAME};
+      w.postMessage({{ type: 'optodraw-highlight', id: '{mid}' }}, '*');
+      await new Promise((r) => setTimeout(r, 200));
+      const gizmo = w.__odGizmo, anchor = gizmo.object;
+      const stack = w.__odPickables.find((p) => p.userData.componentId === '{mid}' && p !== anchor);
+      stack.updateMatrixWorld(true);
+      const before = stack.children[0].matrixWorld.elements[12];
+      gizmo.dispatchEvent({{ type: 'dragging-changed', value: true }});
+      anchor.position.x += 5; anchor.updateMatrixWorld(true);
+      gizmo.dispatchEvent({{ type: 'objectChange' }});
+      stack.updateMatrixWorld(true);
+      return stack.children[0].matrixWorld.elements[12] - before; }})()""")
+    assert moved == pytest.approx(5.0)                                     # the mount rides along with the part

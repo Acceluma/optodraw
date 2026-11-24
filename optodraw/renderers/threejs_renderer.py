@@ -2606,6 +2606,7 @@ function odBuildAll(data) {{
     mesh.updateMatrixWorld(true);
     const _lb = new THREE.Box3().setFromObject(mesh);
     const anchor = new THREE.Group();
+    let stackGroup = null;
     anchor.userData.odComponent = true;
     anchor.add(mesh);
     // Orient FIRST: the post is placed from the anchor's world bounds, and a
@@ -2639,9 +2640,10 @@ function odBuildAll(data) {{
       else if (item.baseMount === 'xyz_stage') odAddXYZStage(scene, _px, _pz, _postTop);
       else if (item.baseMount === 'rotation_stage') odAddRotationStage(scene, _px, _pz, _postTop);
       else if (item.stack) {{             // the post and its holder: CAD models placed in Python (hardware.stack),
-        const stackGroup = new THREE.Group();   // one group, as the camera frames each top-level object's box
+        stackGroup = new THREE.Group();         // one group, as the camera frames each top-level object's box
         for (const geo of item.stack) stackGroup.add(makeGeometry(geo));
         stackGroup.userData.componentId = item.componentId;
+        stackGroup.userData.movable = false;    // the gizmo moves the part; the editor bridge brings its stack along
         scene.add(stackGroup);
       }}
       // Ports remain in scene data for connections, without visible marker spheres.
@@ -2656,6 +2658,7 @@ function odBuildAll(data) {{
     anchor.userData.componentId = item.componentId;
     anchor.userData.movable = true;
     if (item.componentId) window.__odPickables.push(anchor);
+    if (item.componentId && stackGroup) window.__odPickables.push(stackGroup);   // after the anchor: the gizmo's pick
     scene.add(anchor);
     if (item.chip) {{ anchor.updateMatrixWorld(true); window.__odChipBox.expandByObject(anchor); }}
     {'if (item.label) addLabel(anchor, item.label);' if self.show_labels else ''}

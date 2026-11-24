@@ -86,9 +86,28 @@
     setGizmoMode('translate');
     const helper = gizmo.getHelper ? gizmo.getHelper() : gizmo;
     scene.add(helper);
+    // the part's stack (its CAD mount, post and holder) rides along: its place relative to the part is kept
+    let riders = [];
+    gizmo.addEventListener('objectChange', () => {
+      const obj = gizmo.object;
+      if (!obj) return;
+      obj.updateMatrixWorld(true);
+      for (const r of riders) {
+        r.group.matrix.multiplyMatrices(obj.matrixWorld, r.rel);   // a stack sits in the scene root
+        r.group.matrix.decompose(r.group.position, r.group.quaternion, r.group.scale);
+      }
+    });
     gizmo.addEventListener('dragging-changed', (ev) => {
       controls.enabled = !ev.value;
+      const held = gizmo.object;
+      if (ev.value && held) {
+        held.updateMatrixWorld(true);
+        const inverse = held.matrixWorld.clone().invert();
+        riders = pk().filter((p) => p !== held && p.userData.componentId === held.userData.componentId)
+          .map((p) => { p.updateMatrixWorld(true); return { group: p, rel: inverse.clone().multiply(p.matrixWorld) }; });
+      }
       if (!ev.value) { // drag finished -> commit position OR facing angle
+        riders = [];
         const obj = gizmo.object;
         if (obj && obj.userData.componentId && window.parent) {
           if (gizmoMode === 'rotate') {
@@ -117,6 +136,7 @@
       if (ev.key === 'Shift' && gizmo && gizmoMode === 'rotate') gizmo.rotationSnap = ROT_SNAP;
     });
   } catch (err) { gizmo = null; }
+  window.__odGizmo = gizmo;                      // for checks
 
   function attachGizmo(id) {
     if (!gizmo) return;
