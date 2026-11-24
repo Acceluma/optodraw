@@ -503,6 +503,430 @@
     "lod": 744
    }
   },
+  "iris_sm1d12d": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      5.95,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -17.9,
+    -17.9,
+    15.2,
+    17.9,
+    17.9
+   ],
+   "bytes": 70088,
+   "cls": "SM1D12D-class",
+   "glb": "iris_sm1d12d.glb",
+   "lod": "iris_sm1d12d.lod.glb",
+   "sources": [
+    "sm1d12d",
+    "sm1-thread"
+   ],
+   "title": "SM1 iris, 12 mm",
+   "triangles": {
+    "glb": 1728,
+    "lod": 516
+   }
+  },
+  "mount_km05": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      14.7
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      6.3,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -14.7,
+    0.0,
+    20.5,
+    14.8,
+    29.5
+   ],
+   "bytes": 132084,
+   "cls": "KM05-class",
+   "glb": "mount_km05.glb",
+   "lod": "mount_km05.lod.glb",
+   "sources": [
+    "km05",
+    "km05-bore",
+    "km05-depth",
+    "km05-adjusters",
+    "km-post-hole-x",
+    "km-knob",
+    "km-plates",
+    "m4-minor",
+    "n8-32-minor"
+   ],
+   "title": "Kinematic mirror mount, 1/2 in",
+   "triangles": {
+    "glb": 3388,
+    "lod": 880
+   }
+  },
+  "mount_km100": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      25.4
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      16.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -25.4,
+    0.0,
+    31.3,
+    24.5,
+    49.9
+   ],
+   "bytes": 135304,
+   "cls": "KM100-class",
+   "glb": "mount_km100.glb",
+   "lod": "mount_km100.lod.glb",
+   "sources": [
+    "km100-outline",
+    "km100-centre",
+    "km100-depth",
+    "km100-bore",
+    "km100-adjusters",
+    "km100-post-hole",
+    "km-knob",
+    "km-plates",
+    "m4-minor",
+    "n8-32-minor"
+   ],
+   "title": "Kinematic mirror mount, 1 in",
+   "triangles": {
+    "glb": 3488,
+    "lod": 896
+   }
+  },
+  "mount_km200": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      39.6
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      11.9,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -39.6,
+    0.0,
+    34.0,
+    36.9,
+    76.5
+   ],
+   "bytes": 133044,
+   "cls": "KM200-class",
+   "glb": "mount_km200.glb",
+   "lod": "mount_km200.lod.glb",
+   "sources": [
+    "km200",
+    "km200-bore",
+    "km200-depth",
+    "km200-bore-depth",
+    "km200-adjusters",
+    "km-post-hole-x",
+    "km-knob",
+    "km-plates",
+    "m4-minor",
+    "n8-32-minor"
+   ],
+   "title": "Kinematic mirror mount, 2 in",
+   "triangles": {
+    "glb": 3372,
+    "lod": 928
+   }
+  },
+  "mount_lmr05": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      16.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      3.8,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -8.9,
+    0.0,
+    7.6,
+    8.9,
+    24.9
+   ],
+   "bytes": 87608,
+   "cls": "LMR05-class",
+   "glb": "mount_lmr05.glb",
+   "lod": "mount_lmr05.lod.glb",
+   "sources": [
+    "lmr05",
+    "lmr-flat",
+    "n8-32-minor"
+   ],
+   "title": "Lens mount, 1/2 in",
+   "triangles": {
+    "glb": 2216,
+    "lod": 600
+   }
+  },
+  "mount_lmr1": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      22.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      5.1,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    0.0,
+    10.2,
+    15.25,
+    37.35
+   ],
+   "bytes": 89292,
+   "cls": "LMR1-class",
+   "glb": "mount_lmr1.glb",
+   "lod": "mount_lmr1.lod.glb",
+   "sources": [
+    "lmr1-body",
+    "lmr1-bore",
+    "lmr1-tap",
+    "lmr1-flat",
+    "n8-32-minor"
+   ],
+   "title": "Lens mount, 1 in",
+   "triangles": {
+    "glb": 2216,
+    "lod": 656
+   }
+  },
+  "mount_lmr2": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      34.4
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      5.6,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -27.95,
+    0.0,
+    12.7,
+    27.95,
+    62.35
+   ],
+   "bytes": 91452,
+   "cls": "LMR2-class",
+   "glb": "mount_lmr2.glb",
+   "lod": "mount_lmr2.lod.glb",
+   "sources": [
+    "lmr2",
+    "lmr-flat",
+    "n8-32-minor"
+   ],
+   "title": "Lens mount, 2 in",
+   "triangles": {
+    "glb": 2232,
+    "lod": 712
+   }
+  },
   "post_tr_0p5in": {
    "anchors": {
     "bottom": {
@@ -1568,6 +1992,49 @@
    "triangles": {
     "glb": 1172,
     "lod": 232
+   }
+  },
+  "tube_sm1l10": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      12.7,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -15.25,
+    28.4,
+    15.25,
+    15.25
+   ],
+   "bytes": 70060,
+   "cls": "SM1L10-class",
+   "glb": "tube_sm1l10.glb",
+   "lod": "tube_sm1l10.lod.glb",
+   "sources": [
+    "sm1l10",
+    "sm1-thread",
+    "sm1-minor"
+   ],
+   "title": "SM1 lens tube, 1 in deep",
+   "triangles": {
+    "glb": 1728,
+    "lod": 516
    }
   }
  },

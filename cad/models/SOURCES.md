@@ -64,3 +64,8 @@ yet; it is listed for review and replaced when its source is read.
 | post-chamfer | TR-series post | chamfer at each end | 0.5 | not dimensioned on the drawing | 2026-11-23 | estimated |
 | ph-knob | PH post holder | thumbscrew knob thickness; shaft diameter | 6.0; 5.0 | not dimensioned on the drawing | 2026-11-23 | estimated |
 | cf125-shape | CF125 clamping fork | handle width; opening centre from the prong end | 22.0; 16.8 | scaled from the CF125 drawing | 2026-11-23 | estimated |
+| km-knob | KM-class mounts | adjuster knob diameter, length (1/4-80 knobs; KM05 has hex screws: 4.0, 7.9) | 9.5, 8.0 | not dimensioned on the drawings | 2026-11-24 | estimated |
+| km-plates | KM-class mounts | the front plate takes 0.45 of the plate stack, the gap 1.0 mm | 0.45; 1.0 | not dimensioned on the drawings | 2026-11-24 | estimated |
+| km-post-hole-x | KM05, KM200 mounts | the post hole half way along the plate stack (KM100 is 16.0 of 21.1) | 0.5 | not dimensioned on the KM05 and KM200 drawings | 2026-11-24 | estimated |
+| lmr-flat | LMR05, LMR2 lens mounts | width of the flat base | 9.3; 25.0 | scaled from the drawings; not dimensioned | 2026-11-24 | estimated |
+| sm1-minor | SM1 thread | basic minor diameter: 26.289 - 1.082532 x 0.635 (1.035-40) | 25.60 | derived from the SM1 thread, 1.035 in - 40 TPI | 2026-11-24 | sourced |
