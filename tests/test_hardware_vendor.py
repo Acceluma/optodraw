@@ -116,3 +116,14 @@ def test_a_part_with_an_s_parameter_table_saves_and_draws_in_3d():
     coupler.model = SParameters.load(str(data), source=Source("simulated", "test", ""))
     assert scene.to_spec()["components"]
     assert ThreeJsRenderer(scene)._collect_scene_data()
+
+
+def test_a_step_the_converter_cannot_read_is_refused_by_name(tmp_path, monkeypatch):
+    pytest.importorskip("cascadio")
+    from optodraw.hardware.vendor import look
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    step = tmp_path / "broken.step"
+    step.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n")                 # a header and no shape
+    with pytest.raises(ValueError, match="broken.step"):
+        look(VendorModel(step))                                            # not "no such file": the file is there

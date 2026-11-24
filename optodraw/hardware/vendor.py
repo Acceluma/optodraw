@@ -145,6 +145,8 @@ def resolve(model: VendorModel | str | os.PathLike) -> Path:
         except ImportError:
             raise ImportError(f"{path.name}: reading a STEP file needs the CAD extra: {INSTALL}") from None
         cascadio.step_to_glb(str(path), str(partial))
+        if not partial.is_file():                       # cascadio reports a failed transfer on stdout and raises nothing
+            raise ValueError(f"{path.name}: the STEP file could not be read (no shape in it, or not STEP)")
         fill_materials(partial)                 # a STEP with no colours: matte grey, as an STL
     else:
         write_glb(read_stl(data), partial)
@@ -196,11 +198,10 @@ def look(model: VendorModel | str | os.PathLike) -> Look | None:
     """``model`` ready to place; None, with a warning, when its file is gone (the part keeps its own look)."""
 
     vendor = as_vendor(model)
-    try:
-        source = resolve(vendor)
-    except FileNotFoundError:
+    if not Path(vendor.path).expanduser().is_file():
         warnings.warn(f"{vendor.path}: no such file; the part keeps its own 3D look", UserWarning, stacklevel=2)
         return None
+    source = resolve(vendor)
     units = "m" if vendor.is_step else vendor.file_units          # cascadio writes metres
     mesh = read_glb(source)
     if not len(mesh.faces):
