@@ -54,3 +54,29 @@ def test_below_the_shortest_stack_a_cut_post_stands_alone():
     mount, post = parts
     assert world_anchor(post, "top") == pytest.approx(world_anchor(mount, "post_top"), abs=1e-6)
     assert world_anchor(post, "bottom")[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def _ligo():
+    import runpy
+    from pathlib import Path
+
+    return runpy.run_path(str(Path(__file__).resolve().parents[1] / "docs/examples/get-started/01-ligo.py"))["scene"]
+
+
+def test_every_optic_on_a_post_stands_on_a_catalogue_post_in_its_holder():
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    data = ThreeJsRenderer(_ligo())._collect_scene_data()
+    posted = [i for i in data if i.get("beamPlane") and i.get("baseMount", "post") == "post"]
+    assert len(posted) >= 8
+    for item in posted:
+        models = [geo["model"] for geo in item["stack"]]
+        assert any(m.startswith("post_tr_m_") for m in models) and "holder_ph_m_50" in models, models
+
+
+def test_a_post_top_stands_above_its_holder_or_no_holder_is_used():
+    from optodraw.hardware.stack import choose_post
+
+    assert choose_post(30.0) is None                       # a 50 mm holder would swallow the mount
+    name, bottom = choose_post(52.0)
+    assert bottom + 20.0 == pytest.approx(52.0) and name == "post_tr_m_20"

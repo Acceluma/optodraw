@@ -17,7 +17,9 @@ needs_chrome = pytest.mark.skipif(not find_chrome(required=False), reason="needs
 
 
 class _Cell(Component):
-    """A part whose 3D look is the metric table hole cell."""
+    """A part whose 3D look is the metric table hole cell, on no post: these tests count models alone."""
+
+    base_mount = "none"
 
     def __init__(self, center=(0, 0)):
         self.transform = Transform.from_2d(center[0], center[1], 0)

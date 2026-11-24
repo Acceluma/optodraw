@@ -82,10 +82,13 @@ def _posts(standard: str) -> list[tuple[float, str]]:
 
 def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float] | None:
     """The shortest catalogue post whose bottom, for a post top ``rise_mm`` above the holder's bottom, sits in the
-    holder's travel; with the height of that bottom. None when no post fits."""
+    holder's travel; with the height of that bottom. None when no post fits, or when the post top would not clear
+    the holder."""
 
     anchors = catalog.models()[HOLDERS[standard]].anchors
     deepest, shallowest = anchors["insert_max"].origin[2], anchors["insert_min"].origin[2]
+    if rise_mm < anchors["bore_top"].origin[2]:          # the mount would sit inside the holder
+        return None
     for length, name in _posts(standard):
         bottom = rise_mm - length
         if deepest - 1e-9 <= bottom <= shallowest + 1e-9:
@@ -106,8 +109,18 @@ def stack(mount: str, optic, yaw: float, board_top: float, standard: str = "metr
     turn = (0.0, float(yaw), 0.0)
     anchor = _turn(turn) @ _view(catalog.models()[mount].anchors["optic"].origin)
     placed = Placement(mount, tuple(np.array(optic, dtype=float) - anchor), turn)
-    top = np.array(world_anchor(placed, "post_top"))
-    parts = [placed]
+    return [placed, *post_stack(world_anchor(placed, "post_top"), yaw, board_top, standard, base)]
+
+
+def post_stack(top, yaw: float, board_top: float, standard: str = "metric", base: str | None = None) -> list[Placement]:
+    """The post whose top is at ``top`` (view units), in its holder on the board, turned by ``yaw``; on a slotted
+    base or in a clamping fork by ``base``. When no holder fits, a post cut to length stands alone on the board."""
+
+    if standard not in HOLDERS:
+        raise ValueError(f"standard is one of {', '.join(HOLDERS)}, got {standard!r}")
+    turn = (0.0, float(yaw), 0.0)
+    top = np.array(top, dtype=float)
+    parts = []
     floor = board_top
     if base == "BA1":
         floor += catalog.models()[BASES[standard]].anchors["top"].origin[2] / MM_PER_UNIT

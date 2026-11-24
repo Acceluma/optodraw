@@ -27,6 +27,7 @@ def test_the_glb_reader_gives_the_cells_bounds_and_triangles():
     cell = catalog.models()["table_cell_m6_25"]
     mesh = read_glb(cell.path("lod"))
     assert len(mesh.faces) == cell.triangles["lod"] and len(mesh.face_colors) == len(mesh.faces)
+    assert set(mesh.face_metalness) == {0.0} and set(mesh.face_roughness) == {0.6}     # the cell's glTF material
     plan = [0, 1 if catalog.up() == "z" else 2]                 # the two axes across the table top
     per_mm = 0.001 if catalog.glb_units() == "m" else 1.0
     assert np.allclose(np.ptp(mesh.vertices, axis=0)[plan], [25.0 * per_mm] * 2, rtol=1e-4)

@@ -590,16 +590,16 @@ def _model_key(geo: dict) -> tuple:
     return ("source", str(Path(geo["source"]).expanduser()), geo.get("units", "mm"), geo.get("up", "z"))
 
 
-@lru_cache(maxsize=64)
-def _model_faces(key: tuple) -> tuple[tuple[str, tuple[Face, ...]], ...]:
-    """A CAD model's light mesh as faces in the view's units and axes (y up, 10 units = 1 in), grouped by colour."""
+def _model_mesh(key: tuple, kind: str):
+    """A CAD model's mesh, light ("lod") or fine ("glb"), with its points in the view's units and axes (y up, 10
+    units = 1 in), as the page turns and scales it."""
 
     from optodraw.hardware import MM_PER_UNIT, catalog
     from optodraw.hardware.glb import read_glb, read_stl
 
     if key[0] == "model":
         entry = catalog.models()[key[1]]
-        path, units, up = entry.path("lod" if "lod" in entry.files else "glb"), catalog.glb_units(), catalog.up()
+        path, units, up = entry.path(kind if kind in entry.files else "glb"), catalog.glb_units(), catalog.up()
     else:
         path, units, up = Path(key[1]), key[2], key[3]
     if path.suffix.lower() == ".obj":
@@ -609,17 +609,43 @@ def _model_faces(key: tuple) -> tuple[tuple[str, tuple[Face, ...]], ...]:
     points = mesh.vertices * ({"m": 1000.0, "cm": 10.0, "mm": 1.0, "in": 25.4}[units] / MM_PER_UNIT)
     if up == "z":                                    # as the page turns it: rotation.x = -pi / 2
         points = np.column_stack([points[:, 0], points[:, 2], -points[:, 1]])
-    return tuple((color, tuple(faces)) for color, faces in mesh_faces(points, mesh.faces, mesh.face_colors).items())
+    return mesh, points
 
 
-def mesh_faces(points: np.ndarray, triangles: np.ndarray, colors: list[str]) -> dict[str, list[Face]]:
-    """Triangles as faces, grouped by colour. Triangles of one colour in one plane share a surface key, so they
-    merge into one path; a triangle with no area is left out."""
+@lru_cache(maxsize=64)
+def _model_box(key: tuple) -> tuple[np.ndarray, np.ndarray]:
+    """The box of a model's fine mesh, local: the box the page's Box3.setFromObject measures."""
 
-    out: dict[str, list[Face]] = {}
+    _, points = _model_mesh(key, "glb")
+    return points.min(axis=0), points.max(axis=0)
+
+
+def model_box(geo: dict, matrix: np.ndarray) -> Box:
+    """A model node's Box3 in the world: the 8 corners of its fine mesh box, moved by ``matrix``."""
+
+    lo, hi = _model_box(_model_key(geo))
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    moved = corners @ matrix[:3, :3].T + matrix[:3, 3]
+    return moved.min(axis=0), moved.max(axis=0)
+
+
+@lru_cache(maxsize=64)
+def _model_faces(key: tuple) -> tuple[tuple[str, tuple[Face, ...]], ...]:
+    """A CAD model's light mesh as faces in the view's units and axes, grouped by look."""
+
+    mesh, points = _model_mesh(key, "lod")
+    looks = list(zip(mesh.face_colors, mesh.face_metalness, mesh.face_roughness))
+    return tuple((look, tuple(faces)) for look, faces in mesh_faces(points, mesh.faces, looks).items())
+
+
+def mesh_faces(points: np.ndarray, triangles: np.ndarray, looks: list) -> dict:
+    """Triangles as faces, grouped by look (colour, metalness, roughness). Triangles of one look in one plane share
+    a surface key, so they merge into one path; a triangle with no area is left out."""
+
+    out: dict = {}
     corners = points[triangles]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    for ring, normal, color in zip(corners, normals, colors):
+    for ring, normal, color in zip(corners, normals, looks):
         length = float(np.linalg.norm(normal))
         if length < 1e-12:
             continue
@@ -648,8 +674,8 @@ def hole_table_pieces(geo: dict) -> list[dict]:
     return pieces
 
 
-def model_faces(geo: dict) -> dict[str, tuple[Face, ...]]:
-    """The faces of a ``{"shape": "model"}`` node by colour, in its own frame."""
+def model_faces(geo: dict) -> dict[tuple, tuple[Face, ...]]:
+    """The faces of a ``{"shape": "model"}`` node by look (colour, metalness, roughness), in its own frame."""
 
     return dict(_model_faces(_model_key(geo)))
 
@@ -710,10 +736,13 @@ def box_union(boxes) -> Box | None:
     return np.min([b[0] for b in boxes], axis=0), np.max([b[1] for b in boxes], axis=0)
 
 
-def tree_box(tree: dict, matrix: np.ndarray, part: str = "") -> Box | None:
-    """The Box3.setFromObject box of a whole geometry tree."""
+def tree_box(tree: dict, matrix: np.ndarray, part: str = "", lenient: bool = False) -> Box | None:
+    """The Box3.setFromObject box of a whole geometry tree. ``lenient`` leaves out the nodes the vector view cannot
+    draw, where the 3D page measures a part it draws in full (a post under an SVG extrusion)."""
 
-    return box_union(three_box(local_faces(geo, part), m) for geo, m in nodes(tree, matrix))
+    return box_union(model_box(geo, m) if geo.get("shape") == "model" else
+                     three_box(local_faces(geo, part) if not lenient or geo.get("shape") in (*KINDS, "group") else [], m)
+                     for geo, m in nodes(tree, matrix))
 
 
 def _move(face: Face, matrix: np.ndarray, solid: int) -> Face:
@@ -754,7 +783,7 @@ def solids_from_tree(tree: dict, matrix: np.ndarray, *, part: str, chip: bool, c
         faces = local_faces(geo, part)
         if not faces:
             continue
-        boxes.append(three_box(faces, m))
+        boxes.append(model_box(geo, m) if geo["shape"] == "model" else three_box(faces, m))
         if geo["shape"] == "hole_table":             # the page's strips and grid of cells, in the table's colour
             look = look_of(geo.get("material") or {}, catalog)
             for piece in hole_table_pieces(geo):
@@ -768,9 +797,9 @@ def solids_from_tree(tree: dict, matrix: np.ndarray, *, part: str, chip: bool, c
             continue
         if geo["shape"] == "model":                  # one solid a colour: a look is a solid's
             name = geo.get("model") or Path(geo["source"]).name
-            for color, coloured in model_faces(geo).items():
-                add_solid(out, list(coloured), m, part=part, kind=f"model:{name}", look=look_of({"color": color}, catalog),
-                          chip=chip)
+            for (color, metalness, roughness), coloured in model_faces(geo).items():
+                look = look_of({"color": color, "metalness": metalness, "roughness": roughness}, catalog)
+                add_solid(out, list(coloured), m, part=part, kind=f"model:{name}", look=look, chip=chip)
             continue
         look = look_of(geo.get("material") or {}, catalog)
         holes, texture = hole_grid(geo), geo.get("top_texture") or {}

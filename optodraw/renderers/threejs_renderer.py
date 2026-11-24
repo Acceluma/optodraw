@@ -458,7 +458,35 @@ class ThreeJsRenderer:
         cladding = self._cladding_entry(items)
         if cladding is not None:
             items.append(cladding)
+        self._add_stacks(items)
         return items
+
+    def _hardware_standard(self) -> str:
+        """The hole standard of the posts: the first table's, else metric."""
+
+        table = next((n for n in self.scene.walk() if getattr(n, "component_type", "") in
+                      ("OpticalTable", "Breadboard", "Baseplate")), None)
+        return getattr(table, "holes", "metric") if table is not None else "metric"
+
+    def _add_stacks(self, items: list[dict]) -> None:
+        """Give each part on a post its stack of CAD models (post and holder), computed once here for the page and
+        the vector view: the post holds the point the page measures (``post_point``)."""
+
+        from optodraw.hardware.stack import post_stack
+        from optodraw.renderers.vector3d_scene import post_point
+
+        posted = [i for i in items if i.get("type") == "mesh" and i.get("beamPlane") and i.get("geometry")
+                  and i.get("baseMount", "post") in ("post", "post_beam")]
+        if not posted:
+            return
+        k = self.page_constants(items)
+        standard = self._hardware_standard()
+        for item in posted:
+            top = post_point(item, k, item["geometry"], lenient=True)   # a shape only the page draws is left out
+            yaw = (item.get("rotation") or (0.0, 0.0, 0.0))[1]
+            item["stack"] = [{"shape": "model", "model": part.model, "position": list(part.position),
+                              "rotation": list(part.rotation), "scale": list(part.scale)}
+                             for part in post_stack(top, yaw, k.board_top, standard)]
 
     def _cladding_entry(self, items: list[dict]) -> dict[str, Any] | None:
         """The foundry stack's upper cladding over the chip parts, one clear entry that the page and the vector view
@@ -2401,32 +2429,6 @@ const HOLDER_R = OPTIC_UNIT * 0.374;   // Ø0.75a
 const PED_BASE_R = OPTIC_UNIT * 0.75;  // Ø1.50a
 const PED_BASE_T = OPTIC_UNIT * 0.374;
 const HOLDER_H = OPTIC_UNIT * 0.6;   // the post holder above the base
-function odAddPost(scene, x, z, topY) {{
-  // Thorlabs-style pedestal: round base + anodised post-holder + brushed post.
-  // The post rises to topY = the DEVICE BOTTOM (not the beam axis), so the silver
-  // post always pushes up against the underside and never pierces the optic.
-  // Posts sit on BOARD_TOP (tallest table/breadboard/baseplate top), not at 0,
-  // so they do not sink into the board.
-  // Base and holder are fixed parts, the same under every optic; the brushed post takes the rest of the
-  // height. They shrink only when an optic is too large for them (holder at most 60% of the rise).
-  const grp = new THREE.Group();
-  const rawTop = topY === undefined ? BEAM_PLANE : topY;
-  const H = Math.max(rawTop - BOARD_TOP, 2.4);
-  const baseH = Math.min(PED_BASE_T, H * 0.22), postR = POST_R, holderR = HOLDER_R;
-  const holderH = Math.min(HOLDER_H, (H - baseH) * 0.6);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(PED_BASE_R * 0.92, PED_BASE_R, baseH, 28), _POST_ANOD);
-  base.position.y = baseH / 2; grp.add(base);
-  const holder = new THREE.Mesh(new THREE.CylinderGeometry(holderR, holderR, holderH, 22), _POST_ANOD);
-  holder.position.y = baseH + holderH / 2; grp.add(holder);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(holderR * 0.82, holderR * 0.82, 0.5, 22), _POST_ALU);
-  collar.position.y = baseH + holderH; grp.add(collar);
-  const postH = H - baseH - holderH * 0.7;
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(postR, postR, postH, 20), _POST_ALU);
-  post.position.y = baseH + holderH * 0.7 + postH / 2; grp.add(post);
-  grp.position.set(x, BOARD_TOP, z);
-  grp.traverse((o) => {{ if (o.isMesh) {{ o.castShadow = true; o.receiveShadow = true; }} }});
-  scene.add(grp);
-}}
 const _STAGE_BODY = new THREE.MeshStandardMaterial({{ color: 0x2b3037, metalness: 0.5, roughness: 0.5 }});
 const _STAGE_TOP = new THREE.MeshStandardMaterial({{ color: 0x3b424b, metalness: 0.55, roughness: 0.42 }});
 // The clean post pedestal (anodised holder + brushed collar + post) from fromY up to toY,
@@ -2593,13 +2595,15 @@ function odBuildAll(data) {{
       const _px = item.position[0] + _lx * Math.cos(_yaw) + _lz * Math.sin(_yaw);
       const _pz = item.position[2] - _lx * Math.sin(_yaw) + _lz * Math.cos(_yaw);
       const _postTop = item.mountHeight !== undefined ? item.mountHeight : (_pa ? _axis + _pa[1] : _bottom) + 0.15;
-      const _beamTop = item.mountHeight !== undefined ? item.mountHeight : _axis;
       if (item.baseMount === 'stage') odAddStage(scene, _px, _pz, _postTop);
       else if (item.baseMount === 'xyz_stage') odAddXYZStage(scene, _px, _pz, _postTop);
       else if (item.baseMount === 'rotation_stage') odAddRotationStage(scene, _px, _pz, _postTop);
-      else if (item.baseMount === 'post_beam') odAddPost(scene, _px, _pz, _beamTop);
-      else if (item.baseMount === 'none') {{}} // no post
-      else odAddPost(scene, _px, _pz, _postTop);
+      else if (item.stack) {{             // the post and its holder: CAD models placed in Python (hardware.stack),
+        const stackGroup = new THREE.Group();   // one group, as the camera frames each top-level object's box
+        for (const geo of item.stack) stackGroup.add(makeGeometry(geo));
+        stackGroup.userData.componentId = item.componentId;
+        scene.add(stackGroup);
+      }}
       // Ports remain in scene data for connections, without visible marker spheres.
     }} else {{
       if (item.zScale) mesh.scale.y *= CHIP_Z;

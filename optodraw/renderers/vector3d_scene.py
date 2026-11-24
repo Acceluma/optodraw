@@ -62,20 +62,6 @@ def _mount(x: float, z: float, k: PageConstants, children: list[dict]) -> dict:
     return {"shape": "group", "position": [x, _board_top(k), z], "children": children}
 
 
-def post(x: float, z: float, top: float, k: PageConstants) -> dict:
-    """odAddPost: a pedestal base, an anodised holder, a collar and the brushed post up to ``top``."""
-
-    rise = max(top - _board_top(k), 2.4)
-    base_h = min(PED_BASE_T, rise * 0.22)
-    holder_h = min(HOLDER_H, (rise - base_h) * 0.6)
-    post_h = rise - base_h - holder_h * 0.7
-    return _mount(x, z, k, [
-        _cyl(PED_BASE_R * 0.92, PED_BASE_R, base_h, 28, ANOD, (0, base_h / 2, 0)),
-        _cyl(HOLDER_R, HOLDER_R, holder_h, 22, ANOD, (0, base_h + holder_h / 2, 0)),
-        _cyl(HOLDER_R * 0.82, HOLDER_R * 0.82, 0.5, 22, ALU, (0, base_h + holder_h, 0)),
-        _cyl(POST_R, POST_R, post_h, 20, ALU, (0, base_h + holder_h * 0.7 + post_h / 2, 0))])
-
-
 def riser(from_y: float, to_y: float) -> list[dict]:
     """odRiser: the holder, collar and post from ``from_y`` up to ``to_y``; none for a rise of 0.6 or less."""
 
@@ -135,16 +121,15 @@ def rotation_stage(x: float, z: float, top: float, k: PageConstants) -> dict:
 STAGES = {"stage": stage, "xyz_stage": xyz_stage, "rotation_stage": rotation_stage}
 
 
-def _mount_for(item: dict, k: PageConstants, root: dict) -> dict | None:
-    """The mount the mesh branch puts under a part on the beam plane, in world units."""
+def post_point(item: dict, k: PageConstants, root: dict, lenient: bool = False) -> tuple[float, float, float]:
+    """odBuildAll's post point under a part on the beam plane (x, top, z, world units): the point its post holds
+    (``post_at``, or the middle of its box) and the top, from the device bottom, the beam axis or ``mountHeight``."""
 
-    if item.get("baseMount") == "none":
-        return None
     x, _, z = item["position"]
     axis = k.beam_plane + (item.get("lift") or 0)      # a part after a periscope rides at its exit height
     rotation = item.get("rotation")
-    local = tree_box(root, np.eye(4), item.get("sid") or "")
-    world = tree_box(root, trs((x, axis, z), rotation), item.get("sid") or "")
+    local = tree_box(root, np.eye(4), item.get("sid") or "", lenient)
+    world = tree_box(root, trs((x, axis, z), rotation), item.get("sid") or "", lenient)
     bottom = world[0][1] if world is not None else axis
     held = root.get("post_at")                          # a JS array is true even when empty
     yaw = rotation[1] if rotation else 0
@@ -153,12 +138,23 @@ def _mount_for(item: dict, k: PageConstants, root: dict) -> dict | None:
     px = x + lx * math.cos(yaw) + lz * math.sin(yaw)
     pz = z - lx * math.sin(yaw) + lz * math.cos(yaw)
     given = item.get("mountHeight")
-    post_top = given if given is not None else (axis + held[1] if held is not None else bottom) + 0.15
-    if item.get("baseMount") in STAGES:
-        return STAGES[item["baseMount"]](px, pz, post_top, k)
     if item.get("baseMount") == "post_beam":
-        return post(px, pz, given if given is not None else axis, k)
-    return post(px, pz, post_top, k)
+        return px, (given if given is not None else axis), pz
+    return px, (given if given is not None else (axis + held[1] if held is not None else bottom) + 0.15), pz
+
+
+def _mount_for(item: dict, k: PageConstants, root: dict) -> dict | None:
+    """The mount the mesh branch puts under a part on the beam plane, in world units: its stage, or its stack of
+    CAD models (the renderer's ``stack``)."""
+
+    if item.get("baseMount") == "none":
+        return None
+    if item.get("baseMount") in STAGES:
+        px, top, pz = post_point(item, k, root)
+        return STAGES[item["baseMount"]](px, pz, top, k)
+    if item.get("stack"):
+        return {"shape": "group", "children": item["stack"]}
+    return None
 
 
 def place_mesh(item: dict, k: PageConstants, catalog: dict, out: SolidSet) -> list[Box | None]:
