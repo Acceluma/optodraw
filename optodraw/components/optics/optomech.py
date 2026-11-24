@@ -53,7 +53,7 @@ class OpticalTable(Component):
         self.width = width
         self.thickness = thickness
         self.hole_pitch = float(self.HOLES[holes] if hole_pitch is None else hole_pitch)
-        self.edge_margin = kwargs.get("edge_margin", self.hole_pitch * 0.75)
+        self.edge_margin = kwargs.get("edge_margin", self.hole_pitch * 0.5)   # the first hole half a pitch in (MB3030/M, MB12)
         self.include_holes = kwargs.get("include_holes", True)
         _set_common_free_space_fields(self, center, angle, kwargs, color="#b9bfc6", opacity=1.0, material_preset="steel", label=kwargs.get("label", "Optical Table"))   # stainless top
 

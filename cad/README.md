@@ -14,6 +14,9 @@ library and drawn by optodraw from the exported GLB files:
 
 ## Reference scripts
 
+Note (2026-11-23): `km100_mount.py` assumed a 38.1 mm square plate; the KM100 drawing gives a 49.9 mm outline
+(`SOURCES.md`, `km100-outline`). The replicas in `cad/models/` follow the drawings.
+
 These older scripts **measure** real hardware so that the primitive shapes optodraw still draws for other parts
 are proportioned correctly, rather than guessed by eye.
 

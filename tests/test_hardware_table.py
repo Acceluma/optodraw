@@ -42,3 +42,12 @@ def test_a_solid_plate_is_one_colour_and_a_table_has_its_dark_side():
     table = OpticalTable(center=(0, 0), length=60, width=40, thickness=10)
     body, top = table.geometry_3d()["children"]
     assert body["material"]["color"] == table._side_color() != top["material"]["color"]   # a steel skin on its core
+
+
+def test_a_300_mm_metric_breadboard_has_12_by_12_holes_half_a_pitch_from_its_edges():
+    from optodraw import Breadboard
+
+    board = Breadboard(center=(0, 0), length=300 / 2.54, width=300 / 2.54, holes="metric")   # MB3030/M
+    assert (board.columns, board.rows) == (12, 12)
+    x0, y0 = board.hole(0, 0)
+    assert (x0 + board.length / 2) * 2.54 == pytest.approx(12.5)

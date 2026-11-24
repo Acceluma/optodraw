@@ -5,9 +5,52 @@ yet; it is listed for review and replaced when its source is read.
 
 | key | part | dimension | value (mm) | source | read | status |
 |---|---|---|---|---|---|---|
-| grid-metric-pitch | metric table, breadboard | hole pitch | 25.0 | to read: Thorlabs metric table and breadboard pages | | estimated |
+| grid-metric-pitch | metric table, breadboard | hole pitch | 25.0 | Thorlabs MB3030/M drawing 0738-E0W, https://media.thorlabs.com/globalassets/items/m/mb/mb3/mb3030_m/0738-E0W.pdf | 2026-11-23 | sourced |
 | m6-minor | metric table, breadboard | M6 x 1 internal thread, basic minor diameter D1 = D - 1.082532 P | 4.917 | ISO 724 basic dimensions, M6 x 1: D1 = 4.917 mm | 2026-11-23 | sourced |
 | table-skin | optical table | top skin thickness | 4.8 | to read: Thorlabs optical table top construction | | estimated |
 | hole-chamfer | optical table | chamfer at the mouth of a tapped hole | 0.5 | to read: Thorlabs table hole drawing | | estimated |
-| grid-imperial-pitch | imperial table, breadboard | hole pitch | 25.4 | to read: Thorlabs imperial table and breadboard pages | | estimated |
+| grid-imperial-pitch | imperial table, breadboard | hole pitch | 25.4 | Thorlabs MB12 drawing 0020-E0W, https://media.thorlabs.com/globalassets/items/m/mb/mb1/mb12/0020-E0W.pdf | 2026-11-23 | sourced |
 | quarter20-minor | imperial table, breadboard | 1/4-20 UNC internal thread, basic minor diameter D1 = D - 1.082532 P | 4.975 | ASME B1.1 basic profile: 0.25 in - 1.082532 x 0.05 in = 0.19587 in | 2026-11-23 | sourced |
+| post-dia | TR-series post | diameter | 12.7 | Thorlabs TR50/M drawing 0331-E0W, https://media.thorlabs.com/globalassets/items/t/tr/tr5/tr50_m/0331-E0W.pdf | 2026-11-23 | sourced |
+| post-len-m | TR-series post, metric | length = the number in the part (TR50/M: 50.0 mm) | 50.0 | TR50/M drawing 0331-E0W (as above) | 2026-11-23 | sourced |
+| post-len-in | TR-series post, imperial | length = the number in the part (TR2: 50.8 mm) | 50.8 | Thorlabs TR2 drawing 0335-E0W, https://media.thorlabs.com/globalassets/items/t/tr/tr2/tr2/0335-E0W.pdf | 2026-11-23 | sourced |
+| post-cross-hole | TR-series post | Ø3.2 mm cross hole, 10.2 mm from the bottom | 10.2 | TR50/M drawing 0331-E0W | 2026-11-23 | sourced |
+| ph-height | PH50/M post holder | height | 50.0 | Thorlabs PH50/M drawing 23132-E0W, https://media.thorlabs.com/globalassets/items/p/ph/ph5/ph50_m/23132-E0W.pdf | 2026-11-23 | sourced |
+| ph-od | PH50/M post holder | outer diameter | 25.0 | PH50/M drawing 23132-E0W | 2026-11-23 | sourced |
+| ph-bore | PH50/M post holder | bore diameter | 12.8 | PH50/M drawing 23132-E0W | 2026-11-23 | sourced |
+| ph-bore-depth | PH50/M post holder | bore depth from the top | 43.2 | PH50/M drawing 23132-E0W | 2026-11-23 | sourced |
+| ph-screw-at | PH50/M post holder | thumbscrew axis below the top | 12.7 | PH50/M drawing 23132-E0W | 2026-11-23 | sourced |
+| ph-screw | PH50/M post holder | thumbscrew diameter, reach from the body | 14.5, 10.0 | PH50/M drawing 23132-E0W | 2026-11-23 | sourced |
+| ph-insert-min | PH post holder | least post insertion: past the thumbscrew axis (12.7) by 3 mm | 15.7 | derived from ph-screw-at; the 3 mm margin is estimated | 2026-11-23 | estimated |
+| ba1s | BA1S/M base | length, width, thickness | 58.4, 25.0, 10.0 | Thorlabs BA1S/M drawing 19226-E0W, https://media.thorlabs.com/globalassets/items/b/ba/ba1/ba1s_m/19226-E0W.pdf | 2026-11-23 | sourced |
+| ba1s-holes | BA1S/M base | slot end, round hole centre from the slotted end; centreline | 27.9, 45.7; 12.5 | BA1S/M drawing 19226-E0W | 2026-11-23 | sourced |
+| km100-outline | KM100 mount | front outline (square, with the adjuster lobes) | 49.9 | Thorlabs KM100 drawing 6628-E0W, https://media.thorlabs.com/globalassets/items/k/km/km1/km100/6628-E0W.pdf | 2026-11-23 | sourced |
+| km100-centre | KM100 mount | optic centre from the bottom and from the side | 25.4 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| km100-depth | KM100 mount | plate stack (nominal); depth with knobs; knob reach | 21.1; 38.4; 10.2 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| km100-bore | KM100 mount | optic bore diameter, depth; clear aperture | 25.4, 7.0; 24.0 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| km100-adjusters | KM100 mount | adjuster spacing; centre in from the edges | 44.4; 7.4 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| km100-post-hole | KM100 mount | M4 clearance hole under the optic centre, behind the front face | 16.0 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| lmr1-body | LMR1 lens mount | outer diameter; height over the flat base; optic centre over the base; thickness | 30.5; 37.3; 22.1; 10.2 | Thorlabs LMR1 drawing 0001-E0W, https://media.thorlabs.com/globalassets/items/l/lm/lmr/lmr1/0001-E0W.pdf | 2026-11-23 | sourced |
+| lmr1-bore | LMR1 lens mount | thread bore; clear aperture; lip | 23.7; 22.9; 1.0 | LMR1 drawing 0001-E0W | 2026-11-23 | sourced |
+| lmr1-tap | LMR1 lens mount | 8-32 tap in the flat base, in from the face | 5.1 | LMR1 drawing 0001-E0W | 2026-11-23 | sourced |
+| lmr1-flat | LMR1 lens mount | width of the flat base | 16.0 | scaled from the LMR1 drawing; not dimensioned | 2026-11-23 | estimated |
+| cf125 | CF125 clamping fork | length; prong width; thickness; opening | 73.8; 36.3; 11.2; 26.0 | Thorlabs CF125 drawing CF125-E0W, https://media.thorlabs.com/globalassets/items/c/cf/cf1/cf125/CF125-E0W.pdf | 2026-11-23 | sourced |
+| cf125-slot | CF125 clamping fork | slot from 31.5 to 43.2 mm of the far end, counterbored for an M6 cap screw | 31.5, 43.2 | CF125 drawing CF125-E0W | 2026-11-23 | sourced |
+| km05 | KM05 mount | front outline; optic centre from the bottom and the side | 29.5; 14.7 | Thorlabs KM05 drawing 2177-E0W, https://media.thorlabs.com/globalassets/items/k/km/km0/km05/2177-E0W.pdf | 2026-11-23 | sourced |
+| km05-bore | KM05 mount | optic bore diameter, depth; clear aperture | 13.0, 5.3; 11.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
+| km05-depth | KM05 mount | plate stack; depth with the screws; screw reach | 12.6; 18.9; 7.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
+| km05-adjusters | KM05 mount | 3/16-100 screws: spacing; centre in from the edges | 24.6; 4.8 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
+| km200 | KM200 mount | front outline; optic centre from the bottom and the side | 76.5; 39.6 | Thorlabs KM200 drawing 6635-E0W, https://media.thorlabs.com/globalassets/items/k/km/km2/km200/6635-E0W.pdf | 2026-11-23 | sourced |
+| km200-bore | KM200 mount | optic diameter; clear aperture | 51.1; 49.3 | KM200 drawing 6635-E0W | 2026-11-23 | sourced |
+| km200-depth | KM200 mount | plate stack (nominal); depth with knobs; knob reach | 23.8; 40.2; 10.2 | KM200 drawing 6635-E0W | 2026-11-23 | sourced |
+| km200-bore-depth | KM200 mount | optic bore depth | 10.0 | read as the 0.40 in front dimension of the KM200 side view; not labelled as the bore | 2026-11-23 | estimated |
+| km200-adjusters | KM200 mount | adjuster centre in from the edges (as KM100, same 1/4-80 knobs) | 7.4 | not dimensioned on the KM200 drawing | 2026-11-23 | estimated |
+| lmr05 | LMR05 lens mount | outer diameter; height over the base; optic centre; thickness; bore; clear aperture; tap in from the face | 17.8; 24.9; 16.0; 7.6; 11.4; 11.0; 3.8 | Thorlabs LMR05 drawing 2606-E0W, https://media.thorlabs.com/globalassets/items/l/lm/lmr/lmr05/2606-E0W.pdf | 2026-11-23 | sourced |
+| lmr2 | LMR2 lens mount | outer diameter; optic centre over the base; thickness; lip bore; clear aperture; tap in from the face | 55.9; 34.4; 12.7; 48.3; 51.7; 5.6 | Thorlabs LMR2 drawing 0003-E0W, https://media.thorlabs.com/globalassets/items/l/lm/lmr/lmr2/0003-E0W.pdf | 2026-11-23 | sourced |
+| sm1l10 | SM1L10 lens tube | outer diameter; internal depth; external thread length; length overall; clear aperture | 30.5; 25.4; 3.0; 29.2; 22.9 | Thorlabs SM1L10 drawing 0371-E0W, https://media.thorlabs.com/globalassets/items/s/sm/sm1/sm1l10/0371-E0W.pdf | 2026-11-23 | sourced |
+| sm1-thread | SM1 thread | major diameter 1.035 in | 26.29 | SM1L10 drawing 0371-E0W (SM1 = 1.035-40) | 2026-11-23 | sourced |
+| sm1d12d | SM1D12D iris | ring diameter; body thickness; thread length; aperture max, min | 35.8; 11.9; 3.3; 12.0, 0.8 | Thorlabs SM1D12D drawing 12155-E0W, https://media.thorlabs.com/globalassets/items/s/sm/sm1/sm1d12d/12155-E0W.pdf | 2026-11-23 | sourced |
+| post-lengths | TR-series posts | catalogue lengths: metric 20, 30, 40, 50, 75, 100, 150 mm; imperial 0.5, 0.75, 1, 1.5, 2, 3, 4, 6 in | | the part numbers TR20/M..TR150/M, TR05..TR6 (length in the name; TR50/M and TR2 drawings confirm) | 2026-11-23 | sourced |
+| ph2 | PH2 post holder (imperial) | modelled as PH50/M at 2.0 in (50.8 mm), 1/4-20 | 50.8 | the PH2 drawing returned 404 | 2026-11-23 | estimated |
+| breadboard | MB3030/M breadboard | size; thickness; first hole from the edge (half a pitch); M6 x 1.0 | 300 x 300; 12.7; 12.5 | MB3030/M drawing 0738-E0W | 2026-11-23 | sourced |
+| breadboard-in | MB12 breadboard | size; thickness; first hole from the edge (half a pitch); 1/4-20 | 304.8 x 304.8; 12.7; 12.7 | MB12 drawing 0020-E0W | 2026-11-23 | sourced |
