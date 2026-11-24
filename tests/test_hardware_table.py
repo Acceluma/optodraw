@@ -1,0 +1,33 @@
+"""Tables know their holes: metric (M6 on 25 mm) and imperial (1/4-20 on 1 in), in the 3D view's 10 units = 1 in."""
+
+from __future__ import annotations
+
+import pytest
+
+from optodraw import OpticalTable, Scene
+
+
+def test_a_metric_table_has_25_mm_holes_and_finds_the_nearest():
+    t = OpticalTable(center=(0, 0), length=100, width=60, holes="metric")
+    assert t.hole_pitch == pytest.approx(25 / 2.54)
+    x0, y0 = t.hole(0, 0)
+    assert t.hole(1, 0) == pytest.approx((x0 + 25 / 2.54, y0))
+    assert t.nearest_hole((x0 + 4.0, y0 - 4.0)) == (0, 0)
+
+
+def test_holes_follow_a_turned_table():
+    t = OpticalTable(center=(50, 20), angle=90, length=100, width=60)
+    x0, y0 = t.hole(0, 0)
+    assert t.hole(1, 0) == pytest.approx((x0, y0 + 10.0))        # turned 90 degrees, columns run up
+    assert t.nearest_hole(t.hole(3, 2)) == (3, 2)
+
+
+def test_an_old_table_keeps_its_imperial_pitch():
+    assert OpticalTable(center=(0, 0)).hole_pitch == 10.0
+    scene = Scene(title="t", width=200, height=200, platform="free_space")
+    scene.add(OpticalTable(center=(0, 0)))
+    loaded = Scene.from_spec(scene.to_spec())
+    assert next(n for n in loaded.walk() if isinstance(n, OpticalTable)).holes == "imperial"
+    scene.add(OpticalTable(center=(0, 200), holes="metric"))
+    tables = [n for n in Scene.from_spec(scene.to_spec()).walk() if isinstance(n, OpticalTable)]
+    assert [t.holes for t in tables] == ["imperial", "metric"]

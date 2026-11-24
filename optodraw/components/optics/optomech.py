@@ -9,6 +9,7 @@ from typing import Any
 from optodraw.core.component import Component
 from optodraw.core.ports import Port
 from optodraw.core.transform import Vec3
+from optodraw.hardware import MM_PER_UNIT
 
 from ._shared import (
     _KNOB_STEEL,
@@ -40,13 +41,19 @@ class OpticalTable(Component):
     width: float = 75.0
     thickness: float = 4.0
     hole_pitch: float = 10.0
+    holes: str = "imperial"
+    HOLES = {"imperial": 10.0, "metric": 25.0 / MM_PER_UNIT}    # 1/4-20 on 1 in, M6 on 25 mm, in 10 units = 1 in
 
-    def __init__(self, center=(0, 0), angle=0, length=120.0, width=75.0, thickness=4.0, hole_pitch=10.0, **kwargs):
+    def __init__(self, center=(0, 0), angle=0, length=120.0, width=75.0, thickness=4.0, hole_pitch=None,
+                 holes="imperial", **kwargs):
+        if holes not in self.HOLES:
+            raise ValueError(f"holes is one of {', '.join(self.HOLES)}, got {holes!r}")
+        self.holes = holes
         self.length = length
         self.width = width
         self.thickness = thickness
-        self.hole_pitch = hole_pitch
-        self.edge_margin = kwargs.get("edge_margin", hole_pitch * 0.75)
+        self.hole_pitch = float(self.HOLES[holes] if hole_pitch is None else hole_pitch)
+        self.edge_margin = kwargs.get("edge_margin", self.hole_pitch * 0.75)
         self.include_holes = kwargs.get("include_holes", True)
         _set_common_free_space_fields(self, center, angle, kwargs, color="#b9bfc6", opacity=1.0, material_preset="steel", label=kwargs.get("label", "Optical Table"))   # stainless top
 
@@ -76,6 +83,36 @@ class OpticalTable(Component):
         if total > 6000:
             stride = int(math.ceil(math.sqrt(total / 6000.0)))
         return cols, rows, x0, y0, stride
+
+    @property
+    def columns(self) -> int:
+        return self._hole_grid()[0]
+
+    @property
+    def rows(self) -> int:
+        return self._hole_grid()[1]
+
+    def hole(self, col: int, row: int) -> tuple[float, float]:
+        """The scene point of a hole: column 0 at the table's left edge, row 0 at its bottom edge, turned with
+        the table."""
+
+        cols, rows, x0, y0, _ = self._hole_grid()
+        if not (0 <= col < cols and 0 <= row < rows):
+            raise ValueError(f"no hole ({col}, {row}): this table has {cols} columns and {rows} rows of holes")
+        point = self.world_transform.apply_to_point(Vec3(x0 + col * self.hole_pitch, y0 + row * self.hole_pitch, 0.0))
+        return (point.x, point.y)
+
+    def nearest_hole(self, point) -> tuple[int, int]:
+        """(column, row) of the hole nearest to a scene point."""
+
+        cols, rows, x0, y0, _ = self._hole_grid()
+        world = self.world_transform
+        cx, cy = world.center
+        turn = math.radians(-world.angle)
+        dx, dy = float(point[0]) - cx, float(point[1]) - cy
+        lx, ly = dx * math.cos(turn) - dy * math.sin(turn), dx * math.sin(turn) + dy * math.cos(turn)
+        clamp = lambda value, top: min(max(int(round(value)), 0), top - 1)   # noqa: E731
+        return clamp((lx - x0) / self.hole_pitch, cols), clamp((ly - y0) / self.hole_pitch, rows)
 
     def _edge_stroke(self) -> str:
         return "#27272a"
@@ -191,7 +228,6 @@ class Baseplate(OpticalTable):
         kwargs.setdefault("length", 90.0)
         kwargs.setdefault("width", 60.0)
         kwargs.setdefault("thickness", 6.0)
-        kwargs.setdefault("hole_pitch", 10.0)  # 25 mm / 1 in, same as the boards
         kwargs.setdefault("color", "#9aa3ad")           # machined anodized aluminium
         kwargs.setdefault("material_preset", "aluminum")
         kwargs.setdefault("label", "Baseplate")
