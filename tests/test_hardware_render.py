@@ -62,8 +62,9 @@ def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
 def test_a_scene_over_the_face_limit_names_its_models(tmp_path):
     from optodraw.renderers.vector3d import Vector3DError
 
-    with pytest.raises(Vector3DError, match="table_cell_m6_25"):
+    with pytest.raises(Vector3DError, match="table_cell_m6_25") as error:
         _two_cells().render_3d_svg(tmp_path / "cells.svg", face_limit=10)
+    assert "View3D.chip(" in str(error.value)          # region= crops a chip view, not a bench
 
 
 def test_an_obj_model_in_the_vector_export_names_the_way_out(tmp_path):

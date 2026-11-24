@@ -699,9 +699,9 @@ def drawn(solids: SolidSet, camera: Camera, *, style: str = "studio", shadows: b
     if front > face_limit:
         kinds = Counter(solids.solids[f.solid].kind for f in solids.faces if camera.facing(f))
         most = ", ".join(f"{kind} ({count:,})" for kind, count in kinds.most_common(3))
-        raise Vector3DError(f"this 3D view has {front:,} faces after culling, over the limit of {face_limit:,}: crop "
-                            "the chip with region=(x0, y0, x1, y1), or use the studio render (scene.render_3d_image). "
-                            f"The most faces are in {most}")
+        raise Vector3DError(f"this 3D view has {front:,} faces after culling, over the limit of {face_limit:,}: draw "
+                            "fewer parts, crop a chip view with View3D.chip(..., region=(x0, y0, x1, y1)), or use the "
+                            f"studio render (scene.render_3d_image). The most faces are in {most}")
     return _Studio(solids, camera).draw(shadows) if style == "studio" else _line(solids, camera)
 
 
