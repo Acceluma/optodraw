@@ -106,6 +106,7 @@ def test_a_table_draws_its_holes_as_one_instanced_cell():
     out = run_page(ThreeJsRenderer(_breadboard(), capture=capture).render(), width=320, height=200,
                    element="od-models", stage="od-stage")
     assert json.loads(out)["instances"] == 60
+    assert json.loads(out)["cellShadows"] == 0       # a cell's rim shades only its own bore: 2 shadow passes saved
 
 
 def test_the_vector_export_of_a_table_keeps_one_ellipse_per_hole():

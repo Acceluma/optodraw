@@ -2184,7 +2184,7 @@ function odFillCells(holder, source) {{
       at.makeTranslation(g.x0 + i * g.pitch, g.top, -(g.y0 + j * g.pitch)).multiply(base);
       cells.setMatrixAt(k++, at);
     }}
-    cells.castShadow = true; cells.receiveShadow = true;
+    cells.castShadow = false; cells.receiveShadow = true;     // a cell's rim shades only its own bore
     holder.add(cells);
   }}
   holder.userData.odInstances = g.columns * g.rows;
@@ -2242,8 +2242,9 @@ window.__odFilledKeys = () => {{                          // the keys of the mod
   return [...keys].sort();
 }};
 function odModelCount() {{
-  const out = {{ models: 0, instances: 0 }};
+  const out = {{ models: 0, instances: 0, cellShadows: 0 }};
   odContent.traverse((o) => {{
+    if (o.isInstancedMesh && o.castShadow) out.cellShadows += 1;
     if (!o.userData.odModelFilled) return;
     if (o.userData.odModel.kind === 'cells') out.instances += o.userData.odInstances;
     else out.models += 1;
