@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from optodraw.hardware import MM_PER_UNIT
-from optodraw.hardware.glb import read_glb, read_stl, write_glb
+from optodraw.hardware.glb import fill_materials, read_glb, read_stl, write_glb
 
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}           # mm in one file unit
 AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
@@ -145,6 +145,7 @@ def resolve(model: VendorModel | str | os.PathLike) -> Path:
         except ImportError:
             raise ImportError(f"{path.name}: reading a STEP file needs the CAD extra: {INSTALL}") from None
         cascadio.step_to_glb(str(path), str(partial))
+        fill_materials(partial)                 # a STEP with no colours: matte grey, as an STL
     else:
         write_glb(read_stl(data), partial)
     os.replace(partial, target)

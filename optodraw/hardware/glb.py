@@ -180,3 +180,24 @@ def write_glb(mesh: Mesh, path: str | Path) -> Path:
             + text + struct.pack("<I", len(binary)) + b"BIN\0" + binary)
     Path(path).write_bytes(data)
     return Path(path)
+
+
+def fill_materials(path: str | Path, color: str = "#999999") -> None:
+    """Give each primitive of a GLB file that names no material one matte ``color``, in place, as an STL file draws.
+    glTF's default material is a white metal, which shows no shape under a light. The mesh is kept as it is."""
+
+    data = Path(path).read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + length])
+    plain = [p for mesh in gltf.get("meshes", []) for p in mesh["primitives"] if "material" not in p]
+    if not plain:
+        return
+    gltf.setdefault("materials", []).append({"pbrMetallicRoughness": {
+        "baseColorFactor": _linear(color), "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+    for primitive in plain:
+        primitive["material"] = len(gltf["materials"]) - 1
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    rest = data[20 + length:]                                        # the binary chunk as it is
+    Path(path).write_bytes(b"glTF" + struct.pack("<II", 2, 20 + len(text) + len(rest)) + struct.pack("<I", len(text))
+                           + b"JSON" + text + rest)

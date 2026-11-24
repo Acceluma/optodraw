@@ -88,3 +88,15 @@ def test_an_stl_is_converted_once_and_the_page_names_no_cache_path(tmp_path, mon
     html = ThreeJsRenderer(scene).render()
     assert len(list((tmp_path / "cache" / "optodraw" / "models").glob("*.glb"))) == 1
     assert str(tmp_path / "cache") not in html
+
+
+def test_a_step_with_no_colours_draws_matte_grey_as_an_stl_does(tmp_path, monkeypatch):
+    pytest.importorskip("cascadio")
+    from pathlib import Path
+
+    from optodraw.hardware.glb import read_glb
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    step = Path(__file__).resolve().parents[1] / "cad" / "km100_mount.step"      # build123d, no colours
+    mesh = read_glb(resolve(VendorModel(step)))
+    assert set(mesh.face_colors) == {"#999999"} and set(mesh.face_metalness) == {0.0}   # glTF's default: white metal
