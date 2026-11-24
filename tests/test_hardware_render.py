@@ -37,8 +37,9 @@ def _two_cells() -> Scene:
     return scene
 
 
-def test_a_model_used_twice_is_embedded_once_and_the_page_needs_no_server():
-    html = _two_cells().render_threejs()
+@pytest.mark.parametrize("page", ["render_threejs", "render_interactive_html"])
+def test_a_model_used_twice_is_embedded_once_and_the_page_needs_no_server(page):
+    html = getattr(_two_cells(), page)()
     assert html.count("data:model/gltf-binary;base64,") == 1
     assert "file:" not in html and not re.search(r"https?://[^\"']+\.glb", html)
 

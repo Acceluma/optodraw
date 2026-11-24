@@ -429,9 +429,6 @@ class ThreeJsRenderer:
 
         want_offline = self.offline if offline is None else offline
         scene_data = self._collect_scene_data()
-        from optodraw.hardware import embed
-
-        self._model_uris = embed.prepare(scene_data)          # each CAD model the page uses, once, as a data URI
         html = self._build_html(scene_data)
         if filename:
             Path(filename).write_text(html, encoding="utf-8")
@@ -1227,6 +1224,9 @@ if (_tableColorInput) {{
             show_chip_base=self.show_chip_base, has_user_die=self.has_user_die, lead_height=LEAD_HEIGHT)
 
     def _build_html(self, scene_data: list[dict]) -> str:
+        from optodraw.hardware import embed
+
+        self._model_uris = embed.prepare(scene_data)          # each CAD model the page uses, once, as a data URI
         k = self.page_constants(scene_data)
         data_json = "odExpandSceneData(" + _json_script_safe(pack_scene_data(scene_data, copy_records=False), default=str) + ")"
         material_json = _json_script_safe(self._resolved_material_catalog())
