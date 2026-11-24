@@ -30,3 +30,4 @@ class Spec:
     sources: list[str] = field(default_factory=list)     # keys of rows in SOURCES.md
     lod: bool = True                            # also write a light mesh for the vector export
     light: Callable | None = None               # a simpler @model for that light mesh (no small holes or chamfers)
+    fine: dict | None = None                    # the 3D view's mesh setting, when the default is too dense

@@ -1917,7 +1917,7 @@
     12.5,
     0.0
    ],
-   "bytes": 39768,
+   "bytes": 20444,
    "cls": "metric optical table",
    "glb": "table_cell_m6_25.glb",
    "lod": "table_cell_m6_25.lod.glb",
@@ -1929,7 +1929,7 @@
    ],
    "title": "Metric table hole cell (M6 on 25 mm)",
    "triangles": {
-    "glb": 1172,
+    "glb": 436,
     "lod": 172
    }
   },
@@ -1978,7 +1978,7 @@
     12.7,
     0.0
    ],
-   "bytes": 39880,
+   "bytes": 20556,
    "cls": "imperial optical table",
    "glb": "table_cell_q20_1in.glb",
    "lod": "table_cell_q20_1in.lod.glb",
@@ -1990,7 +1990,7 @@
    ],
    "title": "Imperial table hole cell (1/4-20 on 1 in)",
    "triangles": {
-    "glb": 1172,
+    "glb": 436,
     "lod": 172
    }
   },

@@ -40,15 +40,17 @@ def table_cell_q20_1in():
     return hole_cell(IMPERIAL_PITCH, Q20_MINOR, SKIN, MOUTH_CHAMFER)
 
 
+# A lab table repeats its cell thousands of times: 30 segments round the bore (12 degrees) keep the hole round to
+# the eye at a third of the triangles of the default mesh.
 MODELS = {
     "table_cell_m6_25": Spec(
         model=table_cell_m6_25, title="Metric table hole cell (M6 on 25 mm)", cls="metric optical table",
         anchors={"top": Frame((0.0, 0.0, 0.0)), "hole": Frame((0.0, 0.0, 0.0))},
-        sources=["grid-metric-pitch", "m6-minor", "table-skin", "hole-chamfer"]),
+        sources=["grid-metric-pitch", "m6-minor", "table-skin", "hole-chamfer"], fine={"tolerance": 0.05, "angle": 12}),
     "table_cell_q20_1in": Spec(
         model=table_cell_q20_1in, title="Imperial table hole cell (1/4-20 on 1 in)", cls="imperial optical table",
         anchors={"top": Frame((0.0, 0.0, 0.0)), "hole": Frame((0.0, 0.0, 0.0))},
-        sources=["grid-imperial-pitch", "quarter20-minor", "table-skin", "hole-chamfer"]),
+        sources=["grid-imperial-pitch", "quarter20-minor", "table-skin", "hole-chamfer"], fine={"tolerance": 0.05, "angle": 12}),
 }
 
 

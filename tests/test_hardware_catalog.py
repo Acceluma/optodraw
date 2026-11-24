@@ -88,3 +88,18 @@ def test_every_post_has_its_catalogue_length_and_anchors():
     assert models["post_tr_0p5in"].bounds[5] - models["post_tr_0p5in"].bounds[2] == pytest.approx(12.7, abs=0.05)
     for key in ("holder_ph_m_50", "holder_ph_2in"):
         assert {"insert_min", "insert_max", "bottom", "bore_top"} <= set(models[key].anchors)
+
+
+@pytest.mark.parametrize("cell", ["table_cell_m6_25", "table_cell_q20_1in"])
+def test_a_hole_cell_is_round_and_light_enough_for_a_lab_table(cell):
+    """A 1.2 m x 2.4 m table repeats its cell 4608 times: 1172 triangles a cell drew 37 M of a frame's 45 M."""
+
+    from optodraw.hardware.glb import read_glb
+
+    entry = catalog.models()[cell]
+    mesh = read_glb(entry.path("glb"))
+    assert len(mesh.faces) <= 500
+    x, z = mesh.vertices[:, 0], mesh.vertices[:, 2]                       # glTF: y up, the bore on the y axis
+    radius = np.hypot(x, z)
+    bore = np.unique(np.round(np.degrees(np.arctan2(z, x))[radius < radius.min() + 1e-5], 3))
+    assert len(bore) >= 24                                                # the hole still reads round up close

@@ -71,7 +71,7 @@ def build(words: list[str]) -> None:
         box = handle.shape.bounding_box()
         bounds = [box.min.X, box.min.Y, box.min.Z, box.max.X, box.max.Y, box.max.Z]
         fine, light = OUT / f"{name}.glb", OUT / f"{name}.lod.glb"
-        model.export(handle, fine, **FINE)
+        model.export(handle, fine, **(spec.fine or FINE))
         files = {"glb": fine.name}
         if spec.lod:
             model.export(spec.light() if spec.light else handle, light, **LIGHT)
