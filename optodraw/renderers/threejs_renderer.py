@@ -489,7 +489,10 @@ class ThreeJsRenderer:
             if hardware:                                 # the mount round the optic, the post under the mount
                 x, _, z = item["position"]
                 centre = np.array([x, k.beam_plane + (item.get("lift") or 0.0), z])
-                optic = centre + _turn(rotation) @ np.array(hardware["optic"], dtype=float)
+                sx, _, sz = item.get("localScale") or (1.0, 1.0, 1.0)     # the editor's Flip mirrors the part
+                optic = centre + _turn(rotation) @ (np.array(hardware["optic"], dtype=float) * (sx, 1.0, sz))
+                if sx < 0:                               # the coated face turns round: the mount goes behind it
+                    rotation = (rotation[0], rotation[1] + math.pi, rotation[2])
                 if look is not None:
                     own = [look.node(optic, rotation)]
                     parts = post_stack(look.post_at(optic, rotation), rotation[1], k.board_top, standard) if on_post else []

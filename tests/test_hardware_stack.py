@@ -145,3 +145,26 @@ def test_a_table_scene_keeps_spacing_1_and_warns():
     scene.set_view_layout({"3d": {"spacing": "auto"}})
     with pytest.warns(UserWarning, match="table"):
         assert display_scene(scene, "3d") is scene
+
+
+def test_a_flipped_mirror_turns_its_mount_with_its_glass():
+    """The editor's Flip puts the coated face on the other side: the mount goes behind it, turned (a mirrored KM
+    mount does not exist)."""
+
+    import math
+
+    from optodraw import Mirror, Scene
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    def mount(flip: bool) -> dict:
+        scene = Scene(title="t", width=80, height=60, platform="free_space")
+        mirror = scene.add(Mirror(center=(0, 0)))
+        mirror.flip_horizontal = flip
+        item = next(i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("sid") == "mirror1")
+        return item["stack"][0]
+
+    plain, flipped = mount(False), mount(True)
+    assert plain["model"] == flipped["model"] == "mount_km100"
+    assert flipped["position"][0] == pytest.approx(-plain["position"][0])
+    assert flipped["position"][2] == pytest.approx(-plain["position"][2])
+    assert math.cos(flipped["rotation"][1] - plain["rotation"][1]) == pytest.approx(-1.0)
