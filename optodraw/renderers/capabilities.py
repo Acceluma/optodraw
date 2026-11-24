@@ -81,6 +81,7 @@ THREEJS_3D: dict[str, str] = {
     "text_sprite": FULL,
     "text_decal": FULL,
     "model": FULL,  # a CAD model (optodraw.hardware), embedded once as GLB
+    "hole_table": FULL,  # a table top: the CAD hole cell, instanced over the grid
 }
 
 TABLES: dict[str, dict[str, str]] = {

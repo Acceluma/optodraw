@@ -31,3 +31,14 @@ def test_an_old_table_keeps_its_imperial_pitch():
     scene.add(OpticalTable(center=(0, 200), holes="metric"))
     tables = [n for n in Scene.from_spec(scene.to_spec()).walk() if isinstance(n, OpticalTable)]
     assert [t.holes for t in tables] == ["imperial", "metric"]
+
+
+def test_a_solid_plate_is_one_colour_and_a_table_has_its_dark_side():
+    from optodraw import Breadboard
+
+    board = Breadboard(center=(0, 0), length=60, width=40)
+    body, top = board.geometry_3d()["children"]
+    assert body["material"]["color"] == top["material"]["color"] == board.color       # one block of aluminium
+    table = OpticalTable(center=(0, 0), length=60, width=40, thickness=10)
+    body, top = table.geometry_3d()["children"]
+    assert body["material"]["color"] == table._side_color() != top["material"]["color"]   # a steel skin on its core

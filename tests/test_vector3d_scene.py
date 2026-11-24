@@ -16,7 +16,7 @@ from optodraw.renderers.threejs_renderer import PageConstants  # noqa: E402
 from optodraw.renderers.vector3d_scene import cable_solids, scene_solids, strip_solids  # noqa: E402
 from optodraw.renderers.vector3d_solids import SolidSet  # noqa: E402
 
-BOARD = 2.4                 # Breadboard().thickness: BOARD_TOP on its page
+BOARD = 12.7 / 2.54         # Breadboard().thickness, 1/2 in: BOARD_TOP on its page
 BEAM = 30.0                 # the default beam height
 
 

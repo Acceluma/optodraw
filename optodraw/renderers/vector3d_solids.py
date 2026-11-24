@@ -629,13 +629,32 @@ def mesh_faces(points: np.ndarray, triangles: np.ndarray, colors: list[str]) -> 
     return out
 
 
+def hole_table_pieces(geo: dict) -> list[dict]:
+    """A table top as the page builds it (odCellsNode): the four strips of plain skin round the grid, then the grid
+    of hole cells as one box whose top carries one ellipse a hole. Strips with no size are left out."""
+
+    width, height, depth = (float(geo.get(k) or 1) for k in ("width", "height", "depth"))
+    pitch = float(geo["pitch"])
+    grid_w, grid_d = geo["columns"] * pitch, geo["rows"] * pitch
+    side_x, side_z = (width - grid_w) / 2.0, (depth - grid_d) / 2.0
+    pieces = [{"shape": "box", "width": w, "height": height, "depth": d, "position": [x, 0.0, z]}
+              for w, d, x, z in ((width, side_z, 0.0, -(grid_d + side_z) / 2.0),
+                                 (width, side_z, 0.0, (grid_d + side_z) / 2.0),
+                                 (side_x, grid_d, -(grid_w + side_x) / 2.0, 0.0),
+                                 (side_x, grid_d, (grid_w + side_x) / 2.0, 0.0)) if w > 1e-6 and d > 1e-6]
+    texture = dict(geo.get("top_texture") or {}, length=grid_w, width=grid_d, margin=pitch / 2.0)
+    pieces.append({"shape": "box", "width": grid_w, "height": height, "depth": grid_d, "position": [0.0, 0.0, 0.0],
+                   "top_texture": texture})
+    return pieces
+
+
 def model_faces(geo: dict) -> dict[str, tuple[Face, ...]]:
     """The faces of a ``{"shape": "model"}`` node by colour, in its own frame."""
 
     return dict(_model_faces(_model_key(geo)))
 
 
-KINDS = {"box": box, "cylinder": cylinder, "sphere": sphere, "torus": torus, "extruded_polygon": extruded_polygon,
+KINDS = {"box": box, "hole_table": box, "cylinder": cylinder, "sphere": sphere, "torus": torus, "extruded_polygon": extruded_polygon,
          "lathe_profile": lathe_profile, "tube_path": tube_path, "text_decal": text_decal}
 OPEN_KINDS = ("tube_path", "text_decal")
 
@@ -736,6 +755,17 @@ def solids_from_tree(tree: dict, matrix: np.ndarray, *, part: str, chip: bool, c
         if not faces:
             continue
         boxes.append(three_box(faces, m))
+        if geo["shape"] == "hole_table":             # the page's strips and grid of cells, in the table's colour
+            look = look_of(geo.get("material") or {}, catalog)
+            for piece in hole_table_pieces(geo):
+                at = m @ trs(piece["position"], None, None)
+                solid = add_solid(out, box(piece), at, part=part, kind="hole_table", look=look, chip=chip)
+                holes = hole_grid(piece)
+                if holes is not None:
+                    top = replace(look, color=_hex(piece["top_texture"].get("base") or "#9aa3ad"))
+                    out.hole_grids.append(HoleGrid(solid.id, (solid.id, "py"), top, _world(holes[0], at),
+                                                   holes[1] @ at[:3, :3].T))
+            continue
         if geo["shape"] == "model":                  # one solid a colour: a look is a solid's
             name = geo.get("model") or Path(geo["source"]).name
             for color, coloured in model_faces(geo).items():

@@ -18,7 +18,7 @@ URI_PREFIX = "data:model/gltf-binary;base64,"
 
 def _geometries(tree: Any) -> Iterator[dict[str, Any]]:
     if isinstance(tree, dict):
-        if tree.get("shape") == "model":
+        if tree.get("shape") in ("model", "hole_table"):
             yield tree
         for value in tree.values():
             yield from _geometries(value)
@@ -44,7 +44,11 @@ def prepare(scene_data: Any) -> dict[str, str]:
 
     files: dict[str, Path] = {}
     for geo in _geometries(scene_data):
-        if "model" in geo:
+        if geo["shape"] == "hole_table":             # a table top: its CAD hole cell, repeated by the page
+            entry = catalog.models()[geo["cell"]]
+            geo.update(key=entry.id, units=catalog.glb_units(), up=catalog.up(), cell_mm=entry.bounds[3] - entry.bounds[0])
+            files[entry.id] = entry.path("glb")
+        elif "model" in geo:
             entry = catalog.models()[geo["model"]]
             geo.update(key=entry.id, units=catalog.glb_units(), up=catalog.up())
             files[entry.id] = entry.path("glb")

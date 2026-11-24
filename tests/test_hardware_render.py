@@ -46,7 +46,7 @@ def test_the_page_draws_both_copies_before_it_captures():
     capture = {"width": 320, "height": 200, "scale": 1, "background": "light", "engine": "viewer"}
     html = ThreeJsRenderer(_two_cells(), capture=capture).render()
     out = run_page(html, width=320, height=200, element="od-models", stage="od-stage")
-    assert json.loads(out) == {"models": 2}
+    assert json.loads(out)["models"] == 2
 
 
 def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
@@ -75,3 +75,39 @@ def test_an_obj_model_in_the_vector_export_names_the_way_out(tmp_path):
     scene.add(part)
     with pytest.raises(Vector3DError, match="convert it to GLB"):
         scene.render_3d_svg(tmp_path / "obj.svg")
+
+
+def _breadboard() -> Scene:
+    from optodraw import Breadboard
+
+    scene = Scene(title="breadboard", width=140, height=100, platform="free_space")
+    scene.add(Breadboard(center=(0, 0), length=104, width=64, holes="metric"))      # 10 x 6 holes on 25 mm
+    return scene
+
+
+def _hole_tables(tree):
+    if isinstance(tree, dict):
+        if tree.get("shape") == "hole_table":
+            yield tree
+        for value in tree.values():
+            yield from _hole_tables(value)
+    elif isinstance(tree, list):
+        for value in tree:
+            yield from _hole_tables(value)
+
+
+@needs_chrome
+def test_a_table_draws_its_holes_as_one_instanced_cell():
+    (top,) = list(_hole_tables(ThreeJsRenderer(_breadboard())._collect_scene_data()))
+    assert top["columns"] * top["rows"] == 60 and top["cell"] == "table_cell_m6_25"
+    capture = {"width": 320, "height": 200, "scale": 1, "background": "light", "engine": "viewer"}
+    out = run_page(ThreeJsRenderer(_breadboard(), capture=capture).render(), width=320, height=200,
+                   element="od-models", stage="od-stage")
+    assert json.loads(out)["instances"] == 60
+
+
+def test_the_vector_export_of_a_table_keeps_one_ellipse_per_hole():
+    from optodraw.renderers.vector3d_scene import scene_solids
+
+    (grid,) = scene_solids(_breadboard()).hole_grids
+    assert len(grid.centres) == 60

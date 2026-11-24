@@ -59,6 +59,9 @@ class OpticalTable(Component):
 
     # Hole ⌀/pitch ≈ 0.25 (a 1/4-20 tap on a 1" grid) — the real Thorlabs/Newport ratio.
     _HOLE_R_FACTOR = 0.125
+    SKIN = 4.8 / MM_PER_UNIT        # the top skin the CAD hole cell draws (cad/models/table_cells.py)
+    SOLID = False                   # a table is a steel skin on a honeycomb core; a breadboard or a plate is one block
+    CELLS = {"metric": "table_cell_m6_25", "imperial": "table_cell_q20_1in"}
 
     def _hole_r(self) -> float:
         return self.hole_pitch * self._HOLE_R_FACTOR
@@ -146,29 +149,28 @@ class OpticalTable(Component):
         return {"type": "group", "children": children}
 
     def geometry_3d(self) -> dict[str, Any]:
-        box: dict[str, Any] = {
-            "shape": "box",
-            "width": self.length,
-            "height": self.thickness,
-            "depth": self.width,
-            "material": {"color": self.color, "metalness": 0.52, "roughness": 0.38, "preset": self.material_preset},
-        }
-        # The tapped-hole grid is a baked top-face texture (counterbored circles over a
-        # brushed finish), rendered by the JS side — real recessed *look* at any hole
-        # count for the cost of one canvas, instead of the old raised stud cylinders.
-        if self.include_holes and self.hole_pitch > 0:
-            box["top_texture"] = {
-                "kind": "hole_grid",
-                "length": self.length,
-                "width": self.width,
-                "pitch": self.hole_pitch,
-                "margin": self.edge_margin,
-                "hole_r": self._hole_r(),
-                "base": self.color,
-                "side": self._side_color(),
-                "brushed": True,
-            }
-        return box
+        material = {"color": self.color, "metalness": 0.52, "roughness": 0.38, "preset": self.material_preset}
+        box: dict[str, Any] = {"shape": "box", "width": self.length, "height": self.thickness, "depth": self.width,
+                               "material": material}
+        if not (self.include_holes and self.hole_pitch > 0):
+            return box
+        # The top skin is the CAD hole cell repeated over the grid (a hole_table, one instanced mesh in the page)
+        # with plain skin round it; the vector export draws it as a box with one ellipse a hole (top_texture).
+        skin = min(self.SKIN, self.thickness)
+        cols, rows, x0, y0, _ = self._hole_grid()
+        top: dict[str, Any] = {
+            "shape": "hole_table", "cell": self.CELLS[self.holes], "width": self.length, "height": skin,
+            "depth": self.width, "columns": cols, "rows": rows, "pitch": self.hole_pitch, "x0": x0, "y0": y0,
+            "position": [0.0, (self.thickness - skin) / 2.0, 0.0], "material": material}
+        top["top_texture"] = {"kind": "hole_grid", "length": self.length, "width": self.width, "pitch": self.hole_pitch,
+                              "margin": self.edge_margin, "hole_r": self._hole_r(), "base": self.color,
+                              "side": self._side_color(), "brushed": True}
+        if self.thickness - skin <= 1e-6:
+            return top
+        body = {"shape": "box", "width": self.length, "height": self.thickness - skin, "depth": self.width,
+                "position": [0.0, -skin / 2.0, 0.0],
+                "material": material if self.SOLID else {**material, "color": self._side_color()}}
+        return {"shape": "group", "children": [body, top]}
 
     def _side_color(self) -> str:
         # honeycomb-core tables have dark steel skirts; plates read as one metal
@@ -201,11 +203,12 @@ class Breadboard(OpticalTable):
     """Compact optical breadboard specialization."""
 
     component_type = "Breadboard"
+    SOLID = True
 
     def __init__(self, center=(0, 0), angle=0, **kwargs):
         kwargs.setdefault("length", 60.0)
         kwargs.setdefault("width", 45.0)
-        kwargs.setdefault("thickness", 2.4)
+        kwargs.setdefault("thickness", 12.7 / MM_PER_UNIT)   # a 1/2 in (12.7 mm) aluminium breadboard
         kwargs.setdefault("color", "#2a2e34")            # black anodised aluminium
         kwargs.setdefault("label", "Breadboard")
         super().__init__(center=center, angle=angle, **kwargs)
@@ -221,6 +224,7 @@ class Baseplate(OpticalTable):
     generate machining geometry (use a code-to-CAD tool for that)."""
 
     component_type = "Baseplate"
+    SOLID = True
     optical_height: float = 12.7
 
     def __init__(self, center=(0, 0), angle=0, optical_height=12.7, **kwargs):

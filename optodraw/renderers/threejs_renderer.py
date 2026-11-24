@@ -2106,16 +2106,67 @@ function odFillModel(holder, source) {{
   holder.add(copy);
   holder.userData.odModelFilled = true;
 }}
-function odModelNode(geo) {{
-  const holder = new THREE.Group();
-  holder.userData.odModel = {{ key: geo.key, units: geo.units, up: geo.up }};
-  odModelLoad(geo.key).then((source) => {{
+// A table top: the CAD hole cell repeated over the grid as one InstancedMesh, in the table's own material. A pitch
+// that is not the cell's own stretches the cell in the plane.
+function odFillCells(holder, source) {{
+  const g = holder.userData.odModel;
+  const perUnit = ({{ m: 1000, cm: 10, mm: 1, in: 25.4 }}[g.units] || 1) / MM_PER_UNIT;
+  const across = g.pitch / (g.cellMm / MM_PER_UNIT);
+  source.updateMatrixWorld(true);
+  const parts = [];
+  source.traverse((o) => {{ if (o.isMesh) parts.push(o); }});
+  const material = makeMaterial(g.material || {{}});
+  const at = new THREE.Matrix4(), base = new THREE.Matrix4();
+  for (const part of parts) {{
+    const cells = new THREE.InstancedMesh(part.geometry, material, g.columns * g.rows);
+    base.makeScale(perUnit * across, perUnit, perUnit * across).multiply(part.matrixWorld);
+    let k = 0;
+    for (let i = 0; i < g.columns; i++) for (let j = 0; j < g.rows; j++) {{
+      at.makeTranslation(g.x0 + i * g.pitch, g.top, -(g.y0 + j * g.pitch)).multiply(base);
+      cells.setMatrixAt(k++, at);
+    }}
+    cells.castShadow = true; cells.receiveShadow = true;
+    holder.add(cells);
+  }}
+  holder.userData.odInstances = g.columns * g.rows;
+  holder.userData.odModelFilled = true;
+}}
+function odWhenLoaded(holder) {{
+  const key = holder.userData.odModel.key;
+  odModelLoad(key).then((source) => {{
     const fill = (root) => root.traverse((o) => {{
-      if (o.userData.odModel && o.userData.odModel.key === geo.key && !o.userData.odModelFilled) odFillModel(o, source);
+      const m = o.userData.odModel;
+      if (m && m.key === key && !o.userData.odModelFilled) (m.kind === 'cells' ? odFillCells : odFillModel)(o, source);
     }});
     fill(holder);
     fill(odContent);
   }}, (error) => console.warn('[optodraw] ' + error.message));
+}}
+function odCellsNode(geo) {{
+  // the plain skin round the grid of cells, now; the cells when their model loads
+  const holder = new THREE.Group();
+  const material = makeMaterial(geo.material || {{}});
+  const W = geo.width ?? 1, H = geo.height ?? 1, D = geo.depth ?? 1;
+  const gw = geo.columns * geo.pitch, gd = geo.rows * geo.pitch;
+  const bx = (W - gw) / 2, bz = (D - gd) / 2;
+  const strip = (w, d, x, z) => {{
+    if (w <= 1e-6 || d <= 1e-6) return;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), material);
+    m.position.set(x, 0, z); m.castShadow = true; m.receiveShadow = true;
+    holder.add(m);
+  }};
+  strip(W, bz, 0, -(gd + bz) / 2); strip(W, bz, 0, (gd + bz) / 2);
+  strip(bx, gd, -(gw + bx) / 2, 0); strip(bx, gd, (gw + bx) / 2, 0);
+  holder.userData.odModel = {{ key: geo.key, kind: 'cells', units: geo.units, up: geo.up, cellMm: geo.cell_mm,
+    columns: geo.columns, rows: geo.rows, pitch: geo.pitch, x0: geo.x0, y0: geo.y0, top: H / 2,
+    material: geo.material }};
+  odWhenLoaded(holder);
+  return holder;
+}}
+function odModelNode(geo) {{
+  const holder = new THREE.Group();
+  holder.userData.odModel = {{ key: geo.key, kind: 'model', units: geo.units, up: geo.up }};
+  odWhenLoaded(holder);
   if (geo.position) holder.position.set(...geo.position);
   if (geo.rotation) holder.rotation.set(...geo.rotation);
   if (geo.scale) holder.scale.set(...geo.scale);
@@ -2125,10 +2176,15 @@ function odModelNode(geo) {{
 function odModelsReady() {{
   return Promise.allSettled([...odModelLoads.values()]).then(() => new Promise((r) => setTimeout(r, 0)));
 }}
+window.__odModelsReady = odModelsReady;                  // for checks that rebuild the page
 function odModelCount() {{
-  let n = 0;
-  odContent.traverse((o) => {{ if (o.userData.odModelFilled) n += 1; }});
-  return n;
+  const out = {{ models: 0, instances: 0 }};
+  odContent.traverse((o) => {{
+    if (!o.userData.odModelFilled) return;
+    if (o.userData.odModel.kind === 'cells') out.instances += o.userData.odInstances;
+    else out.models += 1;
+  }});
+  return out;
 }}
 function makeGeometry(geo) {{
   if (geo.shape === 'model') return odModelNode(geo);
@@ -2140,6 +2196,9 @@ function makeGeometryTemplate(geo) {{
   switch (geo.shape) {{
     case 'group':
       mesh = new THREE.Group();
+      break;
+    case 'hole_table':
+      mesh = odCellsNode(geo);
       break;
     case 'svg_extrusion':
       mesh = odMakeSvgExtrusion(geo);
@@ -2893,7 +2952,7 @@ function animate() {{
 }}
 if (OD_CAPTURE) odModelsReady().then(() => {{
   const models = document.getElementById('od-models');
-  if (models) models.value = JSON.stringify({{ models: odModelCount() }});
+  if (models) models.value = JSON.stringify(odModelCount());
   odCapture();
 }});
 else if (OD_VIDEO) odModelsReady().then(odRenderFrame);

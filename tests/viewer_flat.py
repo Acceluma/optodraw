@@ -28,6 +28,7 @@ import shapely
 from PIL import Image, ImageColor
 from scipy import ndimage
 
+from optodraw.hardware import embed
 from optodraw.core.view_layout import display_scene
 from optodraw.renderers.capture3d import _Pipe, find_chrome
 from optodraw.renderers.threejs_renderer import ThreeJsRenderer
@@ -61,8 +62,10 @@ HOOK = """(() => {
   gl.toneMapping = THREE.NoToneMapping;
   gl.outputColorSpace = THREE.SRGBColorSpace;
   gl.setClearColor(0xffffff, 1);
-  window.__odFlat = (data, views, minOpacity) => {
+  window.__odFlat = async (data, views, minOpacity, models) => {
+    window.__odModels = Object.assign(window.__odModels || {}, models || {});
     rebuild(data);
+    if (window.__odModelsReady) await window.__odModelsReady();
     const meshes = [];
     scene.traverseVisible((o) => {
       if (o.isMesh) meshes.push(o);
@@ -184,9 +187,9 @@ class Viewer:
         self._pipe.close()
         self._folder.cleanup()
 
-    def _evaluate(self, expression: str, timeout: float = 120.0):
-        reply = self._pipe.call("Runtime.evaluate", {"expression": expression, "returnByValue": True}, self._session,
-                                timeout=timeout)
+    def _evaluate(self, expression: str, timeout: float = 120.0, wait: bool = False):
+        reply = self._pipe.call("Runtime.evaluate", {"expression": expression, "returnByValue": True,
+                                                     "awaitPromise": wait}, self._session, timeout=timeout)
         if "exceptionDetails" in reply:
             details = reply["exceptionDetails"]
             raise RuntimeError(details.get("exception", {}).get("description") or details.get("text") or "page error")
@@ -218,11 +221,13 @@ class Viewer:
         self._evaluate(HOOK.replace("__COLORS__", json.dumps(COLORS)))
         self._loaded = key
 
-    def flat(self, items: list[dict], frames: list[Frame]) -> tuple[list[dict], list[bytes]]:
-        """Rebuild the page from ``items`` and return the material of each mesh and one id picture per frame."""
+    def flat(self, items: list[dict], frames: list[Frame], models: dict | None = None) -> tuple[list[dict], list[bytes]]:
+        """Rebuild the page from ``items`` (with the CAD models it uses) and return the material of each mesh and
+        one id picture per frame, once the models have loaded."""
 
-        value = self._evaluate(f"JSON.stringify(window.__odFlat({json.dumps(items, default=str)}, "
-                               f"{json.dumps([f.view() for f in frames])}, {MIN_OPACITY}))")
+        value = self._evaluate(f"window.__odFlat({json.dumps(items, default=str)}, "
+                               f"{json.dumps([f.view() for f in frames])}, {MIN_OPACITY}, "
+                               f"{json.dumps(models or {})}).then(JSON.stringify)", wait=True)
         out = json.loads(value)
         return out["table"], [base64.b64decode(url.split(",", 1)[1]) for url in out["images"]]
 
@@ -412,9 +417,10 @@ def compare(viewer: Viewer, scenes: dict, *, renderer_options: dict | None = Non
                 try:
                     renderer = _renderer(scene, options)
                     items = renderer._collect_scene_data()
+                    models = embed.prepare(items)          # the CAD models this scene uses, with their keys
                     if renderer.page_constants(items) != constants:
                         raise RuntimeError("the page constants differ from the renderer's")
-                    shots[name] = (solids, *viewer.flat(items, frames), own)
+                    shots[name] = (solids, *viewer.flat(items, frames, models), own)
                 except Exception as error:
                     results[name].error = f"{type(error).__name__}: {error}"
         for name, (solids, table, pictures, own) in shots.items():

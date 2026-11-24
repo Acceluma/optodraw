@@ -61,6 +61,67 @@
     "glb": 1172,
     "lod": 232
    }
+  },
+  "table_cell_q20_1in": {
+   "anchors": {
+    "hole": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.7,
+    -12.7,
+    -4.8,
+    12.7,
+    12.7,
+    0.0
+   ],
+   "bytes": 41680,
+   "cls": "imperial optical table",
+   "glb": "table_cell_q20_1in.glb",
+   "lod": "table_cell_q20_1in.lod.glb",
+   "sources": [
+    "grid-imperial-pitch",
+    "quarter20-minor",
+    "table-skin",
+    "hole-chamfer"
+   ],
+   "title": "Imperial table hole cell (1/4-20 on 1 in)",
+   "triangles": {
+    "glb": 1172,
+    "lod": 232
+   }
   }
  },
  "units": "mm",
