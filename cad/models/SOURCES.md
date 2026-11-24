@@ -54,3 +54,13 @@ yet; it is listed for review and replaced when its source is read.
 | ph2 | PH2 post holder (imperial) | modelled as PH50/M at 2.0 in (50.8 mm), 1/4-20 | 50.8 | the PH2 drawing returned 404 | 2026-11-23 | estimated |
 | breadboard | MB3030/M breadboard | size; thickness; first hole from the edge (half a pitch); M6 x 1.0 | 300 x 300; 12.7; 12.5 | MB3030/M drawing 0738-E0W | 2026-11-23 | sourced |
 | breadboard-in | MB12 breadboard | size; thickness; first hole from the edge (half a pitch); 1/4-20 | 304.8 x 304.8; 12.7; 12.7 | MB12 drawing 0020-E0W | 2026-11-23 | sourced |
+| ba1s-in | BA1S base (imperial) | length, width, thickness; slot end, hole centre from the slotted end; centreline | 58.4, 25.4, 9.5; 27.9, 45.7; 12.7 | Thorlabs BA1S drawing 0079-E0W, https://media.thorlabs.com/globalassets/items/b/ba/ba1/ba1s/0079-E0W.pdf | 2026-11-23 | sourced |
+| post-holes | TR-series post | bottom mounting hole depth (M6 or 1/4-20) | 8.6 | TR50/M 0331-E0W and TR2 0335-E0W drawings | 2026-11-23 | sourced |
+| m4-minor | M4 x 0.7 thread | basic minor diameter D1 = D - 1.082532 P | 3.242 | ISO 724 basic dimensions | 2026-11-23 | sourced |
+| n8-32-minor | 8-32 UNC thread | basic minor diameter D1 = D - 1.082532 P | 3.306 | ASME B1.1 basic profile: 0.164 in - 1.082532 / 32 in = 0.13017 in | 2026-11-23 | sourced |
+| m6-clearance | M6 cap screw | medium clearance hole | 6.6 | ISO 273 medium series | 2026-11-23 | sourced |
+| quarter20-clearance | 1/4-20 cap screw | medium clearance hole 0.281 in | 7.14 | ASME B18.2.8 medium fit | 2026-11-23 | sourced |
+| post-top-depth | TR-series post | depth of the tapped hole at the top | 6.0 | not on the drawing | 2026-11-23 | estimated |
+| post-chamfer | TR-series post | chamfer at each end | 0.5 | not dimensioned on the drawing | 2026-11-23 | estimated |
+| ph-knob | PH post holder | thumbscrew knob thickness; shaft diameter | 6.0; 5.0 | not dimensioned on the drawing | 2026-11-23 | estimated |
+| cf125-shape | CF125 clamping fork | handle width; opening centre from the prong end | 22.0; 16.8 | scaled from the CF125 drawing | 2026-11-23 | estimated |

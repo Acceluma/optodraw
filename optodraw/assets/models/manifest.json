@@ -1,6 +1,1453 @@
 {
  "glb_units": "m",
  "models": {
+  "base_ba1s": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "hole": {
+     "origin": [
+      0.0,
+      0.0,
+      9.5
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "slot": {
+     "origin": [
+      -31.750000000000004,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      9.5
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -45.7,
+    -12.7,
+    0.0,
+    12.7,
+    12.7,
+    9.5
+   ],
+   "bytes": 26788,
+   "cls": "BA1S-class",
+   "glb": "base_ba1s.glb",
+   "lod": "base_ba1s.lod.glb",
+   "sources": [
+    "ba1s-in",
+    "ba1s-holes",
+    "m6-clearance",
+    "quarter20-clearance"
+   ],
+   "title": "Base, 58.4 x 25.4 x 9.5 mm",
+   "triangles": {
+    "glb": 608,
+    "lod": 176
+   }
+  },
+  "base_ba1s_m": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "hole": {
+     "origin": [
+      0.0,
+      0.0,
+      10.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "slot": {
+     "origin": [
+      -31.750000000000004,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      10.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -45.7,
+    -12.5,
+    0.0,
+    12.7,
+    12.5,
+    10.0
+   ],
+   "bytes": 26736,
+   "cls": "BA1S/M-class",
+   "glb": "base_ba1s_m.glb",
+   "lod": "base_ba1s_m.lod.glb",
+   "sources": [
+    "ba1s",
+    "ba1s-holes",
+    "m6-clearance",
+    "quarter20-clearance"
+   ],
+   "title": "Base, 58.4 x 25.0 x 10.0 mm",
+   "triangles": {
+    "glb": 608,
+    "lod": 176
+   }
+  },
+  "fork_cf125": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "slot": {
+     "origin": [
+      -6.649999999999999,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      11.2
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -57.0,
+    -18.15,
+    0.0,
+    14.8749,
+    18.15,
+    11.2
+   ],
+   "bytes": 33364,
+   "cls": "CF125-class",
+   "glb": "fork_cf125.glb",
+   "lod": "fork_cf125.lod.glb",
+   "sources": [
+    "cf125",
+    "cf125-slot",
+    "cf125-shape",
+    "m6-clearance"
+   ],
+   "title": "Clamping fork",
+   "triangles": {
+    "glb": 776,
+    "lod": 224
+   }
+  },
+  "holder_ph_2in": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      7.599999999999994
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      50.8
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      7.599999999999994
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      35.099999999999994
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    50.8
+   ],
+   "bytes": 116244,
+   "cls": "PH2-class",
+   "glb": "holder_ph_2in.glb",
+   "lod": "holder_ph_2in.lod.glb",
+   "sources": [
+    "ph-height",
+    "ph-od",
+    "ph-bore",
+    "ph-bore-depth",
+    "ph-screw-at",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min",
+    "ph2"
+   ],
+   "title": "Post holder, 50.8 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 744
+   }
+  },
+  "holder_ph_m_50": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.799999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      50.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.799999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      34.3
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    50.0
+   ],
+   "bytes": 116220,
+   "cls": "PH50/M-class",
+   "glb": "holder_ph_m_50.glb",
+   "lod": "holder_ph_m_50.lod.glb",
+   "sources": [
+    "ph-height",
+    "ph-od",
+    "ph-bore",
+    "ph-bore-depth",
+    "ph-screw-at",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min",
+    "m6-minor"
+   ],
+   "title": "Post holder, 50 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 744
+   }
+  },
+  "post_tr_0p5in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      12.7
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    12.7
+   ],
+   "bytes": 178928,
+   "cls": "TR0.5-class",
+   "glb": "post_tr_0p5in.glb",
+   "lod": "post_tr_0p5in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 0.5 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 4496,
+    "lod": 1486
+   }
+  },
+  "post_tr_0p75in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      19.049999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    19.05
+   ],
+   "bytes": 122676,
+   "cls": "TR0.75-class",
+   "glb": "post_tr_0p75in.glb",
+   "lod": "post_tr_0p75in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 0.75 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3308,
+    "lod": 796
+   }
+  },
+  "post_tr_1in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      25.4
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    25.4
+   ],
+   "bytes": 124960,
+   "cls": "TR1-class",
+   "glb": "post_tr_1in.glb",
+   "lod": "post_tr_1in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 1 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3388,
+    "lod": 792
+   }
+  },
+  "post_tr_1p5in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      38.099999999999994
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    38.1
+   ],
+   "bytes": 121236,
+   "cls": "TR1.5-class",
+   "glb": "post_tr_1p5in.glb",
+   "lod": "post_tr_1p5in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 1.5 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 776
+   }
+  },
+  "post_tr_2in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      50.8
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    50.8
+   ],
+   "bytes": 120756,
+   "cls": "TR2-class",
+   "glb": "post_tr_2in.glb",
+   "lod": "post_tr_2in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 2 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 760
+   }
+  },
+  "post_tr_3in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      76.19999999999999
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    76.2
+   ],
+   "bytes": 121116,
+   "cls": "TR3-class",
+   "glb": "post_tr_3in.glb",
+   "lod": "post_tr_3in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 3 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 772
+   }
+  },
+  "post_tr_4in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      101.6
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    101.6
+   ],
+   "bytes": 121116,
+   "cls": "TR4-class",
+   "glb": "post_tr_4in.glb",
+   "lod": "post_tr_4in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 4 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 772
+   }
+  },
+  "post_tr_6in": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      152.39999999999998
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    152.4
+   ],
+   "bytes": 120636,
+   "cls": "TR6-class",
+   "glb": "post_tr_6in.glb",
+   "lod": "post_tr_6in.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "n8-32-minor",
+    "quarter20-minor"
+   ],
+   "title": "Post, 6 in, 8-32 top, 1/4-20 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 756
+   }
+  },
+  "post_tr_m_100": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      100.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    100.0
+   ],
+   "bytes": 121092,
+   "cls": "TR100/M-class",
+   "glb": "post_tr_m_100.glb",
+   "lod": "post_tr_m_100.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 100 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 772
+   }
+  },
+  "post_tr_m_150": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      150.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    150.0
+   ],
+   "bytes": 120732,
+   "cls": "TR150/M-class",
+   "glb": "post_tr_m_150.glb",
+   "lod": "post_tr_m_150.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 150 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 760
+   }
+  },
+  "post_tr_m_20": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      20.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    20.0
+   ],
+   "bytes": 122292,
+   "cls": "TR20/M-class",
+   "glb": "post_tr_m_20.glb",
+   "lod": "post_tr_m_20.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 20 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3300,
+    "lod": 792
+   }
+  },
+  "post_tr_m_30": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      30.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    30.0
+   ],
+   "bytes": 123728,
+   "cls": "TR30/M-class",
+   "glb": "post_tr_m_30.glb",
+   "lod": "post_tr_m_30.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 30 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3364,
+    "lod": 776
+   }
+  },
+  "post_tr_m_40": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      40.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    40.0
+   ],
+   "bytes": 121208,
+   "cls": "TR40/M-class",
+   "glb": "post_tr_m_40.glb",
+   "lod": "post_tr_m_40.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 40 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 776
+   }
+  },
+  "post_tr_m_50": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      50.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    50.0
+   ],
+   "bytes": 120368,
+   "cls": "TR50/M-class",
+   "glb": "post_tr_m_50.glb",
+   "lod": "post_tr_m_50.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 50 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 748
+   }
+  },
+  "post_tr_m_75": {
+   "anchors": {
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top": {
+     "origin": [
+      0.0,
+      0.0,
+      75.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -6.35,
+    -6.35,
+    0.0,
+    6.35,
+    6.35,
+    75.0
+   ],
+   "bytes": 121088,
+   "cls": "TR75/M-class",
+   "glb": "post_tr_m_75.glb",
+   "lod": "post_tr_m_75.lod.glb",
+   "sources": [
+    "post-dia",
+    "post-lengths",
+    "post-cross-hole",
+    "post-holes",
+    "m4-minor",
+    "m6-minor"
+   ],
+   "title": "Post, 75 mm, M4 top, M6 bottom",
+   "triangles": {
+    "glb": 3280,
+    "lod": 772
+   }
+  },
   "table_cell_m6_25": {
    "anchors": {
     "hole": {

@@ -49,3 +49,41 @@ def test_an_ascii_stl_gives_its_triangle(tmp_path):
                    "endloop\nendfacet\nendsolid t\n")
     mesh = read_stl(stl)
     assert mesh.faces.shape == (1, 3) and np.ptp(mesh.vertices, axis=0).tolist() == [1.0, 2.0, 0.0]
+
+
+def test_every_dimension_in_the_model_scripts_names_its_source():
+    import ast
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "cad" / "models"
+    keys = set(re.findall(r"^\| ([a-z0-9-]+) \|", (folder / "SOURCES.md").read_text(), re.M))
+    missing = []
+    for script in sorted(folder.glob("*.py")):
+        lines = script.read_text().splitlines()
+        for node in ast.parse(script.read_text()).body:
+            names = [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]
+            names += [e.id for t in getattr(node, "targets", []) if isinstance(t, ast.Tuple) for e in t.elts]
+            numbers = [n for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, (int, float))
+                       and not isinstance(n.value, bool)]
+            if isinstance(node, ast.Assign) and names and all(n.isupper() for n in names) and numbers \
+                    and names != ["MODELS"]:                # the anchors a model declares are no dimensions
+                found = re.search(r"# src: ([a-z0-9-]+)", lines[node.lineno - 1])
+                if not found or found.group(1) not in keys:
+                    missing.append(f"{script.name}:{node.lineno} {', '.join(names)}")
+    assert missing == []
+
+
+def test_every_post_has_its_catalogue_length_and_anchors():
+    import re
+
+    models = catalog.models()
+    posts = {k: v for k, v in models.items() if k.startswith("post_tr_m_")}
+    assert sorted(int(k.rsplit("_", 1)[1]) for k in posts) == [20, 30, 40, 50, 75, 100, 150]
+    for key, entry in posts.items():
+        assert entry.bounds[5] - entry.bounds[2] == pytest.approx(int(re.search(r"\d+$", key).group()), abs=0.05)
+        assert {"top", "bottom"} <= set(entry.anchors)
+    assert models["post_tr_2in"].bounds[5] - models["post_tr_2in"].bounds[2] == pytest.approx(50.8, abs=0.05)
+    assert models["post_tr_0p5in"].bounds[5] - models["post_tr_0p5in"].bounds[2] == pytest.approx(12.7, abs=0.05)
+    for key in ("holder_ph_m_50", "holder_ph_2in"):
+        assert {"insert_min", "insert_max", "bottom", "bore_top"} <= set(models[key].anchors)
