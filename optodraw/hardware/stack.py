@@ -5,7 +5,12 @@ Sizes in the catalogue are in mm (the CAD models); the 3D view works in units of
 
 from __future__ import annotations
 
-from optodraw.hardware import MM_PER_UNIT
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from optodraw.hardware import MM_PER_UNIT, catalog
 
 # The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings).
 MOUNTS = {
@@ -23,3 +28,101 @@ def mount_for(kind: str, aperture_units: float) -> str | None:
         raise ValueError(f"kind is one of {', '.join(MOUNTS)}, got {kind!r}")
     size = float(aperture_units) * MM_PER_UNIT
     return next((name for name, holds in MOUNTS[kind] if size <= holds + FIT), None)
+
+
+# -- stacks ------------------------------------------------------------------------------------------------------
+HOLDERS = {"metric": "holder_ph_m_50", "imperial": "holder_ph_2in"}
+BASES = {"metric": "base_ba1s_m", "imperial": "base_ba1s"}
+
+
+@dataclass(frozen=True)
+class Placement:
+    """One CAD model in the 3D view: its anchor-free origin at ``position`` (view units, y up), turned by
+    ``rotation`` (Euler XYZ, as three.js) and scaled by ``scale`` (a post cut to length is scaled along y)."""
+
+    model: str
+    position: tuple[float, float, float]
+    rotation: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+
+
+def _turn(rotation) -> np.ndarray:
+    x, y, z = rotation
+    rx = np.array([[1, 0, 0], [0, math.cos(x), -math.sin(x)], [0, math.sin(x), math.cos(x)]])
+    ry = np.array([[math.cos(y), 0, math.sin(y)], [0, 1, 0], [-math.sin(y), 0, math.cos(y)]])
+    rz = np.array([[math.cos(z), -math.sin(z), 0], [math.sin(z), math.cos(z), 0], [0, 0, 1]])
+    return rx @ ry @ rz                                        # three.js order "XYZ"
+
+
+def _view(point_mm) -> np.ndarray:
+    """A point of a CAD model (mm, z up) in the model's view frame (units, y up): x, z, -y, as glTF turns it."""
+
+    x, y, z = point_mm
+    return np.array([x, z, -y], dtype=float) / MM_PER_UNIT
+
+
+def world_anchor(placement: Placement, name: str) -> tuple[float, float, float]:
+    """Where anchor ``name`` of a placed model lands in the view."""
+
+    origin = catalog.models()[placement.model].anchors[name].origin
+    local = _view(origin) * np.array(placement.scale)
+    return tuple(_turn(placement.rotation) @ local + np.array(placement.position))
+
+
+def _length(model: str) -> float:
+    x0, y0, z0, x1, y1, z1 = catalog.models()[model].bounds
+    return z1 - z0
+
+
+def _posts(standard: str) -> list[tuple[float, str]]:
+    metric = standard == "metric"
+    names = [k for k in catalog.models() if k.startswith("post_tr_") and (k.startswith("post_tr_m_") == metric)]
+    return sorted((_length(name), name) for name in names)
+
+
+def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float] | None:
+    """The shortest catalogue post whose bottom, for a post top ``rise_mm`` above the holder's bottom, sits in the
+    holder's travel; with the height of that bottom. None when no post fits."""
+
+    anchors = catalog.models()[HOLDERS[standard]].anchors
+    deepest, shallowest = anchors["insert_max"].origin[2], anchors["insert_min"].origin[2]
+    for length, name in _posts(standard):
+        bottom = rise_mm - length
+        if deepest - 1e-9 <= bottom <= shallowest + 1e-9:
+            return name, bottom
+    return None
+
+
+def stack(mount: str, optic, yaw: float, board_top: float, standard: str = "metric",
+          base: str | None = None) -> list[Placement]:
+    """The mount with its optic anchor at ``optic`` (view units), turned by ``yaw`` about the vertical, and under
+    it the post in its holder on the board (on a slotted base or in a clamping fork, by ``base``: "BA1" or "fork").
+    When no holder fits under the mount, a post cut to length stands alone on the board."""
+
+    if standard not in HOLDERS:
+        raise ValueError(f"standard is one of {', '.join(HOLDERS)}, got {standard!r}")
+    if base not in (None, "BA1", "fork"):
+        raise ValueError(f"base is None, 'BA1' or 'fork', got {base!r}")
+    turn = (0.0, float(yaw), 0.0)
+    anchor = _turn(turn) @ _view(catalog.models()[mount].anchors["optic"].origin)
+    placed = Placement(mount, tuple(np.array(optic, dtype=float) - anchor), turn)
+    top = np.array(world_anchor(placed, "post_top"))
+    parts = [placed]
+    floor = board_top
+    if base == "BA1":
+        floor += catalog.models()[BASES[standard]].anchors["top"].origin[2] / MM_PER_UNIT
+    chosen = choose_post((top[1] - floor) * MM_PER_UNIT, standard)
+    if chosen is None:                                         # too low for a holder: a post cut to length
+        rise = top[1] - board_top
+        if rise > 1e-6:
+            length, name = _posts(standard)[0]
+            parts.append(Placement(name, (top[0], board_top, top[2]), turn, (1.0, rise * MM_PER_UNIT / length, 1.0)))
+        return parts
+    name, bottom = chosen
+    parts.append(Placement(name, (top[0], floor + bottom / MM_PER_UNIT, top[2]), turn))
+    parts.append(Placement(HOLDERS[standard], (top[0], floor, top[2]), turn))
+    if base == "BA1":
+        parts.append(Placement(BASES[standard], (top[0], board_top, top[2]), turn))
+    elif base == "fork":
+        parts.append(Placement("fork_cf125", (top[0], board_top, top[2]), turn))
+    return parts
