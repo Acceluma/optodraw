@@ -72,7 +72,8 @@ notebook = []
 manim = ["manim>=0.18"]                 # cairo, pango and ffmpeg
 desktop = ["pywebview>=5.0"]            # the system's web view, for a native window
 sax = ["sax>=0.18"]                     # JAX
-all = ["optodraw[manim,desktop,sax]"]
+cad = ["cascadio>=0.1.1"]               # STEP files as a part's 3D look (model=): OpenCASCADE
+all = ["optodraw[manim,desktop,sax,cad]"]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",

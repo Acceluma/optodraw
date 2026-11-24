@@ -63,6 +63,9 @@ class Component:
     beam_height: float | None = None  # type: ignore[assignment]
     # Where the 2D and TikZ drawings put the part's name: "top" (default), "bottom", "left" or "right".
     label_side: str = "top"
+    # The user's own CAD file for the 3D look (a path or optodraw.hardware.vendor.VendorModel): it takes the place of
+    # the part's mount, or of its whole drawn look when the part has no catalogue mount.
+    model: Any = None
     # Per-component 3D animation choices (e.g. {"ring_coupling": "critical",
     # "junction": "pn"}). Empty/None = physics defaults. Post-construction attribute
     # like base_mount; the timeline compiler reads it.
@@ -100,18 +103,22 @@ class Component:
         # Every subclass gets a component_type name for serialization
         if "component_type" not in cls.__dict__:
             cls.component_type = cls.__name__
-        # Most parts write their own __init__ and set only the fields they know; the side of the label is
-        # every part's, so it is applied here and no constructor can drop it.
+        # Most parts write their own __init__ and set only the fields they know; the side of the label and the 3D
+        # model file are every part's, so they are applied here and no constructor can drop them.
         init = cls.__dict__.get("__init__")
-        if init is not None and not getattr(init, "_keeps_label_side", False):
+        if init is not None and not getattr(init, "_keeps_common", False):
             def __init__(self, *args, _init=init, **kw):
-                side = kw.pop("label_side", None)
+                side, model = kw.pop("label_side", None), kw.pop("model", None)
                 _init(self, *args, **kw)
                 if side is not None:
                     self.label_side = side
+                if model is not None:
+                    from optodraw.hardware.vendor import as_vendor
+
+                    self.model = as_vendor(model)
             __init__.__wrapped__ = init
             __init__.__doc__ = init.__doc__
-            __init__._keeps_label_side = True
+            __init__._keeps_common = True
             cls.__init__ = __init__
 
     # -- convenience init helpers ------------------------------------------

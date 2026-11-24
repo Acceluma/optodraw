@@ -53,7 +53,7 @@ def prepare(scene_data: Any) -> dict[str, str]:
             geo.update(key=entry.id, units=catalog.glb_units(), up=catalog.up())
             files[entry.id] = entry.path("glb")
         else:
-            path = Path(geo["source"]).expanduser()
+            path = Path(geo.pop("source")).expanduser()  # the page finds it by key: no path of the user's in the page
             key = _source_key(path)
             geo.update(key=key, units=geo.get("units", "mm"), up=geo.get("up", "z"))
             files[key] = path

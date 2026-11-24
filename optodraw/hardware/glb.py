@@ -136,3 +136,47 @@ def read_stl(source: str | Path | bytes, color: str = "#999999") -> Mesh:
     count = len(points) // 3
     return Mesh(points, np.arange(len(points), dtype=np.int64).reshape(-1, 3), [color] * count, [0.0] * count,
                 [1.0] * count)
+
+
+def _linear(color: str) -> list[float]:
+    """An sRGB hex colour as glTF's linear base colour factor."""
+
+    srgb = [int(color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    return [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb] + [1.0]
+
+
+def write_glb(mesh: Mesh, path: str | Path) -> Path:
+    """Write ``mesh`` as a GLB file, one primitive a look (colour, metalness, roughness), its numbers as they are."""
+
+    if not len(mesh.faces):
+        raise ValueError(f"{path}: the mesh has no triangles")
+    count = len(mesh.faces)
+    looks: dict[tuple, list[int]] = {}
+    for row, look in enumerate(zip(mesh.face_colors or ["#999999"] * count, mesh.face_metalness or [0.0] * count,
+                                   mesh.face_roughness or [1.0] * count)):
+        looks.setdefault(look, []).append(row)
+    points = np.asarray(mesh.vertices, dtype="<f4")
+    blobs = [points.tobytes()]
+    views = [{"buffer": 0, "byteOffset": 0, "byteLength": len(blobs[0]), "target": 34962}]
+    accessors = [{"bufferView": 0, "componentType": 5126, "count": len(points), "type": "VEC3",
+                  "min": points.min(axis=0).tolist(), "max": points.max(axis=0).tolist()}]
+    materials, primitives = [], []
+    for (color, metalness, roughness), rows in looks.items():
+        blob = np.asarray(mesh.faces, dtype="<u4")[rows].tobytes()        # 4 bytes an index: views stay aligned
+        views.append({"buffer": 0, "byteOffset": sum(map(len, blobs)), "byteLength": len(blob), "target": 34963})
+        accessors.append({"bufferView": len(views) - 1, "componentType": 5125, "count": 3 * len(rows), "type": "SCALAR"})
+        materials.append({"pbrMetallicRoughness": {"baseColorFactor": _linear(color), "metallicFactor": float(metalness),
+                                                   "roughnessFactor": float(roughness)}})
+        primitives.append({"attributes": {"POSITION": 0}, "indices": len(accessors) - 1, "material": len(materials) - 1})
+        blobs.append(blob)
+    binary = b"".join(blobs)
+    gltf = {"asset": {"version": "2.0", "generator": "optodraw"}, "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0}], "meshes": [{"primitives": primitives}], "materials": materials,
+            "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    binary += b"\0" * (-len(binary) % 4)
+    data = (b"glTF" + struct.pack("<II", 2, 28 + len(text) + len(binary)) + struct.pack("<I", len(text)) + b"JSON"
+            + text + struct.pack("<I", len(binary)) + b"BIN\0" + binary)
+    Path(path).write_bytes(data)
+    return Path(path)

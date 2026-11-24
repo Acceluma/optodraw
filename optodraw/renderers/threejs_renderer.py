@@ -453,6 +453,7 @@ class ThreeJsRenderer:
             [n for n in nodes if isinstance(n, Beam)], self.beam_height,
             parts=[n for n in nodes if getattr(n, "lifts_beam", False) or self._is_beam_plane_optic(n)])
         self._sids = scene_ids(self.scene)            # the engine's part ids: the light payload names its hosts by them
+        self._looks = {}                              # id(item) -> the user's CAD file ready to place (model=)
         items = []
         self._walk(self.scene.root, items)
         cladding = self._cladding_entry(items)
@@ -485,19 +486,26 @@ class ThreeJsRenderer:
         standard = self._hardware_standard()
         for item in posted:
             rotation = item.get("rotation") or (0.0, 0.0, 0.0)
-            hardware = item.get("hardware")
+            hardware, look = item.get("hardware"), self._looks.get(id(item))
+            on_post = item.get("baseMount", "post") in ("post", "post_beam") and (look is None or look.stack)
+            own = []                                     # the user's file in place of the catalogue mount
             if hardware:                                 # the mount round the optic, the post under the mount
                 x, _, z = item["position"]
                 centre = np.array([x, k.beam_plane + (item.get("lift") or 0.0), z])
                 optic = centre + _turn(rotation) @ np.array(hardware["optic"], dtype=float)
-                parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard)
-                if item.get("baseMount", "post") not in ("post", "post_beam"):
-                    parts = parts[:1]                    # no post: the mount alone
+                if look is not None:
+                    own = [look.node(optic, rotation)]
+                    parts = post_stack(look.post_at(optic, rotation), rotation[1], k.board_top, standard) if on_post else []
+                else:
+                    parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard)
+                    parts = parts if on_post else parts[:1]          # no post: the mount alone
+            elif not on_post:                            # the user's file holds its own post
+                continue
             else:
                 top = post_point(item, k, item["geometry"], lenient=True)   # a shape only the page draws is left out
                 parts = post_stack(top, rotation[1], k.board_top, standard)
-            item["stack"] = [{"shape": "model", "model": part.model, "position": list(part.position),
-                              "rotation": list(part.rotation), "scale": list(part.scale)} for part in parts]
+            item["stack"] = own + [{"shape": "model", "model": part.model, "position": list(part.position),
+                                    "rotation": list(part.rotation), "scale": list(part.scale)} for part in parts]
 
     def _cladding_entry(self, items: list[dict]) -> dict[str, Any] | None:
         """The foundry stack's upper cladding over the chip parts, one clear entry that the page and the vector view
@@ -896,6 +904,15 @@ class ThreeJsRenderer:
             else:
                 entry["geometry"] = geo
                 entry["type"] = "mesh"
+                if getattr(node, "model", None) is not None:
+                    from optodraw.hardware.vendor import look
+
+                    found = look(node.model)                 # None, with a warning, when the file is gone
+                    if found is not None:
+                        self._looks[id(entry)] = found
+                        if not entry.get("hardware"):        # no catalogue mount: the file is the whole 3D look
+                            entry["geometry"] = {"shape": "group", "children": [found.node()],
+                                                 "post_at": list(found.post_at())}
                 unassigned = node.layers_without_height() if hasattr(node, "layers_without_height") else []
                 if unassigned:
                     entry["noHeight"] = unassigned       # left out of the 3D view: the page's note names them
