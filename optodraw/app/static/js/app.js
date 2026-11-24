@@ -114,11 +114,13 @@ const history = [];
 let historyIndex = -1;
 const clone = (obj) => JSON.parse(JSON.stringify(obj));
 
+let statusTimer = null;     // one timer: an earlier message's timer must not clear a later one with the same text
 function setStatus(msg, isError = false) {
   els.status.textContent = msg;
   els.status.style.color = isError ? "var(--danger)" : "var(--text-3)";
+  clearTimeout(statusTimer);
   if (msg && !isError) {
-    setTimeout(() => { if (els.status.textContent === msg) els.status.textContent = ""; }, 2500);
+    statusTimer = setTimeout(() => { if (els.status.textContent === msg) els.status.textContent = ""; }, 2500);
   }
 }
 
@@ -213,8 +215,10 @@ const canvas = createCanvas({
   onSelect: (ids) => onSelectionChange(ids),
   onOpen: (id) => { if (entryFor(id)?.type === "Inset") openInset(id); },
   onResize: (id, size) => resizeInset(id, size).then(() => canvas.select(id), () => {}),
-  onCommit: (changes) => applySpec("Move", (next) => applyMoveChanges(next, changes),
-    { reselect: canvas.selectedIds }),
+  // a post snapped to a table hole: the status names the hole after the move lands
+  onCommit: (changes, hole) => applySpec("Move", (next) => applyMoveChanges(next, changes),
+    { reselect: canvas.selectedIds }).then(() => { if (hole) setStatus(`hole ${hole[0]}, ${hole[1]}`); }),
+  onHole: (hole) => { if (hole) setStatus(`hole ${hole[0]}, ${hole[1]}`); },
   // Traced rays follow the optic WHILE it is dragged, not just on drop. Only
   // worth a round trip when the scene actually has live rays; one request at a
   // time, and no undo entry (the commit on pointerup is the undoable step).
@@ -527,6 +531,7 @@ function applyPayload(payload) {
   setInsetPath(payload.path);      // first: a way back out restores that level's undo history
   if (payload.spec) currentSpec = payload.spec;
   canvas.setSpec(currentSpec);
+  if (payload.hardware !== undefined) canvas.setHardware(payload.hardware);
   if (payload.svg !== undefined) canvas.setSvg(payload.svg);
   applySceneStyle(currentSpec);
   if (payload.workspace) { setWorkspace(payload.workspace); els.wsName.textContent = payload.workspace; flashSaved(); }
@@ -3071,6 +3076,7 @@ installPartsControls({
     takeSavedLook(currentSpec);
     canvas.setSpec(currentSpec);
     canvas.setSvg(svg.svg);
+    canvas.setHardware(svg.hardware);
     setInsetPath(svg.path); // a reload inside an open inset keeps the path bar
     setWorkspace(svg.workspace);
     applySceneStyle(currentSpec);

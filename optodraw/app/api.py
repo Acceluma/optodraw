@@ -274,7 +274,55 @@ def _svg_payload(session, svg: str | None = None) -> dict[str, Any]:
     # Every mutating endpoint funnels through here, so this is the single autosave hook.
     session.autosave()
     svg = _editable_svg(session) if svg is None else svg
-    return {"svg": svg, "spec": _fragments.keyed(session.spec), "workspace": _store.current, "path": session.path}
+    return {"svg": svg, "spec": _fragments.keyed(session.spec), "workspace": _store.current, "path": session.path,
+            "hardware": _hardware_payload(session)}
+
+
+_BOARDS = ("Breadboard", "Baseplate", "OpticalTable")        # a board on a table comes first: its holes are on top
+_POST_OFFSETS: dict[str, list[float] | None] = {}            # a part's spec without its place -> its post offset
+
+
+def _post_offsets(session, scene) -> dict[str, list[float]]:
+    """The post offset of each part on a post, by id. An offset depends on the part's own spec, not on its place, so
+    a move costs nothing; a new or changed part is measured alone (``hardware.stack.post_offset``)."""
+
+    from optodraw.hardware.stack import post_offset
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+    from optodraw.schema import component_from_spec
+
+    renderer = ThreeJsRenderer(scene)
+    if len(_POST_OFFSETS) > 4096:
+        _POST_OFFSETS.clear()
+    offsets = {}
+    for entry in session.spec.get("components", []):
+        if entry.get("type") in _BOARDS:
+            continue
+        key = json.dumps({k: v for k, v in entry.items() if k not in ("id", "center")}, sort_keys=True, default=str)
+        if key not in _POST_OFFSETS:
+            try:
+                part = component_from_spec(copy.deepcopy({**entry, "center": [0.0, 0.0]}))
+                found = post_offset(part) if renderer._is_beam_plane_optic(part) else None
+            except Exception:                   # a part that does not stand alone (anchored to another): no snap
+                found = None
+            _POST_OFFSETS[key] = None if found is None else list(found)
+        if _POST_OFFSETS[key] is not None:
+            offsets[entry["id"]] = _POST_OFFSETS[key]
+    return offsets
+
+
+def _hardware_payload(session) -> dict[str, Any] | None:
+    """The tables' hole grids and the post offset of each part on a post, for the editor's snap to holes; None in a
+    scene with no table."""
+
+    scene = session.scene()
+    ids = session.component_id_map(scene)
+    boards = sorted((node for node in scene.walk() if getattr(node, "component_type", "") in _BOARDS
+                     and ids.get(id(node)) and node.columns), key=lambda node: _BOARDS.index(node.component_type))
+    if not boards:
+        return None
+    tables = [{"id": ids[id(t)], "origin": list(t.hole(0, 0)), "pitch": t.hole_pitch, "columns": t.columns,
+               "rows": t.rows, "angle": t.world_transform.angle} for t in boards]
+    return {"tables": tables, "postOffsets": _post_offsets(session, scene)}
 
 
 def _unkeyed(value: Any) -> Any:
@@ -963,7 +1011,8 @@ def save_one_d_layout(positions: dict[str, list[float]]) -> dict[str, Any]:
 
 @router.get("/render/svg")
 def render_svg() -> dict[str, Any]:
-    return {"svg": _editable_svg(_session()), "path": _session().path, "workspace": _store.current}
+    return {"svg": _editable_svg(_session()), "path": _session().path, "workspace": _store.current,
+            "hardware": _hardware_payload(_session())}
 
 
 _LIGHT_CACHE: dict[str, dict[str, Any]] = {}      # light payloads by scene: an unchanged scene does not rebuild

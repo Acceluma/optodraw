@@ -24,7 +24,7 @@ const MAX_VIEW_UNITS = 2e6;     // widest zoom-out: viewport spans 2M scene unit
 const GRID_MAX_LINES = 240;     // per axis — the grid coarsens ×5 beyond this
 const NS = "http://www.w3.org/2000/svg";
 
-export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onView, onConnectPick, onRouteEdit, onCursor, onOpen, onResize }) {
+export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onView, onConnectPick, onRouteEdit, onCursor, onOpen, onResize, onHole }) {
   let spec = null;
   let selectedIds = []; // multi-select; primary = selectedIds[0]
   let drag = null;
@@ -274,6 +274,9 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
   // -- selection -----------------------------------------------------------
 
   function setSpec(nextSpec) { spec = nextSpec; indexSpec(); }
+  // the tables' hole grids and each part's post offset (the scene payload's "hardware"), for the snap to holes
+  let hardware = null;
+  function setHardware(next) { hardware = next || null; }
 
   function notifySelect() { onSelect(selectedIds.slice()); }
 
@@ -604,6 +607,29 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
     if (!grid) return [base[0] + dx, base[1] + dy];
     return [base[0] + Math.round(dx / grid) * grid, base[1] + Math.round(dy / grid) * grid];
   }
+  // A part on a post over a table snaps its post to the nearest hole, and the other parts of the drag move with it
+  // (the movement still snaps, so they keep their places). Null when no moved post is over a table, or with
+  // snapping off.
+  function holeSnap(movers, dx, dy) {
+    if (!hardware || !snap().grid) return null;
+    const tableIds = new Set(hardware.tables.map((t) => t.id));
+    if (movers.some((m) => tableIds.has(m.id))) return null;       // the table moves too: its holes move
+    for (const m of movers) {
+      const off = hardware.postOffsets[m.id];
+      if (!off) continue;
+      const px = m.base[0] + dx + off[0], py = m.base[1] + dy + off[1];
+      for (const t of hardware.tables) {
+        const a = (t.angle * Math.PI) / 180, ux = px - t.origin[0], uy = py - t.origin[1];
+        const col = Math.round((ux * Math.cos(a) + uy * Math.sin(a)) / t.pitch);
+        const row = Math.round((-ux * Math.sin(a) + uy * Math.cos(a)) / t.pitch);
+        if (col < 0 || row < 0 || col >= t.columns || row >= t.rows) continue;
+        const hx = t.origin[0] + (col * Math.cos(a) - row * Math.sin(a)) * t.pitch;
+        const hy = t.origin[1] + (col * Math.sin(a) + row * Math.cos(a)) * t.pitch;
+        return { dx: hx - off[0] - m.base[0], dy: hy - off[1] - m.base[1], hole: [col, row] };
+      }
+    }
+    return null;
+  }
   // Rotation is FINE by default (1° — beam steering needs precision); hold
   // Shift for coarse detents (the snap angle, e.g. 15° → quick 45/90 folds).
   // With snapping off entirely it's continuous (0.1°).
@@ -793,10 +819,13 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
     if (drag.mode === "move") {
       const dx = u.ux - drag.u0.ux, dy = u.uy - drag.u0.uy;
       drag.moved = true;
+      const snapped = holeSnap(drag.movers, dx, -dy);
       for (const m of drag.movers) {
-        m.center = snapDelta(m.base, dx, -dy);
+        m.center = snapped ? [m.base[0] + snapped.dx, m.base[1] + snapped.dy] : snapDelta(m.base, dx, -dy);
         liveTransform(m.id, m.center, m.angle);
       }
+      drag.hole = snapped ? snapped.hole : null;
+      if (onHole) onHole(drag.hole);
       liveMove(drag.movers.map((m) => ({ id: m.id, center: m.center })));
     } else if (drag.mode === "resize") {
       // the centre stays: the corner under the pointer sets the half width, and the half height of a free shape
@@ -868,7 +897,7 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
       return;
     }
     if (d.mode === "move") {
-      if (d.moved) onCommit(d.movers.map((m) => ({ id: m.id, center: m.center })));
+      if (d.moved) onCommit(d.movers.map((m) => ({ id: m.id, center: m.center })), d.hole || null);
     } else if (d.mode === "rotate") {
       if (d.newAngle !== undefined) onCommit([{ id: d.id, angle: d.newAngle }]);
     } else if (d.mode === "resize" && d.width !== undefined) {
@@ -1004,6 +1033,7 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
   return {
     setSvg,
     setSpec,
+    setHardware,
     setAnimPayloads,
     showFreePreview: (pts) => { if (pts && pts.length) showRoutePreview(pts); else clearRoutePreview(); },
     select,

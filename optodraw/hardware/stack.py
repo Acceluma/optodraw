@@ -160,10 +160,10 @@ def footprint_radius(part) -> float:
     return radius / MM_PER_UNIT
 
 
-def post_offset(part) -> tuple[float, float]:
+def post_offset(part) -> tuple[float, float] | None:
     """The scene-plane offset (x, y) from a part's centre to the axis of its post, at the part's angle: where the 3D
     view puts the post. The part is placed alone at the origin and the renderer's own stack is read, so the offset
-    follows every mount, vendor file and drawn shape. (0, 0) for a part with no post."""
+    follows every mount, vendor file and drawn shape. None for a part with no post."""
 
     from optodraw.core.scene import Scene
     from optodraw.core.transform import Vec3
@@ -182,4 +182,4 @@ def post_offset(part) -> tuple[float, float]:
         for geo in item.get("stack") or []:
             if str(geo.get("model", "")).startswith("post_tr_"):
                 return float(geo["position"][0]), -float(geo["position"][2])      # the view's z is the scene's -y
-    return 0.0, 0.0
+    return None

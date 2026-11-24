@@ -108,7 +108,7 @@ class Scene:
 
             table, col, row = on
             hx, hy = table.hole(col, row)
-            dx, dy = post_offset(component)
+            dx, dy = post_offset(component) or (0.0, 0.0)
             component.transform.position = Vec3(hx - dx, hy - dy, component.transform.position.z)
         return self.root.add(component)
 
