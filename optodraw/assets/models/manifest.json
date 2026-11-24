@@ -80,7 +80,7 @@
     12.7,
     9.5
    ],
-   "bytes": 26788,
+   "bytes": 25588,
    "cls": "BA1S-class",
    "glb": "base_ba1s.glb",
    "lod": "base_ba1s.lod.glb",
@@ -93,7 +93,7 @@
    "title": "Base, 58.4 x 25.4 x 9.5 mm",
    "triangles": {
     "glb": 608,
-    "lod": 176
+    "lod": 136
    }
   },
   "base_ba1s_m": {
@@ -175,7 +175,7 @@
     12.5,
     10.0
    ],
-   "bytes": 26736,
+   "bytes": 25532,
    "cls": "BA1S/M-class",
    "glb": "base_ba1s_m.glb",
    "lod": "base_ba1s_m.lod.glb",
@@ -188,7 +188,7 @@
    "title": "Base, 58.4 x 25.0 x 10.0 mm",
    "triangles": {
     "glb": 608,
-    "lod": 176
+    "lod": 136
    }
   },
   "fork_cf125": {
@@ -365,7 +365,7 @@
     12.5,
     50.8
    ],
-   "bytes": 116244,
+   "bytes": 108372,
    "cls": "PH2-class",
    "glb": "holder_ph_2in.glb",
    "lod": "holder_ph_2in.lod.glb",
@@ -383,7 +383,7 @@
    "title": "Post holder, 50.8 mm",
    "triangles": {
     "glb": 3032,
-    "lod": 744
+    "lod": 480
    }
   },
   "holder_ph_m_50": {
@@ -482,7 +482,7 @@
     12.5,
     50.0
    ],
-   "bytes": 116220,
+   "bytes": 108348,
    "cls": "PH50/M-class",
    "glb": "holder_ph_m_50.glb",
    "lod": "holder_ph_m_50.lod.glb",
@@ -500,7 +500,7 @@
    "title": "Post holder, 50 mm",
    "triangles": {
     "glb": 3032,
-    "lod": 744
+    "lod": 480
    }
   },
   "iris_sm1d12d": {
@@ -531,7 +531,7 @@
     17.9,
     17.9
    ],
-   "bytes": 70088,
+   "bytes": 69276,
    "cls": "SM1D12D-class",
    "glb": "iris_sm1d12d.glb",
    "lod": "iris_sm1d12d.lod.glb",
@@ -542,7 +542,7 @@
    "title": "SM1 iris, 12 mm",
    "triangles": {
     "glb": 1728,
-    "lod": 516
+    "lod": 488
    }
   },
   "mount_km05": {
@@ -590,7 +590,7 @@
     14.8,
     29.5
    ],
-   "bytes": 132084,
+   "bytes": 126680,
    "cls": "KM05-class",
    "glb": "mount_km05.glb",
    "lod": "mount_km05.lod.glb",
@@ -608,7 +608,7 @@
    "title": "Kinematic mirror mount, 1/2 in",
    "triangles": {
     "glb": 3388,
-    "lod": 880
+    "lod": 700
    }
   },
   "mount_km100": {
@@ -656,7 +656,7 @@
     24.5,
     49.9
    ],
-   "bytes": 135300,
+   "bytes": 130736,
    "cls": "KM100-class",
    "glb": "mount_km100.glb",
    "lod": "mount_km100.lod.glb",
@@ -675,7 +675,7 @@
    "title": "Kinematic mirror mount, 1 in",
    "triangles": {
     "glb": 3488,
-    "lod": 896
+    "lod": 744
    }
   },
   "mount_km200": {
@@ -723,7 +723,7 @@
     36.9,
     76.5
    ],
-   "bytes": 133044,
+   "bytes": 129684,
    "cls": "KM200-class",
    "glb": "mount_km200.glb",
    "lod": "mount_km200.lod.glb",
@@ -742,7 +742,7 @@
    "title": "Kinematic mirror mount, 2 in",
    "triangles": {
     "glb": 3372,
-    "lod": 928
+    "lod": 816
    }
   },
   "mount_lmr05": {
@@ -790,7 +790,7 @@
     8.9,
     24.9
    ],
-   "bytes": 87848,
+   "bytes": 86648,
    "cls": "LMR05-class",
    "glb": "mount_lmr05.glb",
    "lod": "mount_lmr05.lod.glb",
@@ -802,7 +802,7 @@
    "title": "Lens mount, 1/2 in",
    "triangles": {
     "glb": 2216,
-    "lod": 608
+    "lod": 568
    }
   },
   "mount_lmr1": {
@@ -850,7 +850,7 @@
     15.25,
     37.35
    ],
-   "bytes": 89532,
+   "bytes": 88332,
    "cls": "LMR1-class",
    "glb": "mount_lmr1.glb",
    "lod": "mount_lmr1.lod.glb",
@@ -864,7 +864,7 @@
    "title": "Lens mount, 1 in",
    "triangles": {
     "glb": 2216,
-    "lod": 664
+    "lod": 624
    }
   },
   "mount_lmr2": {
@@ -912,7 +912,7 @@
     27.95,
     62.35
    ],
-   "bytes": 91452,
+   "bytes": 90252,
    "cls": "LMR2-class",
    "glb": "mount_lmr2.glb",
    "lod": "mount_lmr2.lod.glb",
@@ -924,7 +924,7 @@
    "title": "Lens mount, 2 in",
    "triangles": {
     "glb": 2232,
-    "lod": 712
+    "lod": 672
    }
   },
   "post_tr_0p5in": {
@@ -972,7 +972,7 @@
     6.35,
     12.7
    ],
-   "bytes": 178928,
+   "bytes": 144828,
    "cls": "TR0.5-class",
    "glb": "post_tr_0p5in.glb",
    "lod": "post_tr_0p5in.lod.glb",
@@ -987,7 +987,7 @@
    "title": "Post, 0.5 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 4496,
-    "lod": 1486
+    "lod": 348
    }
   },
   "post_tr_0p75in": {
@@ -1035,7 +1035,7 @@
     6.35,
     19.05
    ],
-   "bytes": 122676,
+   "bytes": 108496,
    "cls": "TR0.75-class",
    "glb": "post_tr_0p75in.glb",
    "lod": "post_tr_0p75in.lod.glb",
@@ -1050,7 +1050,7 @@
    "title": "Post, 0.75 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3308,
-    "lod": 796
+    "lod": 324
    }
   },
   "post_tr_1in": {
@@ -1098,7 +1098,7 @@
     6.35,
     25.4
    ],
-   "bytes": 124960,
+   "bytes": 110192,
    "cls": "TR1-class",
    "glb": "post_tr_1in.glb",
    "lod": "post_tr_1in.lod.glb",
@@ -1113,7 +1113,7 @@
    "title": "Post, 1 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3388,
-    "lod": 792
+    "lod": 300
    }
   },
   "post_tr_1p5in": {
@@ -1161,7 +1161,7 @@
     6.35,
     38.1
    ],
-   "bytes": 121236,
+   "bytes": 106108,
    "cls": "TR1.5-class",
    "glb": "post_tr_1p5in.glb",
    "lod": "post_tr_1p5in.lod.glb",
@@ -1176,7 +1176,7 @@
    "title": "Post, 1.5 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 776
+    "lod": 272
    }
   },
   "post_tr_2in": {
@@ -1224,7 +1224,7 @@
     6.35,
     50.8
    ],
-   "bytes": 120756,
+   "bytes": 105344,
    "cls": "TR2-class",
    "glb": "post_tr_2in.glb",
    "lod": "post_tr_2in.lod.glb",
@@ -1239,7 +1239,7 @@
    "title": "Post, 2 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 760
+    "lod": 248
    }
   },
   "post_tr_3in": {
@@ -1287,7 +1287,7 @@
     6.35,
     76.2
    ],
-   "bytes": 121116,
+   "bytes": 104384,
    "cls": "TR3-class",
    "glb": "post_tr_3in.glb",
    "lod": "post_tr_3in.lod.glb",
@@ -1302,7 +1302,7 @@
    "title": "Post, 3 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 772
+    "lod": 216
    }
   },
   "post_tr_4in": {
@@ -1350,7 +1350,7 @@
     6.35,
     101.6
    ],
-   "bytes": 121116,
+   "bytes": 104052,
    "cls": "TR4-class",
    "glb": "post_tr_4in.glb",
    "lod": "post_tr_4in.lod.glb",
@@ -1365,7 +1365,7 @@
    "title": "Post, 4 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 772
+    "lod": 204
    }
   },
   "post_tr_6in": {
@@ -1413,7 +1413,7 @@
     6.35,
     152.4
    ],
-   "bytes": 120636,
+   "bytes": 104056,
    "cls": "TR6-class",
    "glb": "post_tr_6in.glb",
    "lod": "post_tr_6in.lod.glb",
@@ -1428,7 +1428,7 @@
    "title": "Post, 6 in, 8-32 top, 1/4-20 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 756
+    "lod": 204
    }
   },
   "post_tr_m_100": {
@@ -1476,7 +1476,7 @@
     6.35,
     100.0
    ],
-   "bytes": 121092,
+   "bytes": 104028,
    "cls": "TR100/M-class",
    "glb": "post_tr_m_100.glb",
    "lod": "post_tr_m_100.lod.glb",
@@ -1491,7 +1491,7 @@
    "title": "Post, 100 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 772
+    "lod": 204
    }
   },
   "post_tr_m_150": {
@@ -1539,7 +1539,7 @@
     6.35,
     150.0
    ],
-   "bytes": 120732,
+   "bytes": 104028,
    "cls": "TR150/M-class",
    "glb": "post_tr_m_150.glb",
    "lod": "post_tr_m_150.lod.glb",
@@ -1554,7 +1554,7 @@
    "title": "Post, 150 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 760
+    "lod": 204
    }
   },
   "post_tr_m_20": {
@@ -1602,7 +1602,7 @@
     6.35,
     20.0
    ],
-   "bytes": 122292,
+   "bytes": 108124,
    "cls": "TR20/M-class",
    "glb": "post_tr_m_20.glb",
    "lod": "post_tr_m_20.lod.glb",
@@ -1617,7 +1617,7 @@
    "title": "Post, 20 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3300,
-    "lod": 792
+    "lod": 320
    }
   },
   "post_tr_m_30": {
@@ -1665,7 +1665,7 @@
     6.35,
     30.0
    ],
-   "bytes": 123728,
+   "bytes": 109084,
    "cls": "TR30/M-class",
    "glb": "post_tr_m_30.glb",
    "lod": "post_tr_m_30.lod.glb",
@@ -1680,7 +1680,7 @@
    "title": "Post, 30 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3364,
-    "lod": 776
+    "lod": 288
    }
   },
   "post_tr_m_40": {
@@ -1728,7 +1728,7 @@
     6.35,
     40.0
    ],
-   "bytes": 121208,
+   "bytes": 105828,
    "cls": "TR40/M-class",
    "glb": "post_tr_m_40.glb",
    "lod": "post_tr_m_40.lod.glb",
@@ -1743,7 +1743,7 @@
    "title": "Post, 40 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 776
+    "lod": 264
    }
   },
   "post_tr_m_50": {
@@ -1791,7 +1791,7 @@
     6.35,
     50.0
    ],
-   "bytes": 120368,
+   "bytes": 105320,
    "cls": "TR50/M-class",
    "glb": "post_tr_m_50.glb",
    "lod": "post_tr_m_50.lod.glb",
@@ -1806,7 +1806,7 @@
    "title": "Post, 50 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 748
+    "lod": 248
    }
   },
   "post_tr_m_75": {
@@ -1854,7 +1854,7 @@
     6.35,
     75.0
    ],
-   "bytes": 121088,
+   "bytes": 104360,
    "cls": "TR75/M-class",
    "glb": "post_tr_m_75.glb",
    "lod": "post_tr_m_75.lod.glb",
@@ -1869,7 +1869,7 @@
    "title": "Post, 75 mm, M4 top, M6 bottom",
    "triangles": {
     "glb": 3280,
-    "lod": 772
+    "lod": 216
    }
   },
   "table_cell_m6_25": {
@@ -1917,7 +1917,7 @@
     12.5,
     0.0
    ],
-   "bytes": 41568,
+   "bytes": 39768,
    "cls": "metric optical table",
    "glb": "table_cell_m6_25.glb",
    "lod": "table_cell_m6_25.lod.glb",
@@ -1930,7 +1930,7 @@
    "title": "Metric table hole cell (M6 on 25 mm)",
    "triangles": {
     "glb": 1172,
-    "lod": 232
+    "lod": 172
    }
   },
   "table_cell_q20_1in": {
@@ -1978,7 +1978,7 @@
     12.7,
     0.0
    ],
-   "bytes": 41680,
+   "bytes": 39880,
    "cls": "imperial optical table",
    "glb": "table_cell_q20_1in.glb",
    "lod": "table_cell_q20_1in.lod.glb",
@@ -1991,7 +1991,7 @@
    "title": "Imperial table hole cell (1/4-20 on 1 in)",
    "triangles": {
     "glb": 1172,
-    "lod": 232
+    "lod": 172
    }
   },
   "tube_sm1l10": {

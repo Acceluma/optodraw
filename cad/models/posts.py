@@ -108,6 +108,33 @@ def fork():
     return body
 
 
+def post_light(length: float):
+    """The vector export's post: the same outline (the chamfered cylinder) without the holes, which do not read at
+    figure scale."""
+
+    body = bd.Cylinder(POST_DIA / 2, length, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+    body = bd.chamfer(body.edges().filter_by(bd.GeomType.CIRCLE), POST_CHAMFER)
+    body.label, body.color = "post", STEEL
+    return body
+
+
+def holder_light(height: float):
+    """The vector export's post holder: the same outline (body, bore, shaft and knob) without the hidden tapped
+    hole underneath."""
+
+    body = bd.Cylinder(PH_OD / 2, height, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+    body -= bd.Pos(0, 0, height) * bd.Cylinder(PH_BORE / 2, PH_BORE_DEPTH,
+                                                align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
+    shaft_len = PH_KNOB_REACH - PH_KNOB_THICK
+    at = height - PH_SCREW_AT
+    shaft = bd.Pos(PH_OD / 2 + shaft_len / 2 - 0.5, 0, at) * bd.Rot(0, 90, 0) * bd.Cylinder(PH_SHAFT / 2, shaft_len + 1.0)
+    knob = bd.Pos(PH_OD / 2 + shaft_len + PH_KNOB_THICK / 2, 0, at) * bd.Rot(0, 90, 0) * \
+        bd.Cylinder(PH_KNOB_DIA / 2, PH_KNOB_THICK)
+    body = body + shaft + knob
+    body.label, body.color = "holder", BLACK
+    return body
+
+
 @model
 def post_tr_m_20():
     return post(20, M4_MINOR, M6_MINOR)
@@ -208,14 +235,99 @@ def fork_cf125():
     return fork()
 
 
+@model
+def post_tr_m_20_light():
+    return post_light(20)
+
+
+@model
+def post_tr_m_30_light():
+    return post_light(30)
+
+
+@model
+def post_tr_m_40_light():
+    return post_light(40)
+
+
+@model
+def post_tr_m_50_light():
+    return post_light(50)
+
+
+@model
+def post_tr_m_75_light():
+    return post_light(75)
+
+
+@model
+def post_tr_m_100_light():
+    return post_light(100)
+
+
+@model
+def post_tr_m_150_light():
+    return post_light(150)
+
+
+@model
+def post_tr_0p5in_light():
+    return post_light(0.5 * 25.4)
+
+
+@model
+def post_tr_0p75in_light():
+    return post_light(0.75 * 25.4)
+
+
+@model
+def post_tr_1in_light():
+    return post_light(1 * 25.4)
+
+
+@model
+def post_tr_1p5in_light():
+    return post_light(1.5 * 25.4)
+
+
+@model
+def post_tr_2in_light():
+    return post_light(2 * 25.4)
+
+
+@model
+def post_tr_3in_light():
+    return post_light(3 * 25.4)
+
+
+@model
+def post_tr_4in_light():
+    return post_light(4 * 25.4)
+
+
+@model
+def post_tr_6in_light():
+    return post_light(6 * 25.4)
+
+
+@model
+def holder_ph_m_50_light():
+    return holder_light(PH_HEIGHT_M)
+
+
+@model
+def holder_ph_2in_light():
+    return holder_light(PH_HEIGHT_IN)
+
+
 def _post_spec(fn, length, title, cls, sources):
-    return Spec(model=fn, title=title, cls=cls, sources=sources,
+    return Spec(model=fn, title=title, cls=cls, sources=sources, light=globals()[f"{fn.__name__}_light"],
                 anchors={"top": Frame((0.0, 0.0, float(length))), "bottom": Frame((0.0, 0.0, 0.0))})
 
 
 def _holder_spec(fn, height, cls, extra):
     floor = height - PH_BORE_DEPTH
-    return Spec(model=fn, title=f"Post holder, {height:g} mm", cls=cls,
+    return Spec(model=fn, title=f"Post holder, {height:g} mm", cls=cls, light=globals()[f"{fn.__name__}_light"],
                 anchors={"bottom": Frame((0.0, 0.0, 0.0)), "bore_top": Frame((0.0, 0.0, height)),
                          "bore_floor": Frame((0.0, 0.0, floor)), "insert_max": Frame((0.0, 0.0, floor)),
                          "insert_min": Frame((0.0, 0.0, height - PH_INSERT_MIN))},

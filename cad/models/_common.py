@@ -29,3 +29,4 @@ class Spec:
     anchors: dict[str, Frame]
     sources: list[str] = field(default_factory=list)     # keys of rows in SOURCES.md
     lod: bool = True                            # also write a light mesh for the vector export
+    light: Callable | None = None               # a simpler @model for that light mesh (no small holes or chamfers)

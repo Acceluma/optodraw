@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "cad" / "models"
 OUT = ROOT / "optodraw" / "assets" / "models"
 FINE = {"tolerance": 0.05, "angle": 5}
-LIGHT = {"tolerance": 0.5, "angle": 20}
+LIGHT = {"tolerance": 1.0, "angle": 28.5}         # the vector export's mesh: coarse, as its face budget asks
 sys.path.insert(0, str(SOURCE))
 
 
@@ -74,7 +74,7 @@ def build(words: list[str]) -> None:
         model.export(handle, fine, **FINE)
         files = {"glb": fine.name}
         if spec.lod:
-            model.export(handle, light, **LIGHT)
+            model.export(spec.light() if spec.light else handle, light, **LIGHT)
             files["lod"] = light.name
         triangles, extent = _triangles_and_extent(fine)
         size = np.array([box.max.X - box.min.X, box.max.Y - box.min.Y, box.max.Z - box.min.Z])
