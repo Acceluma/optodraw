@@ -114,6 +114,7 @@ artifacts = [
     "optodraw/symbols/svg/*.svg",
     "optodraw/symbols/symbols.json",
     "optodraw/symbols/variants.toml",
+    "optodraw/assets/models/*",
 ]
 
 [tool.hatch.build.targets.sdist]

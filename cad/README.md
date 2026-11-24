@@ -1,8 +1,21 @@
-# CAD reference models
+# CAD models
 
-optodraw draws its 3D from primitive dicts (`{"shape": "cylinder", ...}`), not
-from CAD files. These scripts exist to **measure** real hardware so those
-primitives are proportioned correctly, rather than guessed by eye.
+## Models optodraw draws (`cad/models/`)
+
+Lab hardware (table hole cells, posts, holders, mounts) is modelled in build123d with the text-to-cad `cad`
+library and drawn by optodraw from the exported GLB files:
+
+1. One script per family in `cad/models/`; each declares `MODELS = {id: Spec(...)}` (`_common.py`) with the
+   model's anchors (where other parts join it, in mm, +Z up) and its source keys.
+2. Every dimension is a module constant with `# src: <key>`, and `SOURCES.md` has the row for that key.
+3. `cad run cad/build_models.py` (all) or `cad run cad/build_models.py <word>` (the ids that contain it) writes
+   `optodraw/assets/models/<id>.glb`, `<id>.lod.glb` and `manifest.json`. Commit them: optodraw never imports
+   build123d. The cad server must be running (`cad server start`).
+
+## Reference scripts
+
+These older scripts **measure** real hardware so that the primitive shapes optodraw still draws for other parts
+are proportioned correctly, rather than guessed by eye.
 
 The workflow:
 
