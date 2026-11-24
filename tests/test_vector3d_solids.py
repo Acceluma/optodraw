@@ -210,3 +210,18 @@ PART_KINDS = {"ADC": "text_decal", "DACDriver": "text_decal", "TIA": "text_decal
               "Periscope": "lathe_profile", "FiberCoupler": "tube_path"}
 
 
+
+
+def test_a_shape_measured_many_times_builds_its_faces_once_per_node(monkeypatch):
+    """A lab bench draws forty irises: the post under each is found from the box of its shape, built once."""
+
+    from optodraw.renderers import vector3d_solids
+    from optodraw.renderers.vector3d_solids import box_union, nodes, tree_box
+
+    real, built = vector3d_solids.local_faces, []
+    monkeypatch.setattr(vector3d_solids, "local_faces", lambda geo, part="": built.append(1) or real(geo, part))
+    shape = build_component("Iris").geometry_3d()
+    boxes = [tree_box(shape, trs((3.0 * k, 0.0, 1.0), (0.0, 0.1 * k, 0.0)), "iris") for k in range(40)]
+    assert len(built) <= sum(1 for geo, _ in nodes(shape, np.eye(4)) if geo.get("shape") != "group")
+    faces = box_union(three_box(real(geo, "iris"), m) for geo, m in nodes(shape, trs((21.0, 0.0, 1.0), (0.0, 0.7, 0.0))))
+    assert np.allclose(boxes[7][0], faces[0]) and np.allclose(boxes[7][1], faces[1])

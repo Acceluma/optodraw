@@ -7,6 +7,7 @@ sources of the version the page loads (THREEJS_CDN)."""
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
@@ -736,12 +737,40 @@ def box_union(boxes) -> Box | None:
     return np.min([b[0] for b in boxes], axis=0), np.max([b[1] for b in boxes], axis=0)
 
 
+_VERTEX_BOXES: dict[str, tuple[np.ndarray, np.ndarray] | None] = {}
+
+
+def _vertex_box(geo: dict, part: str) -> tuple[np.ndarray, np.ndarray] | None:
+    """The local vertex box of one node, kept by the node's own shape (its place is in the matrix): forty irises on a
+    bench build their faces once."""
+
+    own = {key: value for key, value in geo.items() if key not in ("children", "position", "rotation", "scale")}
+    key = json.dumps(own, sort_keys=True, default=lambda v: v.tolist() if hasattr(v, "tolist") else repr(v))
+    if key not in _VERTEX_BOXES:
+        if len(_VERTEX_BOXES) > 4096:
+            _VERTEX_BOXES.clear()
+        faces = local_faces(geo, part)
+        pts = np.vstack([np.vstack((f.ring, *f.holes)) for f in faces]) if faces else None
+        _VERTEX_BOXES[key] = None if pts is None else (pts.min(axis=0), pts.max(axis=0))
+    return _VERTEX_BOXES[key]
+
+
+def _moved_box(local: tuple[np.ndarray, np.ndarray] | None, matrix: np.ndarray) -> Box | None:
+    if local is None:
+        return None
+    lo, hi = local
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    moved = corners @ matrix[:3, :3].T + matrix[:3, 3]
+    return moved.min(axis=0), moved.max(axis=0)
+
+
 def tree_box(tree: dict, matrix: np.ndarray, part: str = "", lenient: bool = False) -> Box | None:
     """The Box3.setFromObject box of a whole geometry tree. ``lenient`` leaves out the nodes the vector view cannot
     draw, where the 3D page measures a part it draws in full (a post under an SVG extrusion)."""
 
     return box_union(model_box(geo, m) if geo.get("shape") == "model" else
-                     three_box(local_faces(geo, part) if not lenient or geo.get("shape") in (*KINDS, "group") else [], m)
+                     _moved_box(_vertex_box(geo, part) if not lenient or geo.get("shape") in (*KINDS, "group")
+                                else None, m)
                      for geo, m in nodes(tree, matrix))
 
 
