@@ -88,3 +88,29 @@ def test_the_lab_bench_has_150_parts_on_holes():
     assert len(parts) == 150 and len(posts) == 150
     for x, _, z in posts:
         assert (x, -z) == pytest.approx(table.hole(*table.nearest_hole((x, -z))), abs=1e-6)
+
+
+@pytest.mark.parametrize("mm, holes", [(450, 18), (175, 7), (1350, 54), (675, 27)])
+def test_a_metric_board_has_one_hole_every_25_mm(mm, holes):
+    board = OpticalTable(center=(0, 0), length=mm / 2.54, width=375 / 2.54, holes="metric")
+    assert (board.columns, board.rows) == (holes, 15)
+
+
+def test_the_vector_grid_draws_every_hole_the_table_has():
+    from optodraw.renderers.vector3d_solids import hole_grid, nodes
+
+    import numpy as np
+
+    table = OpticalTable(center=(0, 0), length=675 / 2.54, width=375 / 2.54, holes="metric")
+    grids = [hole_grid(geo) for geo, _ in nodes(table.geometry_3d(), np.eye(4)) if hole_grid(geo) is not None]
+    assert [len(centres) for centres, _ in grids] == [table.columns * table.rows]
+
+
+def test_a_table_saved_before_tables_knew_their_holes_keeps_its_holes():
+    scene = Scene(title="t", width=160, height=100, platform="free_space")
+    scene.add(OpticalTable(center=(0, 0)))
+    spec = scene.to_spec()
+    for entry in spec["components"]:
+        entry.pop("holes", None)                                           # as a scene saved before this branch
+    loaded = next(n for n in Scene.from_spec(spec).walk() if isinstance(n, OpticalTable))
+    assert loaded.hole_pitch == 10.0 and loaded.hole(0, 0)[0] == pytest.approx(-50.0)

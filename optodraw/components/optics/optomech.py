@@ -77,8 +77,9 @@ class OpticalTable(Component):
 
         if not self.include_holes or self.hole_pitch <= 0:
             return 0, 0, 0.0, 0.0, 1
-        cols = max(int((self.length - 2.0 * self.edge_margin) / self.hole_pitch) + 1, 0)
-        rows = max(int((self.width - 2.0 * self.edge_margin) / self.hole_pitch) + 1, 0)
+        # a 450 mm board is 17.999999 pitches across in floats: round off the last digits before counting
+        cols = max(int((self.length - 2.0 * self.edge_margin) / self.hole_pitch + 1e-9) + 1, 0)
+        rows = max(int((self.width - 2.0 * self.edge_margin) / self.hole_pitch + 1e-9) + 1, 0)
         x0 = -((cols - 1) * self.hole_pitch) / 2.0
         y0 = -((rows - 1) * self.hole_pitch) / 2.0
         total = cols * rows
@@ -163,7 +164,8 @@ class OpticalTable(Component):
             "depth": self.width, "columns": cols, "rows": rows, "pitch": self.hole_pitch, "x0": x0, "y0": y0,
             "position": [0.0, (self.thickness - skin) / 2.0, 0.0], "material": material}
         top["top_texture"] = {"kind": "hole_grid", "length": self.length, "width": self.width, "pitch": self.hole_pitch,
-                              "margin": self.edge_margin, "hole_r": self._hole_r(), "base": self.color,
+                              "margin": self.edge_margin, "columns": cols, "rows": rows, "hole_r": self._hole_r(),
+                              "base": self.color,
                               "side": self._side_color(), "brushed": True}
         if self.thickness - skin <= 1e-6:
             return top

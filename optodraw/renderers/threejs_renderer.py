@@ -2112,8 +2112,8 @@ function odHolePlateTexture(t) {{
   }}
   const pitch = Number(t.pitch) || 2.54;
   const margin = t.margin != null ? Number(t.margin) : pitch * 0.75;
-  const cols = Math.min(Math.max(Math.floor((L - 2 * margin) / pitch) + 1, 0), 320);
-  const rows = Math.min(Math.max(Math.floor((W - 2 * margin) / pitch) + 1, 0), 320);
+  const cols = t.columns != null ? t.columns : Math.min(Math.max(Math.floor((L - 2 * margin) / pitch) + 1, 0), 320);
+  const rows = t.rows != null ? t.rows : Math.min(Math.max(Math.floor((W - 2 * margin) / pitch) + 1, 0), 320);
   const x0 = (L - (cols - 1) * pitch) / 2, y0 = (W - (rows - 1) * pitch) / 2;
   const r = Math.max((Number(t.hole_r) || pitch * 0.125) * ppu, 1.2);
   for (let c = 0; c < cols; c++) {{

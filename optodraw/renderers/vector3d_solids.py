@@ -574,8 +574,8 @@ def hole_grid(geo: dict) -> tuple[np.ndarray, np.ndarray] | None:
     cw, ch = max(32, math.floor(length * ppu + 0.5)), max(32, math.floor(wide * ppu + 0.5))   # Math.round
     pitch = float(t.get("pitch") or 2.54)
     margin = float(t["margin"]) if t.get("margin") is not None else pitch * 0.75
-    cols = min(max(math.floor((length - 2 * margin) / pitch) + 1, 0), 320)
-    rows = min(max(math.floor((wide - 2 * margin) / pitch) + 1, 0), 320)
+    cols = int(t["columns"]) if "columns" in t else min(max(math.floor((length - 2 * margin) / pitch) + 1, 0), 320)
+    rows = int(t["rows"]) if "rows" in t else min(max(math.floor((wide - 2 * margin) / pitch) + 1, 0), 320)
     x0, y0 = (length - (cols - 1) * pitch) / 2, (wide - (rows - 1) * pitch) / 2
     r = max((float(t.get("hole_r") or 0) or pitch * 0.125) * ppu, 1.2)                     # px
     width, height, depth = (float(geo.get(k) or 1) for k in ("width", "height", "depth"))

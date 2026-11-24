@@ -691,6 +691,9 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         if not (isinstance(spec["left_open"], list) and all(isinstance(p, str) for p in spec["left_open"])):
             raise ValueError(f"left_open is a list of port names, got {spec['left_open']!r}")
         component.left_open = tuple(spec["left_open"])
+    if component_type in ("OpticalTable", "Breadboard", "Baseplate") and "holes" not in spec \
+            and "edge_margin" not in spec:              # saved before tables knew their holes: the holes stay put
+        component.edge_margin = component.hole_pitch * 0.75
     if spec.get("look") is not None:
         from optodraw.hardware.vendor import as_vendor
 
