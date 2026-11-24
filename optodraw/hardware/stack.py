@@ -6,6 +6,7 @@ Sizes in the catalogue are in mm (the CAD models); the 3D view works in units of
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -31,7 +32,10 @@ def mount_for(kind: str, aperture_units: float) -> str | None:
 
 
 # -- stacks ------------------------------------------------------------------------------------------------------
-HOLDERS = {"metric": "holder_ph_m_50", "imperial": "holder_ph_2in"}
+# The post holders of each standard, shortest first (PH20/M to PH100/M; PH1 to PH4).
+HOLDERS = {"metric": ("holder_ph_m_20", "holder_ph_m_30", "holder_ph_m_40", "holder_ph_m_50", "holder_ph_m_75",
+                      "holder_ph_m_100"),
+           "imperial": ("holder_ph_1in", "holder_ph_1p5in", "holder_ph_2in", "holder_ph_3in", "holder_ph_4in")}
 BASES = {"metric": "base_ba1s_m", "imperial": "base_ba1s"}
 
 
@@ -80,19 +84,20 @@ def _posts(standard: str) -> list[tuple[float, str]]:
     return sorted((_length(name), name) for name in names)
 
 
-def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float] | None:
-    """The shortest catalogue post whose bottom, for a post top ``rise_mm`` above the holder's bottom, sits in the
-    holder's travel; with the height of that bottom. None when no post fits, or when the post top would not clear
-    the holder."""
+def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float, str] | None:
+    """The shortest catalogue holder and post whose post top is ``rise_mm`` above the holder's bottom, with the post's
+    bottom in the holder's travel and the post top clear of the holder: (post, height of its bottom, holder). None
+    when no pair reaches."""
 
-    anchors = catalog.models()[HOLDERS[standard]].anchors
-    deepest, shallowest = anchors["insert_max"].origin[2], anchors["insert_min"].origin[2]
-    if rise_mm < anchors["bore_top"].origin[2]:          # the mount would sit inside the holder
-        return None
-    for length, name in _posts(standard):
-        bottom = rise_mm - length
-        if deepest - 1e-9 <= bottom <= shallowest + 1e-9:
-            return name, bottom
+    for holder in HOLDERS[standard]:
+        anchors = catalog.models()[holder].anchors
+        deepest, shallowest = anchors["insert_max"].origin[2], anchors["insert_min"].origin[2]
+        if rise_mm < anchors["bore_top"].origin[2]:      # the mount would sit inside the holder
+            continue
+        for length, name in _posts(standard):
+            bottom = rise_mm - length
+            if deepest - 1e-9 <= bottom <= shallowest + 1e-9:
+                return name, bottom, holder
     return None
 
 
@@ -125,15 +130,23 @@ def post_stack(top, yaw: float, board_top: float, standard: str = "metric", base
     if base == "BA1":
         floor += catalog.models()[BASES[standard]].anchors["top"].origin[2] / MM_PER_UNIT
     chosen = choose_post((top[1] - floor) * MM_PER_UNIT, standard)
-    if chosen is None:                                         # too low for a holder: a post cut to length
-        rise = top[1] - board_top
-        if rise > 1e-6:
-            length, name = _posts(standard)[0]
-            parts.append(Placement(name, (top[0], board_top, top[2]), turn, (1.0, rise * MM_PER_UNIT / length, 1.0)))
+    if chosen is None:
+        rise = (top[1] - board_top) * MM_PER_UNIT
+        posts = _posts(standard)
+        if rise > posts[-1][0]:                                # above every pair: the tallest stack, short of the top
+            warnings.warn(f"a post top {rise:.0f} mm above the board is above the tallest post in its holder; the "
+                          "stack stops short of the mount", UserWarning, stacklevel=2)
+            holder = catalog.models()[HOLDERS[standard][-1]].anchors
+            length, name = posts[-1]
+            parts.append(Placement(name, (top[0], floor + holder["insert_min"].origin[2] / MM_PER_UNIT, top[2]), turn))
+            parts.append(Placement(HOLDERS[standard][-1], (top[0], floor, top[2]), turn))
+        elif rise > 1e-6:                                      # too low for a holder: a post cut to length, never longer
+            length, name = next(p for p in posts if p[0] >= rise)
+            parts.append(Placement(name, (top[0], board_top, top[2]), turn, (1.0, rise / length, 1.0)))
         return parts
-    name, bottom = chosen
+    name, bottom, holder = chosen
     parts.append(Placement(name, (top[0], floor + bottom / MM_PER_UNIT, top[2]), turn))
-    parts.append(Placement(HOLDERS[standard], (top[0], floor, top[2]), turn))
+    parts.append(Placement(holder, (top[0], floor, top[2]), turn))
     if base == "BA1":
         parts.append(Placement(BASES[standard], (top[0], board_top, top[2]), turn))
     elif base == "fork":
@@ -152,7 +165,7 @@ def footprint_radius(part) -> float:
     """The room a part on a post takes on the table, in view units: its holder with the thumbscrew, or its CAD
     mount round the optic, whichever reaches further."""
 
-    radius = _plan_radius(HOLDERS["metric"])
+    radius = _plan_radius(HOLDERS["metric"][0])             # every PH holder has the one footprint
     hardware = part.hardware() if callable(getattr(part, "hardware", None)) else None
     if hardware:
         optic = catalog.models()[hardware["mount"]].anchors["optic"].origin

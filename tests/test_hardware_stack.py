@@ -30,7 +30,7 @@ def test_the_optic_centre_sits_at_the_beam_height_on_a_real_stack():
     assert world_anchor(mount, "optic") == pytest.approx((0.0, 30.0, 0.0), abs=1e-6)
     post = next(p for p in parts if p.model.startswith("post_tr_m_"))
     assert world_anchor(post, "top") == pytest.approx(world_anchor(mount, "post_top"), abs=1e-6)
-    holder = next(p for p in parts if p.model == "holder_ph_m_50")
+    holder = next(p for p in parts if p.model.startswith("holder_ph_m_"))
     bottom = world_anchor(post, "bottom")[1]                   # the post sits in the holder's travel
     assert world_anchor(holder, "insert_max")[1] - 1e-6 <= bottom <= world_anchor(holder, "insert_min")[1] + 1e-6
     assert world_anchor(holder, "bottom")[1] == pytest.approx(0.0)
@@ -71,15 +71,18 @@ def test_every_optic_on_a_post_stands_on_a_catalogue_post_in_its_holder():
     assert len(posted) >= 8
     for item in posted:
         models = [geo["model"] for geo in item["stack"]]
-        assert any(m.startswith("post_tr_m_") for m in models) and "holder_ph_m_50" in models, models
+        assert any(m.startswith("post_tr_m_") for m in models) and any(m.startswith("holder_ph_m_") for m in models), models
 
 
 def test_a_post_top_stands_above_its_holder_or_no_holder_is_used():
     from optodraw.hardware.stack import choose_post
 
-    assert choose_post(30.0) is None                       # a 50 mm holder would swallow the mount
-    name, bottom = choose_post(52.0)
-    assert bottom + 20.0 == pytest.approx(52.0) and name == "post_tr_m_20"
+    assert choose_post(18.0) is None                       # a PH20/M, the shortest, would swallow the mount
+    name, bottom, holder = choose_post(52.0)
+    anchors = catalog.models()[holder].anchors
+    assert bottom + catalog.models()[name].bounds[5] == pytest.approx(52.0)
+    assert anchors["insert_max"].origin[2] <= bottom <= anchors["insert_min"].origin[2]
+    assert anchors["bore_top"].origin[2] <= 52.0
 
 
 def _roles(tree):
@@ -168,3 +171,28 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
     assert flipped["position"][0] == pytest.approx(-plain["position"][0])
     assert flipped["position"][2] == pytest.approx(-plain["position"][2])
     assert math.cos(flipped["rotation"][1] - plain["rotation"][1]) == pytest.approx(-1.0)
+
+
+@pytest.mark.parametrize("standard", ["metric", "imperial"])
+def test_a_post_is_cut_shorter_but_never_stretched(standard):
+    import numpy as np
+
+    from optodraw.hardware.stack import post_stack
+
+    for rise in np.arange(2.0, 300.0, 0.5):                               # mm from the board to the post top
+        for part in post_stack((0.0, rise / 2.54, 0.0), 0.0, 0.0, standard):
+            assert part.scale[1] <= 1.0 + 1e-9, (rise, part)
+
+
+@pytest.mark.parametrize("standard", ["metric", "imperial"])
+def test_every_rise_in_the_catalogue_range_stands_in_a_holder(standard):
+    """PH holders from 20 mm (1 in) to 100 mm (4 in) with the TR posts reach every rise from 30 to 230 mm."""
+
+    import numpy as np
+
+    from optodraw.hardware.stack import post_stack
+
+    for rise in np.arange(30.0, 230.0, 0.5):
+        parts = post_stack((0.0, rise / 2.54, 0.0), 0.0, 0.0, standard)
+        assert any(p.model.startswith("holder_ph_") for p in parts), (rise, [p.model for p in parts])
+        assert all(p.scale == (1.0, 1.0, 1.0) for p in parts), (rise, parts)

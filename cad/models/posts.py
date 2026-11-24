@@ -23,15 +23,16 @@ Q20_CLEARANCE = 7.14            # src: quarter20-clearance
 POSTS_M = (20, 30, 40, 50, 75, 100, 150)                     # src: post-lengths
 POSTS_IN = ("0.5", "0.75", "1", "1.5", "2", "3", "4", "6")   # src: post-lengths
 
-PH_HEIGHT_M = 50.0              # src: ph-height
-PH_HEIGHT_IN = 50.8             # src: ph2
+# Post holders by height: (height, bore depth from the top, thumbscrew axis below the top), each from its drawing.
+PH_M = {20: (20.0, 14.0, 8.1), 30: (30.0, 23.9, 8.1), 40: (40.0, 33.9, 8.1), 50: (50.0, 43.2, 12.7),   # src: ph-series-m
+        75: (75.0, 68.2, 12.7), 100: (100.0, 93.1, 12.7)}
+PH_IN = {"1": (25.4, 19.4, 8.1), "1.5": (38.1, 32.0, 8.1), "2": (50.8, 43.2, 12.7), "3": (76.2, 69.3, 12.7),  # src: ph-series-in
+         "4": (101.6, 94.7, 12.7)}
 PH_OD = 25.0                    # src: ph-od
 PH_BORE = 12.8                  # src: ph-bore
-PH_BORE_DEPTH = 43.2            # src: ph-bore-depth
-PH_SCREW_AT = 12.7              # src: ph-screw-at
 PH_KNOB_DIA, PH_KNOB_REACH = 14.5, 10.0     # src: ph-screw
 PH_KNOB_THICK, PH_SHAFT = 6.0, 5.0          # src: ph-knob
-PH_INSERT_MIN = 15.7            # src: ph-insert-min
+PH_INSERT_PAST = 3.0            # src: ph-insert-min
 
 BA_LENGTH, BA_WIDTH_M, BA_THICK_M = 58.4, 25.0, 10.0       # src: ba1s
 BA_WIDTH_IN, BA_THICK_IN = 25.4, 9.5                        # src: ba1s-in
@@ -58,15 +59,16 @@ def post(length: float, top_minor: float, bottom_minor: float):
     return body
 
 
-def holder(height: float, bottom_minor: float):
-    """A post holder on z = 0: the bore from the top, a tapped hole under it, the thumbscrew on +x."""
+def holder(size: tuple[float, float, float], bottom_minor: float):
+    """A post holder on z = 0 of ``size`` (height, bore depth, thumbscrew axis below the top): the bore from the top,
+    a tapped hole under it, the thumbscrew on +x."""
 
+    height, depth, screw_at = size
     body = bd.Cylinder(PH_OD / 2, height, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body -= bd.Pos(0, 0, height) * bd.Cylinder(PH_BORE / 2, PH_BORE_DEPTH,
-                                                align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
-    body -= bd.Cylinder(bottom_minor / 2, height - PH_BORE_DEPTH, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+    body -= bd.Pos(0, 0, height) * bd.Cylinder(PH_BORE / 2, depth, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
+    body -= bd.Cylinder(bottom_minor / 2, height - depth, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
     shaft_len = PH_KNOB_REACH - PH_KNOB_THICK
-    at = height - PH_SCREW_AT
+    at = height - screw_at
     shaft = bd.Pos(PH_OD / 2 + shaft_len / 2 - 0.5, 0, at) * bd.Rot(0, 90, 0) * bd.Cylinder(PH_SHAFT / 2, shaft_len + 1.0)
     knob = bd.Pos(PH_OD / 2 + shaft_len + PH_KNOB_THICK / 2, 0, at) * bd.Rot(0, 90, 0) * \
         bd.Cylinder(PH_KNOB_DIA / 2, PH_KNOB_THICK)
@@ -118,15 +120,15 @@ def post_light(length: float):
     return body
 
 
-def holder_light(height: float):
+def holder_light(size: tuple[float, float, float]):
     """The vector export's post holder: the same outline (body, bore, shaft and knob) without the hidden tapped
     hole underneath."""
 
+    height, depth, screw_at = size
     body = bd.Cylinder(PH_OD / 2, height, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body -= bd.Pos(0, 0, height) * bd.Cylinder(PH_BORE / 2, PH_BORE_DEPTH,
-                                                align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
+    body -= bd.Pos(0, 0, height) * bd.Cylinder(PH_BORE / 2, depth, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
     shaft_len = PH_KNOB_REACH - PH_KNOB_THICK
-    at = height - PH_SCREW_AT
+    at = height - screw_at
     shaft = bd.Pos(PH_OD / 2 + shaft_len / 2 - 0.5, 0, at) * bd.Rot(0, 90, 0) * bd.Cylinder(PH_SHAFT / 2, shaft_len + 1.0)
     knob = bd.Pos(PH_OD / 2 + shaft_len + PH_KNOB_THICK / 2, 0, at) * bd.Rot(0, 90, 0) * \
         bd.Cylinder(PH_KNOB_DIA / 2, PH_KNOB_THICK)
@@ -211,13 +213,58 @@ def post_tr_6in():
 
 
 @model
+def holder_ph_m_20():
+    return holder(PH_M[20], M6_MINOR)
+
+
+@model
+def holder_ph_m_30():
+    return holder(PH_M[30], M6_MINOR)
+
+
+@model
+def holder_ph_m_40():
+    return holder(PH_M[40], M6_MINOR)
+
+
+@model
 def holder_ph_m_50():
-    return holder(PH_HEIGHT_M, M6_MINOR)
+    return holder(PH_M[50], M6_MINOR)
+
+
+@model
+def holder_ph_m_75():
+    return holder(PH_M[75], M6_MINOR)
+
+
+@model
+def holder_ph_m_100():
+    return holder(PH_M[100], M6_MINOR)
+
+
+@model
+def holder_ph_1in():
+    return holder(PH_IN["1"], Q20_MINOR)
+
+
+@model
+def holder_ph_1p5in():
+    return holder(PH_IN["1.5"], Q20_MINOR)
 
 
 @model
 def holder_ph_2in():
-    return holder(PH_HEIGHT_IN, Q20_MINOR)
+    return holder(PH_IN["2"], Q20_MINOR)
+
+
+@model
+def holder_ph_3in():
+    return holder(PH_IN["3"], Q20_MINOR)
+
+
+@model
+def holder_ph_4in():
+    return holder(PH_IN["4"], Q20_MINOR)
 
 
 @model
@@ -311,13 +358,58 @@ def post_tr_6in_light():
 
 
 @model
+def holder_ph_m_20_light():
+    return holder_light(PH_M[20])
+
+
+@model
+def holder_ph_m_30_light():
+    return holder_light(PH_M[30])
+
+
+@model
+def holder_ph_m_40_light():
+    return holder_light(PH_M[40])
+
+
+@model
 def holder_ph_m_50_light():
-    return holder_light(PH_HEIGHT_M)
+    return holder_light(PH_M[50])
+
+
+@model
+def holder_ph_m_75_light():
+    return holder_light(PH_M[75])
+
+
+@model
+def holder_ph_m_100_light():
+    return holder_light(PH_M[100])
+
+
+@model
+def holder_ph_1in_light():
+    return holder_light(PH_IN["1"])
+
+
+@model
+def holder_ph_1p5in_light():
+    return holder_light(PH_IN["1.5"])
 
 
 @model
 def holder_ph_2in_light():
-    return holder_light(PH_HEIGHT_IN)
+    return holder_light(PH_IN["2"])
+
+
+@model
+def holder_ph_3in_light():
+    return holder_light(PH_IN["3"])
+
+
+@model
+def holder_ph_4in_light():
+    return holder_light(PH_IN["4"])
 
 
 def _post_spec(fn, length, title, cls, sources):
@@ -325,14 +417,14 @@ def _post_spec(fn, length, title, cls, sources):
                 anchors={"top": Frame((0.0, 0.0, float(length))), "bottom": Frame((0.0, 0.0, 0.0))})
 
 
-def _holder_spec(fn, height, cls, extra):
-    floor = height - PH_BORE_DEPTH
+def _holder_spec(fn, size, cls, extra):
+    height, depth, screw_at = size
+    floor = height - depth
     return Spec(model=fn, title=f"Post holder, {height:g} mm", cls=cls, light=globals()[f"{fn.__name__}_light"],
                 anchors={"bottom": Frame((0.0, 0.0, 0.0)), "bore_top": Frame((0.0, 0.0, height)),
                          "bore_floor": Frame((0.0, 0.0, floor)), "insert_max": Frame((0.0, 0.0, floor)),
-                         "insert_min": Frame((0.0, 0.0, height - PH_INSERT_MIN))},
-                sources=["ph-height", "ph-od", "ph-bore", "ph-bore-depth", "ph-screw-at", "ph-screw", "ph-knob",
-                         "ph-insert-min", extra])
+                         "insert_min": Frame((0.0, 0.0, height - screw_at - PH_INSERT_PAST))},
+                sources=[extra, "ph-od", "ph-bore", "ph-screw", "ph-knob", "ph-insert-min"])
 
 
 def _base_spec(fn, width, thick, cls, key):
@@ -350,8 +442,10 @@ MODELS = {
     **{f"post_tr_{i.replace('.', 'p')}in": _post_spec(globals()[f"post_tr_{i.replace('.', 'p')}in"], float(i) * 25.4,
                                                      f"Post, {i} in, 8-32 top, 1/4-20 bottom", f"TR{i}-class", IMPERIAL)
        for i in POSTS_IN},
-    "holder_ph_m_50": _holder_spec(holder_ph_m_50, PH_HEIGHT_M, "PH50/M-class", "m6-minor"),
-    "holder_ph_2in": _holder_spec(holder_ph_2in, PH_HEIGHT_IN, "PH2-class", "ph2"),
+    **{f"holder_ph_m_{n}": _holder_spec(globals()[f"holder_ph_m_{n}"], PH_M[n], f"PH{n}/M-class", "ph-series-m")
+       for n in PH_M},
+    **{f"holder_ph_{i.replace('.', 'p')}in": _holder_spec(globals()[f"holder_ph_{i.replace('.', 'p')}in"], PH_IN[i],
+                                                         f"PH{i}-class", "ph-series-in") for i in PH_IN},
     "base_ba1s_m": _base_spec(base_ba1s_m, BA_WIDTH_M, BA_THICK_M, "BA1S/M-class", "ba1s"),
     "base_ba1s": _base_spec(base_ba1s, BA_WIDTH_IN, BA_THICK_IN, "BA1S-class", "ba1s-in"),
     "fork_cf125": Spec(model=fork_cf125, title="Clamping fork", cls="CF125-class",

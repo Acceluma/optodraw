@@ -269,6 +269,234 @@
     "lod": 224
    }
   },
+  "holder_ph_1in": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      25.4
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      14.299999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    25.4
+   ],
+   "bytes": 109804,
+   "cls": "PH1-class",
+   "glb": "holder_ph_1in.glb",
+   "lod": "holder_ph_1in.lod.glb",
+   "sources": [
+    "ph-series-in",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 25.4 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 528
+   }
+  },
+  "holder_ph_1p5in": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      38.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      27.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    38.1
+   ],
+   "bytes": 109100,
+   "cls": "PH1.5-class",
+   "glb": "holder_ph_1p5in.glb",
+   "lod": "holder_ph_1p5in.lod.glb",
+   "sources": [
+    "ph-series-in",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 38.1 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 504
+   }
+  },
   "holder_ph_2in": {
    "anchors": {
     "bore_floor": {
@@ -370,20 +598,701 @@
    "glb": "holder_ph_2in.glb",
    "lod": "holder_ph_2in.lod.glb",
    "sources": [
-    "ph-height",
+    "ph-series-in",
     "ph-od",
     "ph-bore",
-    "ph-bore-depth",
-    "ph-screw-at",
     "ph-screw",
     "ph-knob",
-    "ph-insert-min",
-    "ph2"
+    "ph-insert-min"
    ],
    "title": "Post holder, 50.8 mm",
    "triangles": {
     "glb": 3032,
     "lod": 480
+   }
+  },
+  "holder_ph_3in": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.900000000000006
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      76.2
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.900000000000006
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      60.5
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    76.2
+   ],
+   "bytes": 107924,
+   "cls": "PH3-class",
+   "glb": "holder_ph_3in.glb",
+   "lod": "holder_ph_3in.lod.glb",
+   "sources": [
+    "ph-series-in",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 76.2 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 464
+   }
+  },
+  "holder_ph_4in": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.8999999999999915
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      101.6
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.8999999999999915
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      85.89999999999999
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    101.6
+   ],
+   "bytes": 107444,
+   "cls": "PH4-class",
+   "glb": "holder_ph_4in.glb",
+   "lod": "holder_ph_4in.lod.glb",
+   "sources": [
+    "ph-series-in",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 101.6 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 448
+   }
+  },
+  "holder_ph_m_100": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.900000000000006
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      100.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.900000000000006
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      84.3
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    100.0
+   ],
+   "bytes": 107420,
+   "cls": "PH100/M-class",
+   "glb": "holder_ph_m_100.glb",
+   "lod": "holder_ph_m_100.lod.glb",
+   "sources": [
+    "ph-series-m",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 100 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 448
+   }
+  },
+  "holder_ph_m_20": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      20.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      8.9
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    20.0
+   ],
+   "bytes": 110348,
+   "cls": "PH20/M-class",
+   "glb": "holder_ph_m_20.glb",
+   "lod": "holder_ph_m_20.lod.glb",
+   "sources": [
+    "ph-series-m",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 20 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 548
+   }
+  },
+  "holder_ph_m_30": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      30.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      18.9
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    30.0
+   ],
+   "bytes": 109580,
+   "cls": "PH30/M-class",
+   "glb": "holder_ph_m_30.glb",
+   "lod": "holder_ph_m_30.lod.glb",
+   "sources": [
+    "ph-series-m",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 30 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 520
+   }
+  },
+  "holder_ph_m_40": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      40.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.100000000000001
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      28.9
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    40.0
+   ],
+   "bytes": 109068,
+   "cls": "PH40/M-class",
+   "glb": "holder_ph_m_40.glb",
+   "lod": "holder_ph_m_40.lod.glb",
+   "sources": [
+    "ph-series-m",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 40 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 504
    }
   },
   "holder_ph_m_50": {
@@ -487,20 +1396,131 @@
    "glb": "holder_ph_m_50.glb",
    "lod": "holder_ph_m_50.lod.glb",
    "sources": [
-    "ph-height",
+    "ph-series-m",
     "ph-od",
     "ph-bore",
-    "ph-bore-depth",
-    "ph-screw-at",
     "ph-screw",
     "ph-knob",
-    "ph-insert-min",
-    "m6-minor"
+    "ph-insert-min"
    ],
    "title": "Post holder, 50 mm",
    "triangles": {
     "glb": 3032,
     "lod": 480
+   }
+  },
+  "holder_ph_m_75": {
+   "anchors": {
+    "bore_floor": {
+     "origin": [
+      0.0,
+      0.0,
+      6.799999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore_top": {
+     "origin": [
+      0.0,
+      0.0,
+      75.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_max": {
+     "origin": [
+      0.0,
+      0.0,
+      6.799999999999997
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "insert_min": {
+     "origin": [
+      0.0,
+      0.0,
+      59.3
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.5,
+    -12.5,
+    -0.0,
+    22.5,
+    12.5,
+    75.0
+   ],
+   "bytes": 108004,
+   "cls": "PH75/M-class",
+   "glb": "holder_ph_m_75.glb",
+   "lod": "holder_ph_m_75.lod.glb",
+   "sources": [
+    "ph-series-m",
+    "ph-od",
+    "ph-bore",
+    "ph-screw",
+    "ph-knob",
+    "ph-insert-min"
+   ],
+   "title": "Post holder, 75 mm",
+   "triangles": {
+    "glb": 3032,
+    "lod": 468
    }
   },
   "iris_sm1d12d": {
