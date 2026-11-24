@@ -7,6 +7,7 @@ nothing and paint last, cut by the solids in front. ``style="line"`` gives flat 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -696,8 +697,11 @@ def drawn(solids: SolidSet, camera: Camera, *, style: str = "studio", shadows: b
         raise ValueError(f"style must be one of: {', '.join(STYLES)}")
     front = sum(map(camera.facing, solids.faces))
     if front > face_limit:
+        kinds = Counter(solids.solids[f.solid].kind for f in solids.faces if camera.facing(f))
+        most = ", ".join(f"{kind} ({count:,})" for kind, count in kinds.most_common(3))
         raise Vector3DError(f"this 3D view has {front:,} faces after culling, over the limit of {face_limit:,}: crop "
-                            "the chip with region=(x0, y0, x1, y1), or use the studio render (scene.render_3d_image)")
+                            "the chip with region=(x0, y0, x1, y1), or use the studio render (scene.render_3d_image). "
+                            f"The most faces are in {most}")
     return _Studio(solids, camera).draw(shadows) if style == "studio" else _line(solids, camera)
 
 

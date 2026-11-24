@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -582,6 +584,57 @@ def hole_grid(geo: dict) -> tuple[np.ndarray, np.ndarray] | None:
     return centres, np.array([(r / cw * width, 0.0, 0.0), (0.0, 0.0, r / ch * depth)])
 
 
+def _model_key(geo: dict) -> tuple:
+    if "model" in geo:
+        return ("model", geo["model"])
+    return ("source", str(Path(geo["source"]).expanduser()), geo.get("units", "mm"), geo.get("up", "z"))
+
+
+@lru_cache(maxsize=64)
+def _model_faces(key: tuple) -> tuple[tuple[str, tuple[Face, ...]], ...]:
+    """A CAD model's light mesh as faces in the view's units and axes (y up, 10 units = 1 in), grouped by colour."""
+
+    from optodraw.hardware import MM_PER_UNIT, catalog
+    from optodraw.hardware.glb import read_glb, read_stl
+
+    if key[0] == "model":
+        entry = catalog.models()[key[1]]
+        path, units, up = entry.path("lod" if "lod" in entry.files else "glb"), catalog.glb_units(), catalog.up()
+    else:
+        path, units, up = Path(key[1]), key[2], key[3]
+    if path.suffix.lower() == ".obj":
+        raise Vector3DError(f"{path.name}: the vector 3D view reads GLB and STL models, not OBJ: convert it to GLB, or "
+                            "use the studio render (scene.render_3d_image)")
+    mesh = read_stl(path) if path.suffix.lower() == ".stl" else read_glb(path)
+    points = mesh.vertices * ({"m": 1000.0, "cm": 10.0, "mm": 1.0, "in": 25.4}[units] / MM_PER_UNIT)
+    if up == "z":                                    # as the page turns it: rotation.x = -pi / 2
+        points = np.column_stack([points[:, 0], points[:, 2], -points[:, 1]])
+    return tuple((color, tuple(faces)) for color, faces in mesh_faces(points, mesh.faces, mesh.face_colors).items())
+
+
+def mesh_faces(points: np.ndarray, triangles: np.ndarray, colors: list[str]) -> dict[str, list[Face]]:
+    """Triangles as faces, grouped by colour. Triangles of one colour in one plane share a surface key, so they
+    merge into one path; a triangle with no area is left out."""
+
+    out: dict[str, list[Face]] = {}
+    corners = points[triangles]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    for ring, normal, color in zip(corners, normals, colors):
+        length = float(np.linalg.norm(normal))
+        if length < 1e-12:
+            continue
+        unit = normal / length
+        plane = ("model", color, *np.round(unit, 3).tolist(), round(float(unit @ ring[0]), 3))
+        out.setdefault(color, []).append(Face(np.array(ring, float), (), unit, -1, plane, "flat"))
+    return out
+
+
+def model_faces(geo: dict) -> dict[str, tuple[Face, ...]]:
+    """The faces of a ``{"shape": "model"}`` node by colour, in its own frame."""
+
+    return dict(_model_faces(_model_key(geo)))
+
+
 KINDS = {"box": box, "cylinder": cylinder, "sphere": sphere, "torus": torus, "extruded_polygon": extruded_polygon,
          "lathe_profile": lathe_profile, "tube_path": tube_path, "text_decal": text_decal}
 OPEN_KINDS = ("tube_path", "text_decal")
@@ -608,6 +661,8 @@ def local_faces(geo: dict, part: str) -> list[Face]:
     shape = geo.get("shape")
     if shape == "group":
         return []
+    if shape == "model":
+        return [face for faces in model_faces(geo).values() for face in faces]
     if shape not in KINDS:
         raise Vector3DError(f"{part}: the vector 3D view does not draw the shape {shape!r} yet. "
                             "Use scene.render_3d_image for this scene.")
@@ -681,6 +736,12 @@ def solids_from_tree(tree: dict, matrix: np.ndarray, *, part: str, chip: bool, c
         if not faces:
             continue
         boxes.append(three_box(faces, m))
+        if geo["shape"] == "model":                  # one solid a colour: a look is a solid's
+            name = geo.get("model") or Path(geo["source"]).name
+            for color, coloured in model_faces(geo).items():
+                add_solid(out, list(coloured), m, part=part, kind=f"model:{name}", look=look_of({"color": color}, catalog),
+                          chip=chip)
+            continue
         look = look_of(geo.get("material") or {}, catalog)
         holes, texture = hole_grid(geo), geo.get("top_texture") or {}
         if holes is not None and texture.get("side"):

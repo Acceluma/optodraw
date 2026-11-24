@@ -468,7 +468,7 @@ def _refusal(item: dict) -> str | None:
     if kind not in ("mesh", "beam", "route", "fbeam"):
         return f"an entry of type {kind!r}"
     if kind == "mesh" and item.get("geometry"):
-        shapes = {geo.get("shape") for geo, _ in nodes(item["geometry"], np.eye(4))} - {"group", *KINDS}
+        shapes = {geo.get("shape") for geo, _ in nodes(item["geometry"], np.eye(4))} - {"group", "model", *KINDS}
         if shapes:
             return f"the shape {sorted(map(str, shapes))[0]!r}"
     return None
