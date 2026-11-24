@@ -734,9 +734,9 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
       const lookBody = addSection(formEl, "3D look");
       const links = document.createElement("div");
       links.className = "gds-stack-links";
-      if (entry.model && entry.model.path) {
+      if (entry.look && entry.look.path) {
         const name = document.createElement("span");
-        name.textContent = entry.model.path.split(/[\\/]/).pop().replace(/^[0-9a-f]{16}_/, "");
+        name.textContent = entry.look.path.split(/[\\/]/).pop().replace(/^[0-9a-f]{16}_/, "");
         links.appendChild(name);
       }
       const add = document.createElement("a");
@@ -744,11 +744,11 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
       add.title = "Your GLB, STL or STEP file in place of the part's mount; a part with no mount takes it as its whole 3D look";
       add.addEventListener("click", (e) => { e.preventDefault(); onImportLook(entry.id); });
       links.appendChild(add);
-      if (entry.model) {
+      if (entry.look) {
         const remove = document.createElement("a");
         remove.href = "#"; remove.textContent = "Remove";
         remove.title = "Draw the part's own look again";
-        remove.addEventListener("click", (e) => { e.preventDefault(); onChange(entry.id, { model: null }); });
+        remove.addEventListener("click", (e) => { e.preventDefault(); onChange(entry.id, { look: null }); });
         links.appendChild(remove);
       }
       lookBody.appendChild(links);

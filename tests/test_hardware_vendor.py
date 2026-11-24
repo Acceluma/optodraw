@@ -1,4 +1,4 @@
-"""The user's own CAD files as the 3D look of working parts: model= with a GLB, STL or STEP file and its frame."""
+"""The user's own CAD files as the 3D look of working parts: look= with a GLB, STL or STEP file and its frame."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def _item(part, sid):
 
 def test_a_vendor_glb_replaces_the_mount_and_keeps_the_glass(tmp_path):
     vendor = shutil.copy(catalog.models()["table_cell_m6_25"].path("glb"), tmp_path / "my_mount.glb")
-    item = _item(Mirror(center=(0, 0), model=VendorModel(vendor, units="m", up="+y")), "mirror1")
+    item = _item(Mirror(center=(0, 0), look=VendorModel(vendor, units="m", up="+y")), "mirror1")
     sources = [geo for geo in item["stack"] if "source" in geo]
     assert len(sources) == 1 and sources[0]["source"].endswith("my_mount.glb")
     assert "mount_km100" not in [geo.get("model") for geo in item["stack"]]
@@ -54,7 +54,7 @@ def test_a_metre_z_up_file_lands_at_its_size_and_upright(tmp_path):
     from optodraw.renderers.vector3d_solids import model_box, nodes
 
     box = _box(tmp_path / "box.glb", (0.0254, 0.0508, 0.0762))       # 1 x 2 x 3 in, its 3 in side up
-    item = _item(Mirror(center=(0, 0), model=VendorModel(box, units="m", up="+z", stack=False)), "mirror1")
+    item = _item(Mirror(center=(0, 0), look=VendorModel(box, units="m", up="+z", stack=False)), "mirror1")
     (geo,) = item["stack"]
     (node, matrix), = [(g, m) for g, m in nodes(geo, np.eye(4)) if g.get("shape") == "model"]
     lo, hi = model_box(node, matrix)
@@ -63,7 +63,7 @@ def test_a_metre_z_up_file_lands_at_its_size_and_upright(tmp_path):
 
 def test_a_missing_vendor_file_warns_and_draws_the_own_look(tmp_path):
     with pytest.warns(UserWarning, match="nowhere.glb"):
-        item = _item(Mirror(center=(0, 0), model=tmp_path / "nowhere.glb"), "mirror1")
+        item = _item(Mirror(center=(0, 0), look=tmp_path / "nowhere.glb"), "mirror1")
     assert item["stack"][0]["model"] == "mount_km100"
 
 
@@ -71,9 +71,9 @@ def test_the_scene_file_keeps_the_path_and_the_frame(tmp_path):
     vendor = VendorModel(tmp_path / "km.step", units="mm", optic=(1.0, 2.0, 25.4), axis="-y", up="+z",
                          post_top=(16.0, 2.0, 0.0))
     scene = Scene(title="t", width=80, height=60, platform="free_space")
-    scene.add(Mirror(center=(0, 0), model=vendor))
+    scene.add(Mirror(center=(0, 0), look=vendor))
     loaded = next(n for n in Scene.from_spec(scene.to_spec()).walk() if isinstance(n, Mirror))
-    assert loaded.model == vendor
+    assert loaded.look == vendor
 
 
 def test_an_stl_is_converted_once_and_the_page_names_no_cache_path(tmp_path, monkeypatch):
@@ -84,7 +84,7 @@ def test_an_stl_is_converted_once_and_the_page_names_no_cache_path(tmp_path, mon
     stl = tmp_path / "mount.stl"
     stl.write_text(f"solid mount\n{facets}endsolid mount\n")
     scene = Scene(title="t", width=80, height=60, platform="free_space")
-    scene.add(Mirror(center=(0, 0), model=stl))
+    scene.add(Mirror(center=(0, 0), look=stl))
     html = ThreeJsRenderer(scene).render()
     assert len(list((tmp_path / "cache" / "optodraw" / "models").glob("*.glb"))) == 1
     assert str(tmp_path / "cache") not in html
@@ -100,3 +100,19 @@ def test_a_step_with_no_colours_draws_matte_grey_as_an_stl_does(tmp_path, monkey
     step = Path(__file__).resolve().parents[1] / "cad" / "km100_mount.step"      # build123d, no colours
     mesh = read_glb(resolve(VendorModel(step)))
     assert set(mesh.face_colors) == {"#999999"} and set(mesh.face_metalness) == {0.0}   # glTF's default: white metal
+
+
+def test_a_part_with_an_s_parameter_table_saves_and_draws_in_3d():
+    """``part.model`` is the part's S-parameter table; the 3D look is ``look=``, another slot."""
+
+    from pathlib import Path
+
+    from optodraw import DirectionalCoupler, Source
+    from optodraw.sparameters import SParameters
+
+    data = Path(__file__).resolve().parents[1] / "docs" / "examples" / "models" / "data" / "coupler_fieldrt.npz"
+    scene = Scene(title="t", width=80, height=60, platform="on_chip")
+    coupler = scene.add(DirectionalCoupler(center=(0, 0)))
+    coupler.model = SParameters.load(str(data), source=Source("simulated", "test", ""))
+    assert scene.to_spec()["components"]
+    assert ThreeJsRenderer(scene)._collect_scene_data()

@@ -351,10 +351,10 @@ def component_to_spec(
         spec["label_side"] = str(component.label_side)
     if getattr(component, "left_open", ()):                          # ports the figure leaves open on purpose
         spec["left_open"] = list(component.left_open)
-    if getattr(component, "model", None) is not None:                # the user's CAD file: its path and frame
+    if getattr(component, "look", None) is not None:                 # the user's CAD file: its path and frame
         from optodraw.hardware.vendor import as_vendor
 
-        spec["model"] = as_vendor(component.model).to_dict()
+        spec["look"] = as_vendor(component.look).to_dict()
 
     _emit_chip_extras(component, spec)
     _emit_gds_layer_stack(component, spec)
@@ -654,7 +654,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         key: _anchor_from_spec(value, refs)
         for key, value in spec.items()
         if key not in {"type", "id", "physical_spec", "base_mount", "anim_params", "beam_height", "label_side",
-                       "center_offset", "sources", "left_open", "model"}
+                       "center_offset", "sources", "left_open", "look"}
     }
     stored = None
     if component_type == "Inset" and "source" in spec:          # the record and the last fragment: no file read
@@ -691,10 +691,10 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         if not (isinstance(spec["left_open"], list) and all(isinstance(p, str) for p in spec["left_open"])):
             raise ValueError(f"left_open is a list of port names, got {spec['left_open']!r}")
         component.left_open = tuple(spec["left_open"])
-    if spec.get("model") is not None:
+    if spec.get("look") is not None:
         from optodraw.hardware.vendor import as_vendor
 
-        component.model = as_vendor(spec["model"])
+        component.look = as_vendor(spec["look"])
     if spec.get("beam_height") is not None:
         component.beam_height = float(spec["beam_height"])
         if hasattr(component, "_scene_beam"):

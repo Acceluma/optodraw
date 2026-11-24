@@ -28,19 +28,19 @@ def test_a_file_sent_to_a_mirror_becomes_its_model_and_stays_in_the_workspace(cl
     from optodraw.app.api import _store
 
     mid = client.post("/api/component", json={"name": "Mirror"}).json()["id"]
-    reply = client.post(f"/api/component/{mid}/model", params={"filename": "my km.glb"}, content=GLB.read_bytes())
+    reply = client.post(f"/api/component/{mid}/look", params={"filename": "my km.glb"}, content=GLB.read_bytes())
     assert reply.status_code == 200
     entry = next(c for c in reply.json()["spec"]["components"] if c["id"] == mid)
-    stored = Path(entry["model"]["path"])
+    stored = Path(entry["look"]["path"])
     assert stored.read_bytes() == GLB.read_bytes()
     assert stored.is_relative_to(_store.workspaces.root)                # a temp folder is gone after a restart
 
 
 def test_a_file_the_editor_cannot_use_is_refused(client):
     mid = client.post("/api/component", json={"name": "Mirror"}).json()["id"]
-    assert client.post(f"/api/component/{mid}/model", params={"filename": "m.obj"}, content=b"v 0 0 0").status_code == 400
-    assert client.post(f"/api/component/{mid}/model", params={"filename": "m.glb"}, content=b"not a glb").status_code == 400
-    assert client.post("/api/component/ghost/model", params={"filename": "m.glb"}, content=GLB.read_bytes()).status_code == 404
+    assert client.post(f"/api/component/{mid}/look", params={"filename": "m.obj"}, content=b"v 0 0 0").status_code == 400
+    assert client.post(f"/api/component/{mid}/look", params={"filename": "m.glb"}, content=b"not a glb").status_code == 400
+    assert client.post("/api/component/ghost/look", params={"filename": "m.glb"}, content=GLB.read_bytes()).status_code == 404
 
 
 # -- the real editor page ------------------------------------------------------ #

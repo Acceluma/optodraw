@@ -163,7 +163,7 @@ export const api = {
   downloadUrl: () => "/api/scene/download",
   importGds: (file) => uploadFile("/api/gds/import", file),
   importModel: (file) => uploadFile("/api/model/import", file),
-  importLook: (id, file) => uploadFile(`/api/component/${encodeURIComponent(id)}/model`, file),
+  importLook: (id, file) => uploadFile(`/api/component/${encodeURIComponent(id)}/look`, file),
   glbUrl: () => "/api/export/glb",
   blenderScriptUrl: (glb) => `/api/export/blender?glb=${encodeURIComponent(glb)}`,
   gdsLayers: (id) => request("GET", `/api/gds/${encodeURIComponent(id)}/layers`),

@@ -1153,9 +1153,9 @@ async def import_model(request: Request, filename: str = "model.glb") -> dict[st
     return {"id": cid, **_svg_payload(session)}
 
 
-@router.post("/component/{component_id}/model")
+@router.post("/component/{component_id}/look")
 async def import_look(component_id: str, request: Request, filename: str = "model.glb") -> dict[str, Any]:
-    """The user's GLB, STL or STEP file as a part's 3D look (``model=``), in place of its mount. The file is kept in
+    """The user's GLB, STL or STEP file as a part's 3D look (``look=``), in place of its mount. The file is kept in
     the workspace folder, so the scene still finds it after a restart."""
 
     import hashlib
@@ -1185,7 +1185,7 @@ async def import_look(component_id: str, request: Request, filename: str = "mode
         if new:
             path.unlink()
         raise HTTPException(status_code=400, detail=f"could not read {safe}: {error}") from error
-    session.update(component_id, {"model": model.to_dict()})
+    session.update(component_id, {"look": model.to_dict()})
     return {"id": component_id, **_svg_payload(session)}
 
 

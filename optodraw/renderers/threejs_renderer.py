@@ -904,10 +904,10 @@ class ThreeJsRenderer:
             else:
                 entry["geometry"] = geo
                 entry["type"] = "mesh"
-                if getattr(node, "model", None) is not None:
+                if getattr(node, "look", None) is not None:
                     from optodraw.hardware.vendor import look
 
-                    found = look(node.model)                 # None, with a warning, when the file is gone
+                    found = look(node.look)                  # None, with a warning, when the file is gone
                     if found is not None:
                         self._looks[id(entry)] = found
                         if not entry.get("hardware"):        # no catalogue mount: the file is the whole 3D look

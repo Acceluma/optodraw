@@ -64,8 +64,9 @@ class Component:
     # Where the 2D and TikZ drawings put the part's name: "top" (default), "bottom", "left" or "right".
     label_side: str = "top"
     # The user's own CAD file for the 3D look (a path or optodraw.hardware.vendor.VendorModel): it takes the place of
-    # the part's mount, or of its whole drawn look when the part has no catalogue mount.
-    model: Any = None
+    # the part's mount, or of its whole drawn look when the part has no catalogue mount. (``part.model`` is another
+    # slot: the part's S-parameter table.)
+    look: Any = None
     # Per-component 3D animation choices (e.g. {"ring_coupling": "critical",
     # "junction": "pn"}). Empty/None = physics defaults. Post-construction attribute
     # like base_mount; the timeline compiler reads it.
@@ -104,18 +105,18 @@ class Component:
         if "component_type" not in cls.__dict__:
             cls.component_type = cls.__name__
         # Most parts write their own __init__ and set only the fields they know; the side of the label and the 3D
-        # model file are every part's, so they are applied here and no constructor can drop them.
+        # look are every part's, so they are applied here and no constructor can drop them.
         init = cls.__dict__.get("__init__")
         if init is not None and not getattr(init, "_keeps_common", False):
             def __init__(self, *args, _init=init, **kw):
-                side, model = kw.pop("label_side", None), kw.pop("model", None)
+                side, look = kw.pop("label_side", None), kw.pop("look", None)
                 _init(self, *args, **kw)
                 if side is not None:
                     self.label_side = side
-                if model is not None:
+                if look is not None:
                     from optodraw.hardware.vendor import as_vendor
 
-                    self.model = as_vendor(model)
+                    self.look = as_vendor(look)
             __init__.__wrapped__ = init
             __init__.__doc__ = init.__doc__
             __init__._keeps_common = True

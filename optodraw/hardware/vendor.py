@@ -1,4 +1,4 @@
-"""A part's 3D look from the user's own CAD file: ``model=`` with a GLB, STL or STEP file and where its optic sits.
+"""A part's 3D look from the user's own CAD file: ``look=`` with a GLB, STL or STEP file and where its optic sits.
 
 A part with a catalogue mount (a mirror, a beam splitter, a lens) keeps its optic and takes the file in place of the
 mount, with the post stack under it. Any other part takes the file in place of its whole drawn 3D look. Its ports,
@@ -67,7 +67,7 @@ class VendorModel:
         if suffix == ".obj":
             raise ValueError(f"{self.path}: OBJ files are not read; convert it to GLB (Blender: File > Export > glTF)")
         if suffix not in FORMATS:
-            raise ValueError(f"{self.path}: model= takes a GLB, STL or STEP file")
+            raise ValueError(f"{self.path}: look= takes a GLB, STL or STEP file")
         if self.units is not None and self.units not in UNITS:
             raise ValueError(f"units is one of {', '.join(UNITS)}, got {self.units!r}")
         for name in ("axis", "up"):
@@ -116,7 +116,7 @@ def as_vendor(value: Any) -> VendorModel:
         return VendorModel(value)
     if isinstance(value, dict):
         return VendorModel.from_dict(value)
-    raise TypeError(f"model= takes a file path or a VendorModel, got {type(value).__name__}")
+    raise TypeError(f"look= takes a file path or a VendorModel, got {type(value).__name__}")
 
 
 def cache_folder() -> Path:
