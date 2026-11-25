@@ -30,6 +30,9 @@ from ._shared import (
 )
 
 
+LENS_FORMS = ("bi", "plano")
+
+
 @dataclass
 class Lens(Component):
     """A thin lens (biconvex profile in 2D, cylinder+sphere in 3D).
@@ -57,7 +60,11 @@ class Lens(Component):
     edge_thickness: float = 1.0
 
     def __init__(self, center=(0, 0), angle=0, radius=2.0, aperture=10.0,
-                 focal_length=30.0, center_thickness: float | None = None, edge_thickness: float | None = None, **kwargs):
+                 focal_length=30.0, center_thickness: float | None = None, edge_thickness: float | None = None,
+                 form: str = "bi", **kwargs):
+        if form not in LENS_FORMS:
+            raise ValueError(f"form is one of {', '.join(LENS_FORMS)}, got {form!r}")
+        self.form = form                     # "bi": both faces curved; "plano": the back face flat
         self.radius = radius
         self.aperture = aperture
         self.focal_length = focal_length
@@ -86,10 +93,18 @@ class Lens(Component):
     def geometry_2d(self) -> dict[str, Any]:
         w = self.aperture
         bulge = max(self.radius, w * 0.3)  # classic biconvex silhouette, never a sliver
+        h, e, c = bulge / 2, max(bulge * 0.45, w * 0.12), max(bulge * 0.45, w * 0.12) * 0.25
+        if (self.focal_length or 0.0) < 0.0:   # concave: a rim each side, thin in the middle; the front face curved
+            back = f"Q {2 * c - e} 0 {e} {w/2}" if self.form == "bi" else f"L {e} {w/2}"
+            d = f"M {-e} {w/2} Q {e - 2 * c} 0 {-e} {-w/2} L {e} {-w/2} {back} Z"
+        elif self.form == "plano":            # the curved face in front (-x), the flat face behind
+            d = f"M {h} {w/2} L {h} {-w/2} Q {h - 2 * bulge} 0 {h} {w/2} Z"
+        else:
+            d = f"M 0 {w/2} Q {bulge} 0 0 {-w/2} Q {-bulge} 0 0 {w/2} Z"
         return {
             "type": "group",
             "children": [
-                {"type": "path", "d": f"M 0 {w/2} Q {bulge} 0 0 {-w/2} Q {-bulge} 0 0 {w/2} Z",
+                {"type": "path", "d": d,
                  "fill": self.color, "stroke": "#33638a", "stroke_width": 0.22, "opacity": max(self.opacity, 0.85)},
                 {"type": "line", "x1": 0.0, "y1": -w * 0.42, "x2": 0.0, "y2": w * 0.42, "stroke": "#ffffff", "stroke_width": 0.1, "opacity": 0.45},
             ],

@@ -15,6 +15,52 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("mirror", 25.0) is None               # past 2 in: the present look stays
 
 
+def test_each_catalogue_lens_is_the_choice_for_its_own_focal_length():
+    from optodraw.hardware.stack import glass_for
+
+    lenses = {k: e for k, e in catalog.models().items() if e.optic and e.optic["kind"] == "lens"}
+    assert len(lenses) >= 30
+    for key, entry in lenses.items():
+        optic = entry.optic
+        form = "bi" if optic["form"] in ("bcx", "bcv") else "plano"
+        assert glass_for("lens", optic["diameter"] / 2.54, form, optic["focal"] / 2.54) == key
+
+
+def test_glass_takes_the_next_class_up_and_skips_what_the_catalogue_lacks():
+    from optodraw.hardware.stack import glass_for
+
+    assert glass_for("mirror", 8.0) == "glass_mirror_flat_1in"                       # 20.3 mm: the Ø1 in class
+    assert glass_for("mirror", 10.0, "concave", 100 / 2.54) == "glass_mirror_concave_1in_f100"
+    assert glass_for("mirror", 10.0, "convex") is None
+    assert glass_for("mirror", 25.0) is None                                         # past Ø2 in
+    assert glass_for("lens", 10.0, "bi", None) == glass_for("lens", 10.0, "bi", 0) == "glass_lens_bcx_1in_f50"
+    assert glass_for("lens", 20.0, "bi", -40.0) is None                              # no Ø2 in bi-concave
+    assert glass_for("plate", 10.0) == "glass_plate_1in"
+    assert glass_for("plate", 5.0) is None                                           # the plate is Ø1 in only
+
+
+def test_a_plano_lens_keeps_its_form_through_save_and_load():
+    from optodraw import Lens, Scene
+    from optodraw.schema import scene_from_spec, scene_to_spec
+
+    scene = Scene(title="t", width=60, height=40, platform="free_space")
+    scene.add(Lens(center=(0, 0), form="plano"))
+    spec = scene_to_spec(scene)
+    lens = next(n for n in scene_from_spec(spec).walk() if getattr(n, "component_type", "") == "Lens")
+    assert lens.form == "plano"
+    spec["components"][0].pop("form")                                              # a scene saved before form
+    lens = next(n for n in scene_from_spec(spec).walk() if getattr(n, "component_type", "") == "Lens")
+    assert lens.form == "bi"
+    with pytest.raises(ValueError, match="form"):
+        Lens(form="meniscus")
+    def outline(**kw):
+        return Lens(**kw).geometry_2d()["children"][0]["d"]
+
+    assert outline(form="plano").count(" Q ") == 1 and outline().count(" Q ") == 2   # one curved face, one flat
+    assert " L " not in outline() and " L " in outline(focal_length=-30)             # a concave lens has a rim
+    assert outline(focal_length=-30, form="plano").count(" Q ") == 1
+
+
 def test_every_mount_has_its_optic_and_post_anchors():
     models = catalog.models()
     for key in ("mount_km05", "mount_km100", "mount_km200", "mount_lmr05", "mount_lmr1", "mount_lmr2"):

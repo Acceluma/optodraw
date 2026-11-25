@@ -31,6 +31,41 @@ def mount_for(kind: str, aperture_units: float) -> str | None:
     return next((name for name, holds in MOUNTS[kind] if size <= holds + FIT), None)
 
 
+def _class_diameter(aperture_units: float) -> float | None:
+    """The catalogue diameter (mm) of the smallest class that holds an optic of ``aperture_units``."""
+
+    size = float(aperture_units) * MM_PER_UNIT
+    return next((holds for _, holds in MOUNTS["mirror"] if size <= holds + FIT), None)
+
+
+def glass_for(kind: str, aperture_units: float, form: str = "flat", focal_units: float | None = None) -> str | None:
+    """The catalogue glass the 3D view draws for an optic: ``kind`` "mirror" (``form`` "flat" or "concave"), "lens"
+    (``form`` "bi" or "plano"; the sign of the focal length picks convex or concave) or "plate". The diameter is the
+    class that holds the aperture; the focal length is the catalogue's nearest by ratio, and with none (None or 0)
+    the item nearest twice the diameter. None when the catalogue has no such glass: the part keeps its drawn one."""
+
+    if kind not in ("mirror", "lens", "plate"):
+        raise ValueError(f"kind is mirror, lens or plate, got {kind!r}")
+    diameter = _class_diameter(aperture_units)
+    if diameter is None:
+        return None
+    focal = float(focal_units or 0.0) * MM_PER_UNIT
+    if kind == "lens":
+        if form not in ("bi", "plano"):
+            raise ValueError(f"a lens form is bi or plano, got {form!r}")
+        want = ("b" if form == "bi" else "p") + ("cv" if focal < 0 else "cx")
+    else:
+        want = "flat" if kind == "plate" else form
+    found = [(key, e.optic) for key, e in catalog.models().items() if e.optic and e.optic["kind"] == kind
+             and e.optic["form"] == want and abs(e.optic["diameter"] - diameter) < 1e-6]
+    if not found:
+        return None
+    if all(optic["focal"] is None for _, optic in found):
+        return found[0][0]
+    target = abs(focal) or 2.0 * diameter
+    return min(found, key=lambda item: abs(math.log(abs(item[1]["focal"]) / target)))[0]
+
+
 # -- stacks ------------------------------------------------------------------------------------------------------
 # The post holders of each standard, shortest first (PH20/M to PH100/M; PH1 to PH4).
 HOLDERS = {"metric": ("holder_ph_m_20", "holder_ph_m_30", "holder_ph_m_40", "holder_ph_m_50", "holder_ph_m_75",

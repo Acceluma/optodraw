@@ -48,7 +48,7 @@ _CATEGORY_PHYSICS_DEFAULTS: dict[str, dict[str, Any]] = {
 SOURCE_COMPONENT_TYPES = frozenset({"Laser", "FiberLaser", "Lamp"})
 
 _BUILTIN_METADATA: dict[str, dict[str, Any]] = {
-    "Lens": {"category": "optics", "platform": "free_space", "description": "Thin lens", "parameters": ["center", "angle", "radius", "aperture", "focal_length", "label"]},
+    "Lens": {"category": "optics", "platform": "free_space", "description": "Thin lens", "parameters": ["center", "angle", "radius", "aperture", "focal_length", "form", "label"]},
     "AsphericLens": {"category": "optics", "platform": "free_space", "description": "Aspheric singlet lens with conic/asphere metadata", "parameters": ["center", "angle", "aperture", "focal_length", "radius", "conic_constant", "asphere_coefficients", "numerical_aperture", "label"], "physics_modes": ("diagram", "ray", "paraxial")},
     "CylindricalLens": {"category": "optics", "platform": "free_space", "description": "Cylindrical lens with single-axis focusing metadata", "parameters": ["center", "angle", "aperture", "length", "focal_length", "cylinder_axis", "thickness", "label"], "physics_modes": ("diagram", "ray", "paraxial")},
     "Telescope": {"category": "optics", "platform": "free_space", "description": "Two-lens telescope or beam relay with magnification metadata", "parameters": ["center", "angle", "focal_length_1", "focal_length_2", "input_aperture", "output_aperture", "spacing", "telescope_type", "label"], "physics_modes": ("diagram", "ray", "paraxial")},
