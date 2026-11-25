@@ -30,7 +30,7 @@ yet; it is listed for review and replaced when its source is read.
 | km100-centre | KM100 mount | optic centre from the bottom and from the side | 25.4 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
 | km100-depth | KM100 mount | plate stack (nominal); depth with knobs; knob reach | 21.1; 38.4; 10.2 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
 | km100-bore | KM100 mount | optic bore diameter, depth; clear aperture | 25.4, 7.0; 24.0 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
-| km100-adjusters | KM100 mount | adjuster spacing; centre in from the edges | 44.4; 7.4 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
+| km100-adjusters | KM100 mount | the body square: the plate edge to the far adjuster's axis (back view 1.75 in); the adjuster axis in from the edges | 44.5; 7.4 | KM100 drawing 6628-E0W | 2026-11-25 | sourced |
 | km100-post-hole | KM100 mount | M4 clearance hole under the optic centre, behind the front face | 16.0 | KM100 drawing 6628-E0W | 2026-11-23 | sourced |
 | lmr1-body | LMR1 lens mount | outer diameter; height over the flat base; optic centre over the base; thickness | 30.5; 37.3; 22.1; 10.2 | Thorlabs LMR1 drawing 0001-E0W, https://media.thorlabs.com/globalassets/items/l/lm/lmr/lmr1/0001-E0W.pdf | 2026-11-23 | sourced |
 | lmr1-bore | LMR1 lens mount | thread bore; clear aperture; lip | 23.7; 22.9; 1.0 | LMR1 drawing 0001-E0W | 2026-11-23 | sourced |
@@ -41,7 +41,7 @@ yet; it is listed for review and replaced when its source is read.
 | km05 | KM05 mount | front outline; optic centre from the bottom and the side | 29.5; 14.7 | Thorlabs KM05 drawing 2177-E0W, https://media.thorlabs.com/globalassets/items/k/km/km0/km05/2177-E0W.pdf | 2026-11-23 | sourced |
 | km05-bore | KM05 mount | optic bore diameter, depth; clear aperture | 13.0, 5.3; 11.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
 | km05-depth | KM05 mount | plate stack; depth with the screws; screw reach | 12.6; 18.9; 7.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
-| km05-adjusters | KM05 mount | 3/16-100 screws: spacing; centre in from the edges | 24.6; 4.8 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
+| km05-adjusters | KM05 mount | the body square: the plate edge to the far adjuster's axis (back view 0.97 in); the adjuster axis in from the edges | 24.6; 4.8 | KM05 drawing 2177-E0W | 2026-11-25 | sourced |
 | km200 | KM200 mount | front outline; optic centre from the bottom and the side | 76.5; 39.6 | Thorlabs KM200 drawing 6635-E0W, https://media.thorlabs.com/globalassets/items/k/km/km2/km200/6635-E0W.pdf | 2026-11-23 | sourced |
 | km200-bore | KM200 mount | optic diameter; clear aperture | 51.1; 49.3 | KM200 drawing 6635-E0W | 2026-11-23 | sourced |
 | km200-depth | KM200 mount | plate stack (nominal); depth with knobs; knob reach | 23.8; 40.2; 10.2 | KM200 drawing 6635-E0W | 2026-11-23 | sourced |
@@ -66,9 +66,9 @@ yet; it is listed for review and replaced when its source is read.
 | post-chamfer | TR-series post | chamfer at each end | 0.5 | not dimensioned on the drawing | 2026-11-23 | estimated |
 | ph-knob | PH post holder | thumbscrew knob thickness; shaft diameter | 6.0; 5.0 | not dimensioned on the drawing | 2026-11-23 | estimated |
 | cf125-shape | CF125 clamping fork | handle width; opening centre from the prong end | 22.0; 16.8 | scaled from the CF125 drawing | 2026-11-23 | estimated |
-| km-knob | KM-class mounts | adjuster knob diameter, length (1/4-80 knobs; KM05 has hex screws: 4.0, 7.9) | 9.5, 8.0 | not dimensioned on the drawings | 2026-11-24 | estimated |
-| km-plates | KM-class mounts | the front plate takes 0.45 of the plate stack, the gap 1.0 mm | 0.45; 1.0 | not dimensioned on the drawings | 2026-11-24 | estimated |
-| km-post-hole-x | KM05, KM200 mounts | the post hole half way along the plate stack (KM100 is 16.0 of 21.1) | 0.5 | not dimensioned on the KM05 and KM200 drawings | 2026-11-24 | estimated |
+| km-knob | KM-class mounts | adjuster knob diameter; its length is the depth less the plate stack and the screw reach | 9.5 | KM100 drawing 6628-E0W side view, measured off the figure | 2026-11-25 | estimated |
+| km-plates | KM-class mounts | the gap between the front and back plates of the KM100 | 1.0 | not dimensioned on the KM100 drawing (a thin line in its side view) | 2026-11-25 | estimated |
+| km-post-hole-x | KM05, KM200 mounts | the post hole in the middle of the back plate (KM100: 16.0, in its back plate) | middle | KM05 drawing 2177-E0W bottom view shows the 8-32 hole in the back plate; KM200 not dimensioned | 2026-11-25 | estimated |
 | lmr-flat | LMR05, LMR2 lens mounts | width of the flat base | 9.3; 25.0 | scaled from the drawings; not dimensioned | 2026-11-24 | estimated |
 | sm1-minor | SM1 thread | basic minor diameter: 26.289 - 1.082532 x 0.635 (1.035-40) | 25.60 | derived from the SM1 thread, 1.035 in - 40 TPI | 2026-11-24 | sourced |
 | bore-clearance | KM-class mounts | the optic bore over the optic diameter (a slip fit; equal walls flicker in a render) | 0.2 | not on the drawings | 2026-11-24 | estimated |
@@ -85,3 +85,11 @@ yet; it is listed for review and replaced when its source is read.
 | cm254-mirrors | protected silver concave mirrors CM254-050/100/250-P01 | diameter 25.4; radius 100, 200, 500; centre thickness 6.0 (edge 6.8, 6.4, 6.2 REF) | see `glass.py` CONCAVE | Thorlabs drawings 17568-E0W, 17570-E0W, TTN153295-E0W, https://media.thorlabs.com/globalassets/items/c/cm/cm2/ | 2026-11-25 | sourced |
 | bsw10 | 50:50 plate beam splitter BSW10 | diameter 25.4, centre thickness 5.0, wedge 30 arcmin | see `glass.py` PLATE | Thorlabs drawing 8673-E0W, https://media.thorlabs.com/globalassets/items/b/bs/bsw/bsw10/8673-E0W.pdf | 2026-11-25 | sourced |
 | light-chords | glass light meshes | chords per curved face in the vector export's light mesh; a drawing choice, no dimension | 4 | measured: the light mesh within its triangle budget | 2026-11-25 | estimated |
+| km100-plates | KM100 mount | front plate thickness (side view 0.33 in) | 8.4 | KM100 drawing 6628-E0W | 2026-11-25 | sourced |
+| km05-plates | KM05 mount | front plate thickness (side view 0.31 in); gap | 7.9; 0.6 | KM05 drawing 2177-E0W; the gap is not dimensioned | 2026-11-25 | sourced |
+| km05-adjuster | KM05 mount | 3/16-100 fine adjustment screw, major diameter 0.1875 in | 4.76 | KM05 drawing 2177-E0W names the thread | 2026-11-25 | sourced |
+| km200-plates | KM200 mount | front plate thickness (0.40 in); gap between the plates (0.14 in nominal) | 10.2; 3.5 | KM200 drawing 6635-E0W | 2026-11-25 | sourced |
+| km200-body | KM200 mount | the body square under the adjuster ears: the outline less one ear, as on the KM100 | 71.0 | not dimensioned on the KM200 drawing | 2026-11-25 | estimated |
+| km-adjuster-thread | KM100, KM200 mounts | 1/4-80 adjuster screw, major diameter 0.25 in | 6.35 | KM100 and KM200 drawings name the thread | 2026-11-25 | sourced |
+| km-shape | KM-class mounts | corner radius, spring slot length, slot width, slot centre in from the ear: fractions of the body square | 0.08; 0.29; 0.1; 0.08 | measured off the KM100 drawing's front view (slots about 17 x 4.5 mm) | 2026-11-25 | estimated |
+| km-setscrew | KM-class mounts | 8-32 nylon-tipped setscrew that holds the optic, major diameter 0.164 in | 4.17 | KM100 drawing 6628-E0W names it | 2026-11-25 | sourced |

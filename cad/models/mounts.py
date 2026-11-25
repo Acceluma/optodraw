@@ -5,34 +5,47 @@ the x axis lifted to its centre height. Anchor ``optic`` is the optic's centre o
 the tapped hole a post screws into.
 """
 
+import math
+
 import build123d as bd
 from cad import model
 
 from _common import Frame, Spec
+from _details import along_x as _along_x, ball, collared_screw, knurled_knob, socket_screw, spring
 from _looks import look
+
+_BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
 KM05_W, KM05_C = 29.5, 14.7                         # src: km05
 KM05_BORE, KM05_BORE_DEPTH, KM05_CA = 13.0, 5.3, 11.9   # src: km05-bore
-KM05_STACK, KM05_DEPTH, KM05_REACH = 12.6, 18.9, 7.9    # src: km05-depth
-KM05_SPACING, KM05_INSET = 24.6, 4.8                    # src: km05-adjusters
+KM05_STACK, KM05_DEPTH = 12.6, 18.9                     # src: km05-depth
+KM05_BODY, KM05_INSET = 24.6, 4.8                       # src: km05-adjusters
+KM05_FRONT, KM05_GAP = 7.9, 0.6                         # src: km05-plates
+KM05_SCREW = 4.76                                       # src: km05-adjuster
 KM100_W = 49.9                                      # src: km100-outline
 KM100_C = 25.4                                      # src: km100-centre
 KM100_STACK, KM100_DEPTH, KM100_REACH = 21.1, 38.4, 10.2    # src: km100-depth
 KM100_BORE, KM100_BORE_DEPTH, KM100_CA = 25.4, 7.0, 24.0    # src: km100-bore
-KM100_SPACING, KM100_INSET = 44.4, 7.4              # src: km100-adjusters
+KM100_BODY, KM100_INSET = 44.5, 7.4                 # src: km100-adjusters
+KM100_FRONT = 8.4                                   # src: km100-plates
 KM100_POST_X = 16.0                                 # src: km100-post-hole
 KM200_W, KM200_C = 76.5, 39.6                       # src: km200
 KM200_BORE, KM200_CA = 51.1, 49.3                   # src: km200-bore
 KM200_STACK, KM200_DEPTH, KM200_REACH = 23.8, 40.2, 10.2    # src: km200-depth
 KM200_BORE_DEPTH = 10.0                             # src: km200-bore-depth
 KM200_INSET = 7.4                                   # src: km200-adjusters
-KNOB_DIA, KNOB_LEN = 9.5, 8.0                       # src: km-knob
-SCREW_DIA = 4.0                                     # src: km-knob
-FRONT_SHARE, PLATE_GAP = 0.45, 1.0                  # src: km-plates
-POST_X_SHARE = 0.5                                  # src: km-post-hole-x
+KM200_FRONT, KM200_GAP = 10.2, 3.5                  # src: km200-plates
+KM200_BODY = 71.0                                   # src: km200-body
+KNOB_DIA = 9.5                                      # src: km-knob
+ADJ_SCREW = 6.35                                    # src: km-adjuster-thread
+PLATE_GAP = 1.0                                     # src: km-plates
+CORNER, SLOT_LEN, SLOT_W, SLOT_IN = 0.08, 0.29, 0.1, 0.08   # src: km-shape
+SETSCREW = 4.17                                     # src: km-setscrew
 M4_MINOR = 3.242                                    # src: m4-minor
 N8_32_MINOR = 3.306                                 # src: n8-32-minor
 TAP_DEPTH = 6.0                                     # src: post-top-depth
+KM05_POST_X = KM05_FRONT + KM05_GAP + (KM05_STACK - KM05_FRONT - KM05_GAP) / 2      # src: km-post-hole-x
+KM200_POST_X = KM200_FRONT + KM200_GAP + (KM200_STACK - KM200_FRONT - KM200_GAP) / 2   # src: km-post-hole-x
 
 LMR05 = (17.8, 24.9, 16.0, 7.6, 11.4, 11.0, 3.8)    # src: lmr05
 LMR1_OD, LMR1_HEIGHT, LMR1_C, LMR1_T = 30.5, 37.3, 22.1, 10.2    # src: lmr1-body
@@ -50,29 +63,141 @@ BORE_CLEARANCE = 0.2                                # src: bore-clearance
 TUBE_OD, TUBE_DEPTH, TUBE_THREAD, TUBE_CA = 30.5, 25.4, 3.0, 22.9   # src: sm1l10
 IRIS_OD, IRIS_T, IRIS_THREAD, IRIS_OPEN = 35.8, 11.9, 3.3, 12.0     # src: sm1d12d
 
-def kinematic(width, centre, stack, bore, bore_depth, clear, inset, knob_dia, knob_len, post_x, tap):
-    """Two square plates (front with the optic bore, back with a clear hole), the adjusters behind at two corners,
-    the tapped post hole under the back of the stack."""
+def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
+    """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
+    with ``arms``, an L of two arms that wide along the -y edge and the bottom; a round ear on each adjuster.
+    ``light``: square corners and eight-sided ears, for the vector export's light mesh."""
 
-    front_t = stack * FRONT_SHARE
-    back_t = stack - front_t - PLATE_GAP
-    centre_z = centre                                    # the optic centre above the mount's bottom
-    plate_y = width / 2 - centre                         # the plate's middle across the beam: the optic is `centre` from its side
+    with bd.BuildSketch(bd.Plane.YZ) as sketch:
+        if arms:
+            with bd.Locations((y0 + arms / 2, z1 / 2)):
+                bd.Rectangle(arms, z1)
+            with bd.Locations(((y0 + y1) / 2, arms / 2)):
+                bd.Rectangle(y1 - y0, arms)
+        else:
+            if light:
+                bd.Polygon(*_rounded_corners(y0, y1, 0.0, z1, (y1 - y0) * CORNER), align=None)
+            else:
+                with bd.Locations(((y0 + y1) / 2, z1 / 2)):
+                    bd.RectangleRounded(y1 - y0, z1, (y1 - y0) * CORNER)
+        with bd.Locations(*ears):
+            if light:                                    # a 12-gon of the circle's area
+                bd.RegularPolygon(ear_r * math.sqrt(math.pi / (6 * math.sin(math.pi / 6))), 12)
+            else:
+                bd.Circle(ear_r)
+    return sketch.sketch
 
-    def plate(x0, thick, hole):
-        body = bd.Pos(x0 + thick / 2, plate_y, width / 2) * bd.Box(thick, width, width)
-        return body - bd.Pos(x0 + thick / 2, 0, centre_z) * bd.Rot(0, 90, 0) * bd.Cylinder(hole / 2, thick)
 
-    front = plate(0.0, front_t, clear)
-    front -= bd.Pos(bore_depth / 2, 0, centre_z) * bd.Rot(0, 90, 0) * bd.Cylinder((bore + BORE_CLEARANCE) / 2, bore_depth)
-    back = plate(front_t + PLATE_GAP, back_t, clear)
-    body = front + back
-    rear = stack
-    for y, z in ((plate_y - width / 2 + inset, width - inset), (plate_y + width / 2 - inset, inset)):
-        body += bd.Pos(rear + knob_len / 2, y, z) * bd.Rot(0, 90, 0) * bd.Cylinder(knob_dia / 2, knob_len)
-    body -= bd.Pos(post_x, 0, 0) * bd.Cylinder(tap / 2, TAP_DEPTH, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body.label = "mount"
-    return look(body, "anodized_black")
+def _rounded_corners(y0: float, y1: float, z0: float, z1: float, r: float, chords: int = 3) -> list:
+    """A rectangle's outline with each corner rounded by ``chords`` chords of radius ``r``: flat sides only."""
+
+    out = []
+    for cy, cz, start in ((y1 - r, z0 + r, -90), (y1 - r, z1 - r, 0), (y0 + r, z1 - r, 90), (y0 + r, z0 + r, 180)):
+        out += [(cy + r * math.cos(math.radians(start + 90 * k / chords)),
+                 cz + r * math.sin(math.radians(start + 90 * k / chords))) for k in range(chords + 1)]
+    return out
+
+
+def _hole(dia: float, length: float, light: bool):
+    """A round hole's cutter on the z axis from z = 0: a cylinder, or for the light mesh a 24-sided prism round it
+    (its flats on the circle, so the hole never cuts into the glass it holds)."""
+
+    if light:
+        return bd.extrude(bd.RegularPolygon(dia / 2 / math.cos(math.pi / 24), 24), amount=length)
+    return bd.Cylinder(dia / 2, length, align=_BASE)
+
+
+def _slot(centre, along_z: bool, length: float, width: float, light: bool = False):
+    """A spring slot's outline in the y-z plane: round ends, or for the light mesh eight-sided ends round them."""
+
+    with bd.BuildSketch(bd.Plane.YZ) as sketch:
+        with bd.Locations(centre):
+            if light:
+                bd.Rectangle(width, length) if along_z else bd.Rectangle(length, width)
+            else:
+                bd.SlotCenterToCenter(length, width, rotation=90 if along_z else 0)
+        if light:
+            ends = [(0.0, length / 2), (0.0, -length / 2)] if along_z else [(length / 2, 0.0), (-length / 2, 0.0)]
+            with bd.Locations(*[(centre[0] + dy, centre[1] + dz) for dy, dz in ends]):
+                bd.RegularPolygon(width / 2 / math.cos(math.pi / 8), 8)
+    return sketch.sketch
+
+
+def _adjusters(a1, a2, front_t, stack, depth, reach, screw, knob, light=False):
+    """The two adjusters: each screw from the front plate through the back one, a brass bushing at the back, and a
+    knurled knob (KM100, KM200) or a hex socket in its end (KM05)."""
+
+    out = []
+    sink = 0.3                                           # into the plates and the knob: no face shares a plane
+    for at in (a1, a2):
+        shaft = collared_screw(screw, (depth - front_t if not knob else stack - front_t + reach + 1.0) + sink,
+                               stack - front_t, screw + 2.4, 1.5)
+        parts = [_along_x(shaft, front_t - sink, *at)]
+        if knob and light:                               # the light mesh: a plain prism for the knurled knob
+            plain = bd.extrude(bd.RegularPolygon(KNOB_DIA / 2, 16), amount=depth - stack - reach)
+            plain.label = "knob"
+            parts.append(_along_x(look(plain, "anodized_black"), stack + reach, *at))
+        elif knob:
+            parts.append(_along_x(knurled_knob(KNOB_DIA, depth - stack - reach), stack + reach, *at))
+        else:
+            socket = bd.extrude(bd.RegularPolygon(screw * 0.25, 6), amount=screw * 0.4)
+            parts[0] = parts[0] - _along_x(socket, depth - screw * 0.4, *at)
+            parts[0].label = "screw"
+        out.append(bd.Compound(children=parts, label="adjuster"))
+    return out
+
+
+def kinematic(width, centre, body, inset, front_t, gap, stack, depth, reach, bore, bore_depth, clear, screw, post_x,
+              tap, back="frame", slots=True, knob=True, light=False):
+    """A kinematic mirror mount as its drawing shows it. The front plate: the body square with rounded corners, a
+    round ear at each adjuster, the optic bore and its lip, the spring slots in the ears, the optic's setscrew on top.
+    Behind a gap, the back plate: an L of two arms (``back="L"``) or a frame round the clear aperture; the ball pivot
+    between them at the third corner; the two adjusters through the back plate, with knurled knobs or hex ends.
+    ``light``: the plates, the adjusters and the bore with flat faces only, for the vector export's light mesh."""
+
+    y0, y1 = -centre, body - centre                      # the optic is ``centre`` from the -y edge and the bottom
+    ear = width - body                                   # an ear reaches the outline across the adjusters
+    a1, a2, pivot = (y0 + inset, body), (y1, inset), (y0 + inset, inset)
+    back_t = stack - front_t - gap
+
+    front = bd.extrude(_outline(y0, y1, body, (a1, a2), ear, light=light), amount=front_t)
+    front -= _along_x(_hole(bore + BORE_CLEARANCE, bore_depth, light), 0.0, 0.0, centre)
+    front -= _along_x(_hole(clear, front_t, light), 0.0, 0.0, centre)
+    length, wide, inward = SLOT_LEN * body, SLOT_W * body, SLOT_IN * body
+    slot_at = ((a1[0], a1[1] - inward), (a2[0] - inward, a2[1]))
+    if slots:
+        for at, upright in zip(slot_at, (True, False)):
+            front -= bd.extrude(_slot(at, upright, length, wide, light), amount=front_t)
+    top = centre + (bore + BORE_CLEARANCE) / 2
+    front -= bd.Pos(bore_depth / 2, 0, top) * _hole(SETSCREW + 0.2, body - top, light)
+    front.label = "front"
+    pieces = [look(front, "anodized_black")]
+
+    plate = _outline(y0, y1, body, (a1, a2), ear, arms=2 * inset if back == "L" else 0.0, light=light)
+    rear = bd.Pos(front_t + gap, 0, 0) * bd.extrude(plate, amount=back_t)
+    if back != "L":
+        rear -= _along_x(_hole(clear + 3.0, stack, light), 0.0, 0.0, centre)
+    if not light:
+        rear -= bd.Pos(post_x, 0, 0) * bd.Cylinder(tap / 2, TAP_DEPTH, align=_BASE)
+    rear.label = "back"
+    pieces.append(look(rear, "anodized_black"))
+
+    pieces.append(bd.Pos(front_t + gap / 2, *pivot) * ball(gap + 2.0))
+    turns = 1 if light else 6                            # the light mesh keeps every piece, in the same order
+    if slots:
+        for at, upright in zip(slot_at, (True, False)):
+            coil = spring(wide * 0.75, length, wide * 0.12, turns)
+            turn = bd.Rot(0, 0, 0) if upright else bd.Rot(90, 0, 0)
+            pieces.append(bd.Pos(front_t / 2, at[0], at[1]) * turn * bd.Pos(0, 0, -length / 2) * coil)
+    else:                                                # hidden in the gap: the plates' own pockets hold them
+        for at in slot_at:
+            pieces.append(_along_x(spring(screw * 0.8, gap + 4.0, screw * 0.1, 1 if light else 4), front_t - 2.0, *at))
+    set_len = body - top - 0.3
+    pieces.append(bd.Pos(bore_depth / 2, 0, body - 0.3) * bd.Rot(180, 0, 0)
+                  * socket_screw(SETSCREW, set_len, name="setscrew", finish="steel"))
+
+    pieces += _adjusters(a1, a2, front_t, stack, depth, reach, screw, knob, light)
+    return bd.Compound(children=pieces, label="mount")
 
 
 def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
@@ -113,21 +238,43 @@ def iris():
 
 
 @model
+def mount_km05_light():
+    return kinematic(KM05_W, KM05_C, KM05_BODY, KM05_INSET, KM05_FRONT, KM05_GAP, KM05_STACK, KM05_DEPTH,
+                     KM05_DEPTH - KM05_STACK, KM05_BORE, KM05_BORE_DEPTH, KM05_CA, KM05_SCREW, KM05_POST_X,
+                     N8_32_MINOR, back="frame", slots=False, knob=False, light=True)
+
+
+@model
+def mount_km100_light():
+    return kinematic(KM100_W, KM100_C, KM100_BODY, KM100_INSET, KM100_FRONT, PLATE_GAP, KM100_STACK, KM100_DEPTH,
+                     KM100_REACH, KM100_BORE, KM100_BORE_DEPTH, KM100_CA, ADJ_SCREW, KM100_POST_X, M4_MINOR, back="L",
+                     light=True)
+
+
+@model
+def mount_km200_light():
+    return kinematic(KM200_W, KM200_C, KM200_BODY, KM200_INSET, KM200_FRONT, KM200_GAP, KM200_STACK, KM200_DEPTH,
+                     KM200_REACH, KM200_BORE, KM200_BORE_DEPTH, KM200_CA, ADJ_SCREW, KM200_POST_X, M4_MINOR,
+                     light=True)
+
+
+@model
 def mount_km05():
-    return kinematic(KM05_W, KM05_C, KM05_STACK, KM05_BORE, KM05_BORE_DEPTH, KM05_CA, KM05_INSET, SCREW_DIA,
-                     KM05_REACH, KM05_STACK * POST_X_SHARE, N8_32_MINOR)
+    return kinematic(KM05_W, KM05_C, KM05_BODY, KM05_INSET, KM05_FRONT, KM05_GAP, KM05_STACK, KM05_DEPTH,
+                     KM05_DEPTH - KM05_STACK, KM05_BORE, KM05_BORE_DEPTH, KM05_CA, KM05_SCREW, KM05_POST_X,
+                     N8_32_MINOR, back="frame", slots=False, knob=False)
 
 
 @model
 def mount_km100():
-    return kinematic(KM100_W, KM100_C, KM100_STACK, KM100_BORE, KM100_BORE_DEPTH, KM100_CA, KM100_INSET, KNOB_DIA,
-                     KM100_REACH, KM100_POST_X, M4_MINOR)
+    return kinematic(KM100_W, KM100_C, KM100_BODY, KM100_INSET, KM100_FRONT, PLATE_GAP, KM100_STACK, KM100_DEPTH,
+                     KM100_REACH, KM100_BORE, KM100_BORE_DEPTH, KM100_CA, ADJ_SCREW, KM100_POST_X, M4_MINOR, back="L")
 
 
 @model
 def mount_km200():
-    return kinematic(KM200_W, KM200_C, KM200_STACK, KM200_BORE, KM200_BORE_DEPTH, KM200_CA, KM200_INSET, KNOB_DIA,
-                     KM200_REACH, KM200_STACK * POST_X_SHARE, M4_MINOR)
+    return kinematic(KM200_W, KM200_C, KM200_BODY, KM200_INSET, KM200_FRONT, KM200_GAP, KM200_STACK, KM200_DEPTH,
+                     KM200_REACH, KM200_BORE, KM200_BORE_DEPTH, KM200_CA, ADJ_SCREW, KM200_POST_X, M4_MINOR)
 
 
 @model
@@ -157,25 +304,26 @@ def iris_sm1d12d():
     return iris()
 
 
-def _mount(fn, title, cls, centre, post_x, sources, optic_x=0.0):
+def _mount(fn, title, cls, centre, post_x, sources, optic_x=0.0, light=None):
     """A mount's anchors: ``optic`` on the optic's axis at ``optic_x`` (a mirror's face sits on the front face; a
-    lens sits in the middle of its ring), ``post_top`` at the tapped hole underneath."""
+    lens sits in the middle of its ring), ``post_top`` at the tapped hole underneath. ``light``: its light twin."""
 
-    return Spec(model=fn, title=title, cls=cls, sources=sources,
+    return Spec(model=fn, title=title, cls=cls, sources=sources, light=light,
                 anchors={"optic": Frame((optic_x, 0.0, centre)), "post_top": Frame((post_x, 0.0, 0.0))})
 
 
-KM = ["km-knob", "km-plates", "m4-minor", "n8-32-minor"]
+KM = ["km-knob", "km-plates", "km-shape", "km-setscrew", "km-adjuster-thread", "m4-minor", "n8-32-minor"]
 MODELS = {
-    "mount_km05": _mount(mount_km05, "Kinematic mirror mount, 1/2 in", "KM05-class", KM05_C, KM05_STACK * POST_X_SHARE,
-                         ["km05", "km05-bore", "km05-depth", "km05-adjusters", "km-post-hole-x", *KM]),
+    "mount_km05": _mount(mount_km05, "Kinematic mirror mount, 1/2 in", "KM05-class", KM05_C, KM05_POST_X,
+                         ["km05", "km05-bore", "km05-depth", "km05-adjusters", "km05-plates", "km05-adjuster", "km-post-hole-x", *KM],
+                         light=mount_km05_light),
     "mount_km100": _mount(mount_km100, "Kinematic mirror mount, 1 in", "KM100-class", KM100_C, KM100_POST_X,
                           ["km100-outline", "km100-centre", "km100-depth", "km100-bore", "km100-adjusters",
-                           "km100-post-hole", *KM]),
+                           "km100-post-hole", "km100-plates", *KM], light=mount_km100_light),
     "mount_km200": _mount(mount_km200, "Kinematic mirror mount, 2 in", "KM200-class", KM200_C,
-                          KM200_STACK * POST_X_SHARE,
+                          KM200_POST_X,
                           ["km200", "km200-bore", "km200-depth", "km200-bore-depth", "km200-adjusters",
-                           "km-post-hole-x", *KM]),
+                           "km200-plates", "km200-body", "km-post-hole-x", *KM], light=mount_km200_light),
     "mount_lmr05": _mount(mount_lmr05, "Lens mount, 1/2 in", "LMR05-class", LMR05[2], LMR05[6],
                           ["lmr05", "lmr-flat", "n8-32-minor"], optic_x=LMR05[3] / 2),
     "mount_lmr1": _mount(mount_lmr1, "Lens mount, 1 in", "LMR1-class", LMR1_C, LMR1_TAP,

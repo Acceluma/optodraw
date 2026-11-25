@@ -61,6 +61,25 @@ def test_every_model_holds_named_looks_in_its_glb():
         assert entry.looks and set(entry.looks) <= known, (key, entry.looks)
 
 
+@pytest.mark.parametrize("key, outline, depth", [("mount_km05", 29.5, 18.9), ("mount_km100", 49.9, 38.4),
+                                                 ("mount_km200", 76.5, 40.2)])
+def test_a_km_mount_has_its_plates_pivot_springs_and_adjusters(key, outline, depth):
+    """A KM-class mount at its drawing's size (the outline across its two adjuster ears, the depth to the adjuster
+    ends), built of its real pieces: not a block."""
+
+    import json
+    import struct
+
+    entry = catalog.models()[key]
+    x0, y0, z0, x1, y1, z1 = entry.bounds
+    assert (x1 - x0, y1 - y0, z1 - z0) == pytest.approx((depth, outline, outline), abs=0.3)
+    data = entry.path("glb").read_bytes()
+    names = [n.get("name", "").rsplit("/", 1)[-1] for n in json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])["nodes"]]
+    for piece, count in (("front", 1), ("back", 1), ("pivot", 1), ("spring", 2), ("adjuster", 2), ("setscrew", 1)):
+        assert names.count(piece) == count, (key, piece, names)
+    assert "anodized_black" in entry.looks and {"brass", "steel"} & set(entry.looks)
+
+
 def test_the_glb_reader_gives_the_cells_bounds_and_triangles():
     from optodraw.hardware.glb import read_glb
 

@@ -26,6 +26,7 @@ class Mesh:
     face_roughness: list[float] = field(default_factory=list)   # glTF roughnessFactor, per face
     face_looks: list[str] = field(default_factory=list)         # the glTF material's name, per face ("" with none)
     face_transmission: list[float] = field(default_factory=list)   # KHR_materials_transmission factor, per face
+    face_parts: list[int] = field(default_factory=list)         # the glTF primitive a face is in, in file order
 
 
 def _bytes_and_name(source: str | Path | bytes) -> tuple[bytes, str]:
@@ -90,7 +91,7 @@ def read_glb(source: str | Path | bytes) -> Mesh:
     if len(data) >= 28 + length:
         binary_length = struct.unpack_from("<I", data, 20 + length)[0]
         binary = data[28 + length:28 + length + binary_length]
-    vertices, faces, colors, metal, rough, names, through = [], [], [], [], [], [], []
+    vertices, faces, colors, metal, rough, names, through, parts = [], [], [], [], [], [], [], []
     count = 0
 
     def walk(index: int, parent: np.ndarray) -> None:
@@ -114,6 +115,7 @@ def read_glb(source: str | Path | bytes) -> Mesh:
             rough.extend([roughness] * len(tris))
             names.extend([name] * len(tris))
             through.extend([transmission] * len(tris))
+            parts.extend([len(vertices) - 1] * len(tris))
             count += len(points)
         for child in node.get("children", []):
             walk(child, here)
@@ -122,7 +124,7 @@ def read_glb(source: str | Path | bytes) -> Mesh:
         walk(root, np.eye(4))
     if not vertices:
         return Mesh(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64))
-    return Mesh(np.concatenate(vertices), np.concatenate(faces), colors, metal, rough, names, through)
+    return Mesh(np.concatenate(vertices), np.concatenate(faces), colors, metal, rough, names, through, parts)
 
 
 def read_stl(source: str | Path | bytes, color: str = "#999999") -> Mesh:
@@ -135,7 +137,7 @@ def read_stl(source: str | Path | bytes, color: str = "#999999") -> Mesh:
             rows = np.frombuffer(data, dtype=np.uint8, count=50 * count, offset=84).reshape(count, 50)
             points = np.ascontiguousarray(rows[:, 12:48]).view("<f4").reshape(-1, 3).astype(float)
             return Mesh(points, np.arange(3 * count, dtype=np.int64).reshape(-1, 3), [color] * count, [0.0] * count,
-                        [1.0] * count, [""] * count, [0.0] * count)
+                        [1.0] * count, [""] * count, [0.0] * count, [0] * count)
     text = data.decode("ascii", errors="replace")
     if not text.lstrip().startswith("solid"):
         raise ValueError(f"{name} is not an STL file")
@@ -143,7 +145,7 @@ def read_stl(source: str | Path | bytes, color: str = "#999999") -> Mesh:
                        if line.strip().startswith("vertex")], dtype=float).reshape(-1, 3)
     count = len(points) // 3
     return Mesh(points, np.arange(len(points), dtype=np.int64).reshape(-1, 3), [color] * count, [0.0] * count,
-                [1.0] * count, [""] * count, [0.0] * count)
+                [1.0] * count, [""] * count, [0.0] * count, [0] * count)
 
 
 def _linear(color: str) -> list[float]:

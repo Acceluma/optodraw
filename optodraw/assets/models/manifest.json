@@ -3750,7 +3750,7 @@
     },
     "post_top": {
      "origin": [
-      6.3,
+      10.55,
       0.0,
       0.0
      ],
@@ -3768,34 +3768,40 @@
    },
    "bounds": [
     -0.0,
-    -14.7,
-    0.0,
-    20.5,
+    -14.8,
+    -0.1,
+    18.9,
     14.8,
     29.5
    ],
-   "bytes": 126880,
+   "bytes": 256060,
    "cls": "KM05-class",
    "glb": "mount_km05.glb",
    "lod": "mount_km05.lod.glb",
    "looks": [
-    "anodized_black"
+    "anodized_black",
+    "steel"
    ],
    "sources": [
     "km05",
     "km05-bore",
     "km05-depth",
     "km05-adjusters",
+    "km05-plates",
+    "km05-adjuster",
     "km-post-hole-x",
     "km-knob",
     "km-plates",
+    "km-shape",
+    "km-setscrew",
+    "km-adjuster-thread",
     "m4-minor",
     "n8-32-minor"
    ],
    "title": "Kinematic mirror mount, 1/2 in",
    "triangles": {
-    "glb": 3388,
-    "lod": 700
+    "glb": 6166,
+    "lod": 1404
    }
   },
   "mount_km100": {
@@ -3838,17 +3844,19 @@
    "bounds": [
     -0.0,
     -25.4,
-    0.0,
-    31.3,
+    -0.0,
+    38.4,
     24.5,
     49.9
    ],
-   "bytes": 130944,
+   "bytes": 272880,
    "cls": "KM100-class",
    "glb": "mount_km100.glb",
    "lod": "mount_km100.lod.glb",
    "looks": [
-    "anodized_black"
+    "anodized_black",
+    "brass",
+    "steel"
    ],
    "sources": [
     "km100-outline",
@@ -3857,15 +3865,19 @@
     "km100-bore",
     "km100-adjusters",
     "km100-post-hole",
+    "km100-plates",
     "km-knob",
     "km-plates",
+    "km-shape",
+    "km-setscrew",
+    "km-adjuster-thread",
     "m4-minor",
     "n8-32-minor"
    ],
    "title": "Kinematic mirror mount, 1 in",
    "triangles": {
-    "glb": 3488,
-    "lod": 744
+    "glb": 7508,
+    "lod": 1488
    }
   },
   "mount_km200": {
@@ -3889,7 +3901,7 @@
     },
     "post_top": {
      "origin": [
-      11.9,
+      18.75,
       0.0,
       0.0
      ],
@@ -3909,16 +3921,18 @@
     -0.0,
     -39.6,
     0.0,
-    34.0,
+    40.2,
     36.9,
     76.5
    ],
-   "bytes": 129884,
+   "bytes": 282552,
    "cls": "KM200-class",
    "glb": "mount_km200.glb",
    "lod": "mount_km200.lod.glb",
    "looks": [
-    "anodized_black"
+    "anodized_black",
+    "brass",
+    "steel"
    ],
    "sources": [
     "km200",
@@ -3926,16 +3940,21 @@
     "km200-depth",
     "km200-bore-depth",
     "km200-adjusters",
+    "km200-plates",
+    "km200-body",
     "km-post-hole-x",
     "km-knob",
     "km-plates",
+    "km-shape",
+    "km-setscrew",
+    "km-adjuster-thread",
     "m4-minor",
     "n8-32-minor"
    ],
    "title": "Kinematic mirror mount, 2 in",
    "triangles": {
-    "glb": 3372,
-    "lod": 816
+    "glb": 7724,
+    "lod": 1556
    }
   },
   "mount_lmr05": {
