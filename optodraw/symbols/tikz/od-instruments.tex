@@ -596,3 +596,13 @@
   \fill[od paint={black}{ods700}] (0.04,0) circle [radius=0.022];
   \odport[free_space]{in1}{-0.31,0.2}\odport[free_space]{in2}{-0.31,-0.2}\odport[electrical]{out}{0.31,0}
 }}}
+
+% ---------------------------------------------------------------- fiber mating sleeve (vendor/parts.py)
+% A mating sleeve (butt coupler): a barrel through a square flange; a fiber connector meets each end.
+\tikzset{pics/od matingsleeve/.default={}, pics/od matingsleeve/.style={code={
+  \pgfkeys{/od/.cd,#1}\gdef\odportlist{}
+  \draw[od alusmall] (-0.36,-0.09) rectangle (0.36,0.09);
+  \draw[od alu] (-0.05,-0.3) rectangle (0.05,0.3);
+  \draw[od el] (-0.36,0) -- (0.36,0);
+  \odport[fiber]{a}{-0.36,0}\odport[fiber]{b}{0.36,0}
+}}}

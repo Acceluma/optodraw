@@ -261,6 +261,32 @@
     "center",
     "angle"
   ],
+  "CageCube": [
+    "center",
+    "angle",
+    "split_ratio",
+    "coating_color",
+    "cage"
+  ],
+  "CageRightAngleMirror": [
+    "center",
+    "angle",
+    "cage"
+  ],
+  "CageRods": [
+    "center",
+    "angle",
+    "length",
+    "end_plates",
+    "cage"
+  ],
+  "CageWavePlate": [
+    "center",
+    "angle",
+    "plate",
+    "fast_axis_angle",
+    "cage"
+  ],
   "Callout": [
     "text",
     "center",
@@ -291,6 +317,122 @@
     "label",
     "color",
     "opacity"
+  ],
+  "CatalogAdapter": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogCageCube": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogCageMount": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogCamera": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogCollimator": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogCubeSplitter": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogDichroic": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogFilter": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogGlanPolarizer": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogHardware": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogLED": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogLens": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogLensTube": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogMirror": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogMirrorMount": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogNDFilter": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogPhotodiode": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogPlateSplitter": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogPolarizer": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogRightAngleMount": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogSleeve": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogTableClamp": [
+    "center",
+    "angle",
+    "part"
+  ],
+  "CatalogWavePlate": [
+    "center",
+    "angle",
+    "part",
+    "fast_axis_angle"
   ],
   "ChipSubstrate": [
     "center",
@@ -331,6 +473,7 @@
     "mount_height",
     "beam_height",
     "label_side",
+    "look",
     "anim_params",
     "transform",
     "_parent",
@@ -711,6 +854,13 @@
     "diameter",
     "fiber_length_km"
   ],
+  "FiberSwitch": [
+    "center",
+    "angle",
+    "outputs",
+    "state",
+    "length"
+  ],
   "Filter": [
     "center",
     "angle",
@@ -931,6 +1081,7 @@
     "mount_height",
     "beam_height",
     "label_side",
+    "look",
     "anim_params",
     "transform",
     "_parent",
@@ -1074,7 +1225,8 @@
     "aperture",
     "focal_length",
     "center_thickness",
-    "edge_thickness"
+    "edge_thickness",
+    "form"
   ],
   "LensTube": [
     "center",
@@ -1255,6 +1407,10 @@
     "groove_density_l_mm",
     "focal_length_mm"
   ],
+  "MotorizedMirror": [
+    "center",
+    "angle"
+  ],
   "MuellerMatrix": [
     "m00",
     "m01",
@@ -1403,7 +1559,8 @@
     "length",
     "width",
     "thickness",
-    "hole_pitch"
+    "hole_pitch",
+    "holes"
   ],
   "Oscilloscope": [
     "center",

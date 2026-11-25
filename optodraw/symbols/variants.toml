@@ -1436,3 +1436,29 @@ component = "RoofMirror"
 [[variant]]
 symbol = "balanced"
 component = "BalancedDetector"
+
+# ---------------------------------------------------------------- 30 mm cage system (cage.py)
+[[variant]]
+symbol = "motormirror"
+component = "MotorizedMirror"
+
+[[variant]]
+symbol = "cagerods"
+component = "CageRods"
+
+[[variant]]
+symbol = "cagemirror"
+component = "CageRightAngleMirror"
+
+# ---------------------------------------------------------------- vendor parts (vendor/parts.py)
+[[variant]]
+symbol = "tubering"
+component = "CatalogAdapter"
+
+[[variant]]
+symbol = "cageplate"
+component = "CatalogCageMount"
+
+[[variant]]
+symbol = "matingsleeve"
+component = "CatalogSleeve"

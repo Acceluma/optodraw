@@ -136,31 +136,53 @@ def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float, s
     return None
 
 
-def glass_at(glass: str, optic, yaw: float) -> Placement:
-    """The catalogue glass ``glass`` with its own optic anchor (a coated face, a lens's middle) at ``optic`` (view
-    units), turned by ``yaw`` about the vertical."""
+def _turn_of(yaw: float, rotation) -> tuple[float, float, float]:
+    """The turn of a mount or its glass: about the vertical by ``yaw``, or the part's whole ``rotation`` (Euler XYZ)
+    when it is turned out of the table plane."""
 
-    turn = (0.0, float(yaw), 0.0)
+    return (0.0, float(yaw), 0.0) if rotation is None else tuple(float(v) for v in rotation)
+
+
+def glass_at(glass: str, optic, yaw: float, rotation=None) -> Placement:
+    """The catalogue glass ``glass`` with its own optic anchor (a coated face, a lens's middle) at ``optic`` (view
+    units), turned by ``yaw`` about the vertical, or by ``rotation`` with its part."""
+
+    turn = _turn_of(yaw, rotation)
     anchor = _turn(turn) @ _view(catalog.models()[glass].anchors["optic"].origin)
     return Placement(glass, tuple(np.array(optic, dtype=float) - anchor), turn)
 
 
+def _rest_point(placed: Placement) -> tuple[float, float, float]:
+    """Where the upright post holds a mount turned out of the table plane: its post anchor while that stays in the
+    lower third of the turned mount, else the mount's lowest corner (the rule of the drawn parts)."""
+
+    x0, y0, z0, x1, y1, z1 = catalog.models()[placed.model].bounds
+    turn, at = _turn(placed.rotation), np.array(placed.position)
+    corners = [turn @ _view((x, y, z)) + at for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    low = min(corners, key=lambda c: c[1])
+    span = max(c[1] for c in corners) - low[1]
+    held = np.array(world_anchor(placed, "post_top"))
+    return tuple(held if held[1] <= low[1] + 0.35 * span else low)
+
+
 def stack(mount: str, optic, yaw: float, board_top: float, standard: str = "metric",
-          base: str | None = None, glass: str | None = None) -> list[Placement]:
+          base: str | None = None, glass: str | None = None, rotation=None) -> list[Placement]:
     """The mount with its optic anchor at ``optic`` (view units), turned by ``yaw`` about the vertical, its
     catalogue ``glass`` seated at the same point, and under it the post in its holder on the board (on a slotted
     base or in a clamping fork, by ``base``: "BA1" or "fork"). When no holder fits under the mount, a post cut to
-    length stands alone on the board."""
+    length stands alone on the board. ``rotation`` (Euler XYZ) turns the mount and its glass out of the table plane
+    with their part; the post stays upright under them."""
 
     if standard not in HOLDERS:
         raise ValueError(f"standard is one of {', '.join(HOLDERS)}, got {standard!r}")
     if base not in (None, "BA1", "fork"):
         raise ValueError(f"base is None, 'BA1' or 'fork', got {base!r}")
-    turn = (0.0, float(yaw), 0.0)
+    turn = _turn_of(yaw, rotation)
     anchor = _turn(turn) @ _view(catalog.models()[mount].anchors["optic"].origin)
     placed = Placement(mount, tuple(np.array(optic, dtype=float) - anchor), turn)
-    seated = [glass_at(glass, optic, yaw)] if glass else []
-    return [placed, *seated, *post_stack(world_anchor(placed, "post_top"), yaw, board_top, standard, base)]
+    seated = [glass_at(glass, optic, yaw, rotation)] if glass else []
+    top = world_anchor(placed, "post_top") if rotation is None else _rest_point(placed)
+    return [placed, *seated, *post_stack(top, yaw, board_top, standard, base)]
 
 
 def post_stack(top, yaw: float, board_top: float, standard: str = "metric", base: str | None = None) -> list[Placement]:

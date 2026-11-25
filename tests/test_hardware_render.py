@@ -137,6 +137,24 @@ def test_a_chip_on_a_bench_with_a_table_sits_on_its_die_and_the_die_on_the_table
     assert seen["chip"] == pytest.approx(seen["die"], abs=0.3)
 
 
+@needs_chrome
+def test_a_still_page_stops_drawing_and_a_wake_draws_again():
+    """The 3D page draws only when something changes: a still view draws about one frame a second, and
+    ``odWake()`` (what an input, a message, a model or a chip that comes in calls) makes it draw each frame."""
+
+    from test_chip_scene import page_script
+
+    seen = page_script(ThreeJsRenderer(_two_cells()).render(), r"""
+      await odModelsReady();
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const drawn = async (ms) => { const from = renderer.info.render.frame; await wait(ms); return renderer.info.render.frame - from; };
+      await wait(1500);                       // past the wake of the load
+      const still = await drawn(600);
+      odWake(600);
+      return { still, woke: await drawn(600) };""")
+    assert seen["woke"] > 4 * max(seen["still"], 1), seen
+
+
 def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
     from optodraw.hardware import catalog
 

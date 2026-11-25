@@ -32,6 +32,27 @@ from ._shared import (
 BEAM_HEIGHT = 30.0
 
 
+def _parse_holes(value: Any) -> list[tuple[float, float, float]]:
+    """Through-holes as (x, y, radius) tuples, from a list or from the editor's text ("[[0, 30, 8]]" or
+    "0 30 8; 20 0 4")."""
+
+    if not value:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith("["):
+            import json
+
+            value = json.loads(text)
+        else:
+            value = [[float(v) for v in part.replace(",", " ").split()] for part in text.split(";") if part.strip()]
+    holes = [tuple(float(v) for v in hole) for hole in value]
+    for hole in holes:
+        if len(hole) != 3 or hole[2] <= 0:
+            raise ValueError(f"a through-hole is (x, y, radius) with radius > 0, not {hole!r}")
+    return holes
+
+
 @dataclass
 class OpticalTable(Component):
     """Optical table or breadboard base with hole-grid metadata."""
@@ -55,6 +76,9 @@ class OpticalTable(Component):
         self.hole_pitch = float(self.HOLES[holes] if hole_pitch is None else hole_pitch)
         self.edge_margin = kwargs.get("edge_margin", self.hole_pitch * 0.5)   # the first hole half a pitch in (MB3030/M, MB12)
         self.include_holes = kwargs.get("include_holes", True)
+        # round holes cut through the plate, as (x, y, radius) in the plate's frame: an objective looking down
+        # through the board into a cryostat underneath, or a cable pass-through
+        self.through_holes = _parse_holes(kwargs.get("through_holes"))
         _set_common_free_space_fields(self, center, angle, kwargs, color="#b9bfc6", opacity=1.0, material_preset="steel", label=kwargs.get("label", "Optical Table"))   # stainless top
 
     # Hole ⌀/pitch ≈ 0.25 (a 1/4-20 tap on a 1" grid) — the real Thorlabs/Newport ratio.
@@ -147,10 +171,21 @@ class OpticalTable(Component):
                         "opacity": 0.9,
                     }
                 )
+        children += [{"type": "circle", "cx": x, "cy": y, "r": r, "fill": "#ffffff", "stroke": self._edge_stroke(),
+                      "stroke_width": 0.1} for x, y, r in self.through_holes]
         return {"type": "group", "children": children}
 
     def geometry_3d(self) -> dict[str, Any]:
         material = {"color": self.color, "metalness": 0.52, "roughness": 0.38, "preset": self.material_preset}
+        if self.through_holes:
+            # a plate with holes cut through it: an extruded outline ((u, v) lands at (x, -z), so v is the plan's
+            # y). The tapped holes are drawn on plates with no cut, so this plate is plain.
+            hl, hw = self.length / 2.0, self.width / 2.0
+            holes = [[(x + r * math.cos(2 * math.pi * k / 40), y + r * math.sin(2 * math.pi * k / 40)) for k in range(40)]
+                     for x, y, r in self.through_holes]
+            return {"shape": "extruded_polygon", "points": [(-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw)], "holes": holes,
+                    "height": self.thickness,
+                    "material": material}
         box: dict[str, Any] = {"shape": "box", "width": self.length, "height": self.thickness, "depth": self.width,
                                "material": material}
         if not (self.include_holes and self.hole_pitch > 0):
@@ -197,6 +232,8 @@ class OpticalTable(Component):
         data["hole_pitch"] = self.hole_pitch
         data["edge_margin"] = self.edge_margin
         data["include_holes"] = self.include_holes
+        if self.through_holes:
+            data["through_holes"] = [list(hole) for hole in self.through_holes]
         return data
 
 

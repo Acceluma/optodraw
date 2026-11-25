@@ -127,3 +127,46 @@ def test_the_3d_view_picks_a_mount_with_its_part_and_drags_it_along(editor):
         if (o.isMesh && [].concat(o.material).some((m) => m.emissive && m.emissive.getHex() === 0x2563eb)) lit += 1; }});
       return lit; }})()""")
     assert lit > 0                                                         # the selected mirror keeps its highlight
+
+
+@needs_chrome
+def test_a_group_drag_in_3d_brings_each_parts_stack_and_a_rebuild_keeps_the_selection(editor):
+    """Two selected mirrors: a drag of the first moves the second and its CAD stack by the same amount, and after
+    the editor rebuilds the view both are still highlighted."""
+
+    editor.api("POST", "/api/scene/new", {})
+    one = editor.api("POST", "/api/component", {"name": "Mirror"})["id"]
+    two = editor.api("POST", "/api/component", {"name": "Mirror", "params": {"center": [40, 0]}})["id"]
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait(f"!!document.querySelector('[data-component-id=\"{two}\"]')")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    editor.js("document.getElementById('btn-view-3d').click()")
+    editor.wait(f"(() => {{ try {{ return !!{FRAME}.__odFilledKeys; }} catch (e) {{ return false; }} }})()")
+    assert "mount_km100" in _filled(editor)
+    moved = editor.js(f"""(async () => {{ const w = {FRAME};
+      w.postMessage({{ type: 'optodraw-highlight', ids: ['{one}', '{two}'] }}, '*');
+      await new Promise((r) => setTimeout(r, 200));
+      const gizmo = w.__odGizmo, held = gizmo.object;
+      const of = (id, movable) => w.__odPickables.find((p) => p.userData.componentId === id
+        && (p.userData.movable !== false) === movable);
+      const anchor = of('{two}', true), stack = of('{two}', false);
+      stack.updateMatrixWorld(true);
+      const before = [anchor.position.x, stack.children[0].matrixWorld.elements[12]];
+      gizmo.dispatchEvent({{ type: 'dragging-changed', value: true }});
+      held.position.x += 5; held.updateMatrixWorld(true);
+      gizmo.dispatchEvent({{ type: 'objectChange' }});
+      stack.updateMatrixWorld(true);
+      return [held.userData.componentId, anchor.position.x - before[0],
+              stack.children[0].matrixWorld.elements[12] - before[1]]; }})()""")
+    assert moved == [one, pytest.approx(5.0), pytest.approx(5.0)]
+    lit = editor.js(f"""(async () => {{ const w = {FRAME};
+      const {{ items, models }} = await (await fetch('/api/scene3d?light=0')).json();
+      w.postMessage({{ type: 'optodraw-rebuild', items, models }}, '*');
+      await new Promise((r) => setTimeout(r, 300));
+      await w.__odModelsReady();
+      const lit = (id) => {{ let n = 0;
+        for (const p of w.__odPickables) if (p.userData.componentId === id) p.traverse((o) => {{
+          if (o.isMesh && [].concat(o.material).some((m) => m.emissive && m.emissive.getHex() === 0x2563eb)) n += 1; }});
+        return n; }};
+      return [lit('{one}'), lit('{two}')]; }})()""")
+    assert min(lit) > 0                                                    # both parts keep their highlight

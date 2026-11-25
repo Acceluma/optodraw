@@ -227,6 +227,7 @@ function odChipBuild(entry) {
       Object.assign(holder.userData.odChip, { look: now, error: null });
       odChipRefit = true;
       odChipLanded();
+      if (window.odWake) window.odWake();          // a still view draws nothing: the chip that came in asks for a frame
     }, (err) => {
       if (stop.signal.aborted) return;
       entry.done = true;
@@ -302,6 +303,7 @@ function odChipsRefit() {
   if (!odChipRefit || !odChipItems || odChipList.some((c) => !c.done)) return false;
   odRebuild(odChipItems, odChipLight.light, odChipLight.pending);
   if (window.__odHighlightAgain) window.__odHighlightAgain();
+  if (window.odWake) window.odWake();
   return true;
 }
 // Each built chip in `only`, else in its look (odChipLookOf), after a change of the photoreal render's look or the
@@ -321,6 +323,7 @@ function odChipsRelook(only = null) {
   if (typeof applySelectionHighlight === 'function' && selectedComponentId) {
     applySelectionHighlight(selectedComponentId);
   }
+  if (window.odWake) window.odWake();
   odChipsSettled();
 }
 // the photoreal render's look: "materials" while it runs or shows (a render takes the stack's materials), null after
@@ -596,6 +599,25 @@ def is_beam_plane_optic(node: Component, category: str, platform: str = "free_sp
     return platform == "free_space"
 
 
+def three_euler(rotation_deg: Any) -> list[float]:
+    """A part's rotation (degrees about x, y, z of the table frame, z up, applied as Rz Ry Rx) as the three.js
+    Euler angles (order XYZ, y up) of the same turn. A turn about z alone is the yaw (0, z, 0)."""
+
+    ax, ay, az = (math.radians(float(v)) for v in (rotation_deg.x, rotation_deg.y, rotation_deg.z))
+    cx, sx, cy, sy, cz, sz = math.cos(ax), math.sin(ax), math.cos(ay), math.sin(ay), math.cos(az), math.sin(az)
+    m = [[cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+         [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+         [-sy, cy * sx, cy * cx]]
+    # the table frame (x, y, z up) seen in three.js (x, y up, z = -y): M3 = P M P^T, P = [[1,0,0],[0,0,1],[0,-1,0]]
+    t = [[m[0][0], m[0][2], -m[0][1]],
+         [m[2][0], m[2][2], -m[2][1]],
+         [-m[1][0], -m[1][2], m[1][1]]]
+    y = math.asin(max(-1.0, min(1.0, t[0][2])))
+    if abs(t[0][2]) < 0.9999999:
+        return [math.atan2(-t[1][2], t[2][2]), y, math.atan2(-t[0][1], t[0][0])]
+    return [math.atan2(t[2][1], t[1][1]), y, 0.0]
+
+
 class ThreeJsRenderer:
     """Renders a Scene to a self-contained HTML file with Three.js."""
 
@@ -825,29 +847,31 @@ class ThreeJsRenderer:
         standard = self._hardware_standard()
         for item in posted:
             rotation = item.get("rotation") or (0.0, 0.0, 0.0)
+            yaw = item.get("yaw", rotation[1])           # a tilted part names its yaw; else it is the middle angle
             hardware, look = item.get("hardware"), self._looks.get(id(item))
             on_post = item.get("baseMount", "post") in ("post", "post_beam") and (look is None or look.stack)
             own = []                                     # the user's file in place of the catalogue mount
             if hardware:                                 # the mount round the optic, the post under the mount
-                x, _, z = item["position"]
-                centre = np.array([x, k.beam_plane + (item.get("lift") or 0.0), z])
+                x, raised, z = item["position"]              # the part's own z raises it above its run's height
+                centre = np.array([x, k.beam_plane + (item.get("lift") or 0.0) + (raised or 0.0), z])
                 sx, _, sz = item.get("localScale") or (1.0, 1.0, 1.0)     # the editor's Flip mirrors the part
                 optic = centre + _turn(rotation) @ (np.array(hardware["optic"], dtype=float) * (sx, 1.0, sz))
                 if sx < 0:                               # the coated face turns round: the mount goes behind it
-                    rotation = (rotation[0], rotation[1] + math.pi, rotation[2])
+                    rotation, yaw = (rotation[0], rotation[1] + math.pi, rotation[2]), yaw + math.pi
                 glass = hardware.get("glass")            # the catalogue glass in the mount: the part draws none
+                turned = rotation if item.get("tilted") else None    # out of the table plane: the mount and glass too
                 if look is not None:
                     own = [look.node(optic, rotation)]
-                    parts = [glass_at(glass, optic, rotation[1])] if glass else []
-                    parts += post_stack(look.post_at(optic, rotation), rotation[1], k.board_top, standard) if on_post else []
+                    parts = [glass_at(glass, optic, yaw, turned)] if glass else []
+                    parts += post_stack(look.post_at(optic, rotation), yaw, k.board_top, standard) if on_post else []
                 else:
-                    parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard, glass=glass)
+                    parts = stack(hardware["mount"], optic, yaw, k.board_top, standard, glass=glass, rotation=turned)
                     parts = parts if on_post else parts[:2 if glass else 1]     # no post: the mount and its glass
             elif not on_post:                            # the user's file holds its own post
                 continue
             else:
                 top = post_point(item, k, item["geometry"], lenient=True)   # a shape only the page draws is left out
-                parts = post_stack(top, rotation[1], k.board_top, standard)
+                parts = post_stack(top, yaw, k.board_top, standard)
             item["stack"] = own + [{"shape": "model", "model": part.model, "position": list(part.position),
                                     "rotation": list(part.rotation), "scale": list(part.scale)} for part in parts]
 
@@ -1110,12 +1134,14 @@ class ThreeJsRenderer:
             "sid": self._sids.get(id(node)),
             "label": plain(node.label),
             "position": [wt.position.x, wt.position.z, -wt.position.y],  # Y-up for Three.js
-            "rotation": [
-                math.radians(wt.rotation_deg.x),
-                math.radians(wt.rotation_deg.z),
-                math.radians(-wt.rotation_deg.y),
-            ],
+            # a part turned about the vertical only: (0, yaw, 0), which the posts, the CAD mounts and the hole snap
+            # read as the yaw at every angle
+            "rotation": [math.radians(wt.rotation_deg.x), math.radians(wt.rotation_deg.z), math.radians(-wt.rotation_deg.y)],
         }
+        if abs(wt.rotation_deg.x) > 1e-9 or abs(wt.rotation_deg.y) > 1e-9:
+            entry["tilted"] = True        # turned out of the table plane: the post goes under its lowest point
+            entry["rotation"] = three_euler(wt.rotation_deg)      # the whole turn; its middle angle is not the yaw
+            entry["yaw"] = math.radians(wt.rotation_deg.z)
         sx = -1.0 if getattr(node, "flip_horizontal", False) else 1.0
         sz = -1.0 if getattr(node, "flip_vertical", False) else 1.0
         if sx != 1.0 or sz != 1.0:
@@ -1644,7 +1670,12 @@ if (_tableColorInput) {{
         post_options = dict(lighting)
         post_options.update(self.postprocessing_options)
         shadow_map_size = 4096 if self.render_quality == "publication" else 2048
-        pixel_ratio = "Math.min(window.devicePixelRatio, 2)" if self.render_quality == "publication" else "window.devicePixelRatio"
+        if self.render_quality == "publication":
+            pixel_ratio = "Math.min(window.devicePixelRatio, 2)"
+        elif self.editable:     # the editor's view: a high-DPI screen at 1.5x looks the same and draws far fewer pixels
+            pixel_ratio = "Math.min(window.devicePixelRatio, 1.5)"
+        else:
+            pixel_ratio = "window.devicePixelRatio"
         show_bar = show_controls and not self.editable    # the editor carries these controls in its own toolbar
         toolbar_css = ("""
       /* one slim bar at the bottom: icon buttons, each menu opens upward; nothing else covers the view */
@@ -2603,6 +2634,7 @@ function odWhenLoaded(holder) {{
     fill(holder);
     fill(odContent);
     if (window.__odHighlightAgain) window.__odHighlightAgain();   // the editor's selection takes the new meshes
+    if (window.odWake) window.odWake();                           // and the still view draws the models that came in
   }}, (error) => console.warn('[optodraw] ' + error.message));
 }}
 function odCellsNode(geo) {{
@@ -3022,7 +3054,8 @@ function odBuildAll(data) {{
       //  "post_beam": post to beam axis → uniform height regardless of aperture
       //  "stage"/"rotation_stage": stage to device bottom
       //  "none": no post (optic floats, e.g. for custom rigs)
-      const _axis = BEAM_PLANE + (item.lift || 0);   // a part after a periscope rides at its exit height
+      // a part after a periscope rides at its exit height; z raises a part above the beam plane (item.position[1])
+      const _axis = BEAM_PLANE + (item.lift || 0) + (item.position[1] || 0);
       anchor.position.set(item.position[0], _axis, item.position[2]);
       anchor.updateMatrixWorld(true);
       const _wb = new THREE.Box3().setFromObject(anchor);
@@ -3031,13 +3064,38 @@ function odBuildAll(data) {{
       // hardware sits behind the glass (mirror, waveplate) is carried from behind
       // a part can name the point its post holds (``post_at``, local x, y, z): a micrometer or a knob on one
       // side moves the middle of the bounds away from the stem
-      const _pa = item.geometry.post_at;
-      const _yaw = item.rotation ? item.rotation[1] : 0;
+      // a part turned out of the table plane (rotation about x or y): its post_at turns with it. The post
+      // holds that point while it stays in the lower part of the part; turned on its side, the part stands on
+      // its lowest point instead
+      let _pa = item.geometry.post_at;
+      let _tilt = null;
+      if (item.tilted) {{
+        if (_pa) {{
+          const _w = anchor.localToWorld(new THREE.Vector3(_pa[0], _pa[1], _pa[2]));
+          if (_w.y <= _bottom + 0.35 * (_wb.max.y - _wb.min.y)) _tilt = [_w.x, _w.y, _w.z];
+        }}
+        if (!_tilt) {{                     // the part's lowest point: the corner a tilted mount rests on
+          let _low = null;
+          const _v = new THREE.Vector3();
+          anchor.traverse(o => {{
+            const a = o.isMesh && o.geometry && o.geometry.attributes.position;
+            if (!a) return;
+            const step = Math.max(1, Math.floor(a.count / 400));
+            for (let i = 0; i < a.count; i += step) {{
+              _v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
+              if (!_low || _v.y < _low.y) _low = _v.clone();
+            }}
+          }});
+          _tilt = _low ? [_low.x, _low.y, _low.z] : [(_wb.min.x + _wb.max.x) / 2, _bottom, (_wb.min.z + _wb.max.z) / 2];
+        }}
+        _pa = null;
+      }}
+      const _yaw = item.yaw !== undefined ? item.yaw : (item.rotation ? item.rotation[1] : 0);
       const _lx = _pa ? _pa[0] : (isFinite(_lb.min.x) ? (_lb.min.x + _lb.max.x) / 2 : 0);
       const _lz = _pa ? _pa[2] : (isFinite(_lb.min.z) ? (_lb.min.z + _lb.max.z) / 2 : 0);
-      const _px = item.position[0] + _lx * Math.cos(_yaw) + _lz * Math.sin(_yaw);
-      const _pz = item.position[2] - _lx * Math.sin(_yaw) + _lz * Math.cos(_yaw);
-      const _postTop = item.mountHeight !== undefined ? item.mountHeight : (_pa ? _axis + _pa[1] : _bottom) + 0.15;
+      const _px = _tilt ? _tilt[0] : item.position[0] + _lx * Math.cos(_yaw) + _lz * Math.sin(_yaw);
+      const _pz = _tilt ? _tilt[2] : item.position[2] - _lx * Math.sin(_yaw) + _lz * Math.cos(_yaw);
+      const _postTop = item.mountHeight !== undefined ? item.mountHeight : (_tilt ? _tilt[1] : _pa ? _axis + _pa[1] : _bottom) + 0.15;
       if (item.baseMount === 'stage') odAddStage(scene, _px, _pz, _postTop);
       else if (item.baseMount === 'xyz_stage') odAddXYZStage(scene, _px, _pz, _postTop);
       else if (item.baseMount === 'rotation_stage') odAddRotationStage(scene, _px, _pz, _postTop);
@@ -3401,10 +3459,51 @@ function odCapture() {{
   }}
 }}
 // --- Animate ---
+// Draw on demand: a still view draws nothing. A frame is drawn while the camera moves (orbit or its damping), while
+// the light shows or a render runs, and for a short while after any input, message, resize or load, which covers
+// everything that changes the scene (edits, the gizmo, menus). Shadows are drawn again only after such a change,
+// never for a camera move alone: the lights stand still in the world.
+let _odWakeUntil = 0, _odDrawnAt = 0;
+function odWake(ms, shadows) {{
+  _odWakeUntil = Math.max(_odWakeUntil, performance.now() + (ms || 700));
+  if (shadows !== false) renderer.shadowMap.needsUpdate = true;
+}}
+window.odWake = odWake;
+if (!OD_CAPTURE && !OD_VIDEO) renderer.shadowMap.autoUpdate = false;   // a capture or a video frame draws its shadows each time
+renderer.shadowMap.needsUpdate = true;
+for (const t of ['pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'message', 'resize', 'focus'])
+  window.addEventListener(t, () => odWake(), {{ passive: true, capture: true }});
+window.addEventListener('pointermove', () => odWake(700, false), {{ passive: true, capture: true }});   // hover or orbit: no shadow change (the gizmo wakes them itself)
+document.addEventListener('visibilitychange', () => odWake());
+// The camera counts as moving while a frame moves it by more than 1e-5 of its distance: the controls' damping creeps on
+// by ever smaller steps for many seconds, and what it adds after that point is far below a pixel.
+const _odCamPos = new THREE.Vector3(), _odCamTarget = new THREE.Vector3(), _odCamQuat = new THREE.Quaternion();
+function odCameraMoved() {{
+  const tol = 1e-5 * Math.max(camera.position.distanceTo(controls.target), 1e-6);
+  const moved = camera.position.distanceTo(_odCamPos) > tol || controls.target.distanceTo(_odCamTarget) > tol
+    || 1 - Math.abs(camera.quaternion.dot(_odCamQuat)) > 1e-10;
+  if (moved) {{ _odCamPos.copy(camera.position); _odCamTarget.copy(controls.target); _odCamQuat.copy(camera.quaternion); }}
+  return moved;
+}}
+THREE.DefaultLoadingManager.onLoad = () => odWake();
 function animate() {{
   requestAnimationFrame(animate);
   controls.update();
+  const moved = odCameraMoved();
+  const light = window.odLight ? window.odLight.state : null;
   if (window.odLight) window.odLight.tick();
+  const lit = !!(light && (light.tour || (light.group && light.group.visible)));
+  if (lit) renderer.shadowMap.needsUpdate = true;   // the light's own meshes may move every frame
+  const now = performance.now();
+  if (!moved && !lit && !odPT.active && now > _odWakeUntil) {{
+    // once a second a still view draws anyway, shadows too: work that finishes late with no event still shows
+    if (now - _odDrawnAt < 1000) return;
+    renderer.shadowMap.needsUpdate = true;
+  }}
+  _odDrawnAt = now;
+  // the overhead softbox is off unless the studio light turns it up: no shadow pass for a light that gives none
+  const topShadow = topLight.intensity > 0;
+  if (topLight.castShadow !== topShadow) {{ topLight.castShadow = topShadow; renderer.shadowMap.needsUpdate = true; }}
   odRenderFrame();
 }}
 if (OD_CAPTURE) odModelsReady().then(() => {{

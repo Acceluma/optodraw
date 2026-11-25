@@ -228,6 +228,62 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
     assert math.cos(turned[1]["rotation"][1] - lens[1]["rotation"][1]) == pytest.approx(-1.0)   # the curve faces back
 
 
+def _stack_of(part) -> tuple[dict, list[dict]]:
+    from optodraw import Scene
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = Scene(title="t", width=80, height=60, platform="free_space")
+    scene.add(part)
+    item = next(i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("stack"))
+    return item, item["stack"]
+
+
+def test_a_raised_mirror_lifts_its_mount_and_glass_and_takes_a_longer_post():
+    """``z`` raises a part above the beam plane: its CAD mount and glass rise with it, and the post reaches up."""
+
+    from optodraw import Mirror
+
+    _, level = _stack_of(Mirror(center=(0, 0)))
+    _, raised = _stack_of(Mirror(center=(0, 0), z=12.0))
+    for a, b in zip(level[:2], raised[:2]):                                    # the mount and its glass
+        assert b["position"][1] - a["position"][1] == pytest.approx(12.0)
+    post = lambda stack: next(p["model"] for p in stack if p["model"].startswith("post_tr_m_"))   # noqa: E731
+    assert int(post(raised).rsplit("_", 1)[1]) > int(post(level).rsplit("_", 1)[1])               # a longer post, in mm
+
+
+@pytest.mark.parametrize("angle", [135.0, 180.0, -120.0])
+def test_a_mirror_turned_past_a_right_angle_keeps_its_mount_behind_it(angle):
+    """A part with no tilt is turned about the vertical only: its rotation is (0, yaw, 0) at every angle, and the
+    CAD mount, the glass and the post take that yaw. (Another Euler triple of the same turn would put a number
+    that is not the yaw in the middle.)"""
+
+    import math
+
+    from optodraw import Mirror
+
+    item, stack = _stack_of(Mirror(center=(0, 0), angle=angle))
+    assert item["rotation"] == pytest.approx([0.0, math.radians(angle), 0.0])
+    assert "tilted" not in item
+    for placed in stack:
+        assert placed["rotation"] == pytest.approx([0.0, math.radians(angle), 0.0])
+
+
+def test_a_tilted_mirror_tilts_its_mount_and_glass_and_its_post_stays_upright():
+    """A turn out of the table plane (``rotation_y``) turns the CAD mount and the glass with the part; the post
+    under them stands upright, with its top under the tilted mount."""
+
+    from optodraw import Mirror
+
+    item, tilted = _stack_of(Mirror(center=(0, 0), rotation_y=30.0))
+    assert item["tilted"]
+    for placed in tilted[:2]:
+        assert placed["rotation"] == pytest.approx(item["rotation"])
+    for placed in tilted[2:]:
+        assert placed["rotation"][0] == pytest.approx(0.0) and placed["rotation"][2] == pytest.approx(0.0)
+    _, level = _stack_of(Mirror(center=(0, 0)))
+    assert tilted[0]["position"] != pytest.approx(level[0]["position"])        # the mount turned about the optic
+
+
 @pytest.mark.parametrize("standard", ["metric", "imperial"])
 def test_a_post_is_cut_shorter_but_never_stretched(standard):
     import numpy as np

@@ -347,7 +347,8 @@ function paletteAdd(name) {
   if (name === "GDSModel") { document.getElementById("file-gds").click(); return; }
   if (name === "CustomModel") { document.getElementById("file-model").click(); return; }
   withStatus(`Adding ${name}`, async () => {
-    const payload = await api.create(name); // backend places it on the optical axis
+    const middle = canvas.viewCenter();          // the backend puts it where you look, in a free spot
+    const payload = await api.create(name, middle ? { near: middle } : {});
     commit(payload);
     // snap the freshly-placed component onto the grid so it lands aligned
     if (snapOn && payload.id) {
@@ -463,7 +464,8 @@ let cameraState = null; // last 3D camera pose, restored across re-renders
 function postHighlight() {
   if (els.view3d.hidden) return;
   const win = els.view3d.contentWindow;
-  if (win) win.postMessage({ type: "optodraw-highlight", id: canvas.selectedId || null }, "*");
+  // the whole selection, the primary first: the 3D view highlights every part and puts its gizmo on the primary
+  if (win) win.postMessage({ type: "optodraw-highlight", id: canvas.selectedId || null, ids: canvas.selectedIds }, "*");
 }
 
 function postCamera() {
@@ -993,12 +995,40 @@ function deleteSelected() {
     (currentSpec?.beams || []).filter((b) => ids.includes(b.id) && b.traced_from).map((b) => b.traced_from),
   );
   return applySpec("Delete", (next) => {
+    // the names a deleted part goes by (its id, its label, and those of the parts inside it): a beam or route that
+    // still named one would stop the scene loading
+    const gone = new Set();
+    const collect = (c) => {
+      if (!c || typeof c !== "object") return;
+      if (c.id) gone.add(c.id);
+      if (c.label) gone.add(c.label);
+      (c.children || []).forEach(collect);
+    };
+    (next.components || []).filter((c) => ids.includes(c.id)).forEach(collect);
     for (const key of ["components", "beams", "routes"]) {
       next[key] = (next[key] || []).filter(
         (x) => !ids.includes(x.id) && !(key === "beams" && x.traced_from && offSources.has(x.traced_from)),
       );
     }
+    // a part some light went through: the beam skips it (straight on from the stop before to the stop after) and
+    // goes only when fewer than two stops are left; a route that started or ended on it goes with it
+    next.beams = next.beams.flatMap((b) => {
+      if (b.traced_from && gone.has(b.traced_from)) return [];
+      if (!Array.isArray(b.path)) return [b];
+      const path = b.path.filter((p) => !refersTo(p, gone));
+      if (path.length === b.path.length) return [b];
+      return path.length >= 2 ? [{ ...b, path }] : [];
+    });
+    next.routes = next.routes.filter((r) => !refersTo(r.from, gone) && !refersTo(r.to, gone));
   }, { reselect: [] });
+}
+
+// whether a beam stop or route end names one of the parts in `names`: "M", ["M", "out"], or {component: "M", ...}
+function refersTo(end, names) {
+  if (typeof end === "string") return names.has(end);
+  if (Array.isArray(end)) return typeof end[0] === "string" && names.has(end[0]);
+  if (end && typeof end === "object") return ["id", "component", "component_id"].some((f) => names.has(end[f]));
+  return false;
 }
 
 function duplicateSelected() {
@@ -1015,18 +1045,22 @@ function duplicateSelected() {
   }, { reselect: created });
 }
 
+let pastes = 0; // pastes since the last copy: each one lands a step further out, not on top of the last
 function copySelected() {
   clipboard = selComponentIds().map((id) => clone(currentSpec.components.find((c) => c.id === id)));
+  pastes = 0;
   if (clipboard.length) setStatus(`Copied ${clipboard.length}`);
 }
 function paste() {
   if (!clipboard.length) return;
   const created = [];
+  pastes += 1;
+  const step = 2 * gridSize * pastes;
   return applySpec("Paste", (next) => {
     for (const src of clipboard) {
       const copy = clone(src);
       copy.id = newId(copy.type);
-      const c = ctr(copy); copy.center = [c[0] + 2 * gridSize, c[1] + 2 * gridSize];
+      const c = ctr(copy); copy.center = [c[0] + step, c[1] + step];
       next.components.push(copy); created.push(copy.id);
     }
   }, { reselect: created });
@@ -1070,6 +1104,29 @@ function nudge(dx, dy) {
       const c = ctr(e); e.center = [c[0] + dx, c[1] + dy];
     }
     transformAttachedLinks(next, ids, (x, y) => [x + dx, y + dy]);
+  }, { reselect: ids });
+}
+
+// A, S, D: the parts selected after the first take the first part's centre along two axes and keep the third.
+// x and y lie on the table and z is the height, as in the inspector: A matches x and y (a part stands right over or
+// under the first), S matches x and z (it keeps its y), D matches y and z (it keeps its x).
+const CENTRE_KEYS = { a: "xy", s: "xz", d: "yz" };
+function alignToFirst(axes = "xy") {
+  const ids = selComponentIds();
+  if (ids.length < 2) { setStatus("Centre: click a part, Shift-click the parts to centre on it, then press A, S or D"); return; }
+  const first = (currentSpec?.components || []).find((c) => c.id === ids[0]);
+  const o = ctr(first), oz = Number(first.z) || 0;
+  return applySpec(`Centre ${axes}`, (next) => {
+    for (const id of ids.slice(1)) {
+      const e = next.components.find((c) => c.id === id);
+      if (!e) continue;
+      const c = ctr(e);
+      const to = [axes.includes("x") ? o[0] : c[0], axes.includes("y") ? o[1] : c[1]];
+      const dx = to[0] - c[0], dy = to[1] - c[1];
+      e.center = to;
+      if (axes.includes("z")) { if (oz) e.z = oz; else delete e.z; }
+      if (dx || dy) transformAttachedLinks(next, [id], (x, y) => [x + dx, y + dy]);
+    }
   }, { reselect: ids });
 }
 
@@ -2894,7 +2951,7 @@ function setView(mode) {
   }
   if (is3d) {
     els.view3d.src = threejsSrc();
-    setStatus("3D view: drag to orbit, scroll to zoom. Select a part, then M moves it and R rotates it");
+    setStatus("3D view: drag to orbit, scroll to zoom. Select a part, then M moves (and lifts) it; X, Y and Z turn it about its own x, its own y and the vertical");
   }
 }
 
@@ -2903,7 +2960,9 @@ function setView(mode) {
 window.addEventListener("message", (e) => {
   const data = e.data || {};
   if (data.type === "optodraw-select") {
-    canvas.select(data.id || null); // triggers refreshProperties -> postHighlight
+    // Shift-click in 3D builds a selection (primary first); a plain click selects one part
+    if (Array.isArray(data.ids) && data.ids.length > 1) canvas.selectMany(data.ids);
+    else canvas.select(data.id || null); // triggers refreshProperties -> postHighlight
   } else if (data.type === "optodraw-ready") {
     postHighlight();
     postCamera(); // restore orbit pose after a live re-render
@@ -2918,11 +2977,45 @@ window.addEventListener("message", (e) => {
   } else if (data.type === "optodraw-move" && data.id) {
     withStatus("Moving", async () => {
       commit(await api.move(data.id, data.center)); // angle unchanged
+      const dz = Number(data.dz) || 0;
+      if (Math.abs(dz) > 1e-3) {                     // lifted on the gizmo's up arrow: a new height
+        const entry = (currentSpec?.components || []).find((c) => c.id === data.id) || {};
+        const z = Math.round(((Number(entry.z) || 0) + dz) * 10) / 10;
+        commit(await api.update(data.id, { z: z === 0 ? null : z }));
+      }
       canvas.select(data.id); // keep selection -> 3D re-highlights + re-attaches gizmo
     });
+  } else if (data.type === "optodraw-key") {      // Ctrl/Cmd+C, V, D, Delete, or A/S/D, pressed while the 3D view had the keyboard
+    if (data.key === "c") copySelected();
+    else if (data.key === "v") paste();
+    else if (data.key === "d") duplicateSelected();
+    else if (data.key === "delete") deleteSelected();
+    else if (data.key === "align") alignToFirst(["xy", "xz", "yz"].includes(data.axes) ? data.axes : "xy");
+  } else if (data.type === "optodraw-undo") {
+    data.redo ? redo() : undo();                     // Ctrl/Cmd+Z pressed while the 3D view had the keyboard
+  } else if (data.type === "optodraw-move-group" && Array.isArray(data.moves) && data.moves.length) {
+    // the selection moved together on the 3D gizmo: one undoable step, the same shift (and lift) for every part
+    const ids = data.moves.map((m) => m.id);
+    applySpec("Move", (next) => {
+      applyMoveChanges(next, data.moves.map((m) => ({ id: m.id, center: m.center })));
+      for (const m of data.moves) {
+        const dz = Number(m.dz) || 0;
+        if (Math.abs(dz) <= 1e-3) continue;
+        const e = next.components.find((c) => c.id === m.id);
+        if (!e) continue;
+        const z = Math.round(((Number(e.z) || 0) + dz) * 10) / 10;
+        if (z === 0) delete e.z; else e.z = z;
+      }
+    }, { reselect: ids });
   } else if (data.type === "optodraw-rotate" && data.id) {
     withStatus("Rotating", async () => {
-      commit(await api.update(data.id, { angle: Math.round(data.angle * 10) / 10 }));
+      const round = (v) => Math.round((Number(v) || 0) * 10) / 10;
+      const turn = { angle: round(data.angle) };
+      for (const key of ["rotation_x", "rotation_y"]) {
+        const v = round(data[key]);
+        turn[key] = v === 0 ? null : v;              // a flat part saves no turn
+      }
+      commit(await api.update(data.id, turn));
       canvas.select(data.id); // sync 2D + reattach gizmo
     });
   }
@@ -2946,6 +3039,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && connectMode) {
     e.preventDefault();
     setConnectMode(false);
+  } else if (e.key === "Escape" && !inField && canvas.selectedIds.length) {
+    e.preventDefault();
+    canvas.select(null);                             // let go of the selection, so nothing selected moves by accident
   } else if (mod && e.key.toLowerCase() === "z") {
     e.preventDefault();
     e.shiftKey ? redo() : undo();
@@ -2966,11 +3062,21 @@ document.addEventListener("keydown", (e) => {
   } else if ((e.key === "Delete" || e.key === "Backspace") && canvas.selectedIds.length && !inField) {
     e.preventDefault();
     deleteSelected();
+  } else if (!mod && !e.altKey && !inField && CENTRE_KEYS[e.key.toLowerCase()] && selComponentIds().length >= 2) {
+    e.preventDefault();
+    alignToFirst(CENTRE_KEYS[e.key.toLowerCase()]);
   } else if (e.key.startsWith("Arrow") && canvas.selectedIds.length && !inField) {
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
     if (d) nudge(d[0], d[1]);
+  } else if (!mod && !inField && in3d() && canvas.selectedIds.length) {
+    // the 3D handle keys, wherever the focus is (the 3D page hears them itself only once it has the focus):
+    // X turns the part about its own x (its beam axis), Y about its own y, Z (or R) about the vertical; M/G/T moves
+    // and lifts it
+    const mode = { x: "roll", y: "tilt", z: "rotate", r: "rotate", m: "translate", g: "translate",
+                   t: "translate" }[e.key.toLowerCase()];
+    if (mode) { e.preventDefault(); post3d({ type: "optodraw-gizmo", mode }); }
   }
 });
 
