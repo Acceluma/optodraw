@@ -80,6 +80,27 @@ def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
     assert 0 < paths <= 2 * catalog.models()["table_cell_m6_25"].triangles["lod"]
 
 
+def test_cad_glass_is_clear_in_the_vector_export(tmp_path):
+    """A lens's catalogue glass draws see-through in the vector export, as the page draws it."""
+
+    from optodraw import Lens
+
+    scene = Scene(title="lens", width=60, height=40, platform="free_space")
+    scene.add(Lens(center=(0, 0), focal_length=40))
+    svg = scene.render_3d_svg(tmp_path / "lens.svg").read_text()
+    assert 'fill-opacity="0.5"' in svg                              # a clear solid's fill (vector3d.clear)
+
+
+def test_the_ligo_vector_export_stays_under_the_face_limit(tmp_path):
+    """The LIGO example's mirrors and partial mirrors bring their catalogue glass; its vector export still runs."""
+
+    import runpy
+    from pathlib import Path
+
+    scene = runpy.run_path(str(Path(__file__).resolve().parents[1] / "docs/examples/get-started/01-ligo.py"))["scene"]
+    assert scene.render_3d_svg(tmp_path / "ligo.svg").stat().st_size > 0
+
+
 def test_a_scene_over_the_face_limit_names_its_models(tmp_path):
     from optodraw.renderers.vector3d import Vector3DError
 

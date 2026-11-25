@@ -635,13 +635,14 @@ def _model_faces(key: tuple) -> tuple[tuple[str, tuple[Face, ...]], ...]:
     """A CAD model's light mesh as faces in the view's units and axes, grouped by look."""
 
     mesh, points = _model_mesh(key, "lod")
-    looks = list(zip(mesh.face_colors, mesh.face_metalness, mesh.face_roughness))
+    through = mesh.face_transmission or [0.0] * len(mesh.face_colors)
+    looks = list(zip(mesh.face_colors, mesh.face_metalness, mesh.face_roughness, through))
     return tuple((look, tuple(faces)) for look, faces in mesh_faces(points, mesh.faces, looks).items())
 
 
 def mesh_faces(points: np.ndarray, triangles: np.ndarray, looks: list) -> dict:
-    """Triangles as faces, grouped by look (colour, metalness, roughness). Triangles of one look in one plane share
-    a surface key, so they merge into one path; a triangle with no area is left out."""
+    """Triangles as faces, grouped by look (colour, metalness, roughness, transmission). Triangles of one look in one
+    plane share a surface key, so they merge into one path; a triangle with no area is left out."""
 
     out: dict = {}
     corners = points[triangles]
@@ -676,7 +677,8 @@ def hole_table_pieces(geo: dict) -> list[dict]:
 
 
 def model_faces(geo: dict) -> dict[tuple, tuple[Face, ...]]:
-    """The faces of a ``{"shape": "model"}`` node by look (colour, metalness, roughness), in its own frame."""
+    """The faces of a ``{"shape": "model"}`` node by look (colour, metalness, roughness, transmission), in its own
+    frame."""
 
     return dict(_model_faces(_model_key(geo)))
 
@@ -826,8 +828,9 @@ def solids_from_tree(tree: dict, matrix: np.ndarray, *, part: str, chip: bool, c
             continue
         if geo["shape"] == "model":                  # one solid a colour: a look is a solid's
             name = geo.get("model") or Path(geo["source"]).name
-            for (color, metalness, roughness), coloured in model_faces(geo).items():
-                look = look_of({"color": color, "metalness": metalness, "roughness": roughness}, catalog)
+            for (color, metalness, roughness, transmission), coloured in model_faces(geo).items():
+                look = look_of({"color": color, "metalness": metalness, "roughness": roughness,
+                                "transmission": transmission}, catalog)
                 add_solid(out, list(coloured), m, part=part, kind=f"model:{name}", look=look, chip=chip)
             continue
         look = look_of(geo.get("material") or {}, catalog)
