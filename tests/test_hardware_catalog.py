@@ -17,8 +17,31 @@ def test_the_metric_hole_cell_is_a_25_mm_square_with_its_anchors():
     assert cell.triangles["lod"] < cell.triangles["glb"]
 
 
-def test_the_model_assets_stay_under_5_mb():
-    assert sum(p.stat().st_size for p in catalog.folder().iterdir()) <= 5 * 1024 * 1024
+def test_models_stay_within_their_triangle_budgets():
+    """A page draws a bench of 150 stacks; each model keeps to its budget, and the package stays small."""
+
+    over = []
+    for key, entry in catalog.models().items():
+        fine, light = (8000, 3000) if entry.optic else (12000, 2000)      # the exporter meshes a sphere finely
+        if entry.triangles["glb"] > fine or entry.triangles.get("lod", 0) > light:
+            over.append((key, entry.triangles))
+    assert over == []
+    assert sum(p.stat().st_size for p in catalog.folder().iterdir()) <= 12 * 1024 * 1024
+
+
+def test_every_glass_model_has_its_catalogue_size():
+    """Each optic is its catalogue item: its diameter across, its length along the beam (the coating is a painted
+    face), and lenses of both signs in each of the three diameters (the catalogue has no Ø2 in N-BK7 bi-concave)."""
+
+    glass = {k: e for k, e in catalog.models().items() if e.optic}
+    forms = {(e.optic["diameter"], e.optic["form"]) for e in glass.values() if e.optic["kind"] == "lens"}
+    assert {(d, f) for d in (12.7, 25.4, 50.8) for f in ("bcx", "pcx", "bcv", "pcv")} - {(50.8, "bcv")} <= forms
+    assert {"glass_mirror_flat_0p5in", "glass_mirror_flat_1in", "glass_mirror_flat_2in", "glass_plate_1in"} <= set(glass)
+    for key, entry in glass.items():
+        x0, y0, z0, x1, y1, z1 = entry.bounds
+        assert x1 - x0 == pytest.approx(entry.optic["thickness"], abs=0.15), key      # a chamfer on a concave face
+        assert (y1 - y0, z1 - z0) == pytest.approx((entry.optic["diameter"],) * 2, abs=0.02), key
+        assert "optic" in entry.anchors and "glass" in entry.looks, key
 
 
 def test_every_model_holds_named_looks_in_its_glb():

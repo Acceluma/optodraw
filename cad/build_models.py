@@ -97,6 +97,7 @@ def build(words: list[str]) -> None:
             "bytes": sum((OUT / f).stat().st_size for f in files.values()),
             "anchors": {key: _frame(frame) for key, frame in spec.anchors.items()},
             "sources": list(spec.sources), "looks": looks,
+            **({"optic": spec.optic} if spec.optic else {}),
         }
         print(f"{name}: {counts} triangles, {manifest['models'][name]['bytes']} bytes, GLB {frame[0]}-up in {frame[1]}")
     from _looks import LOOKS

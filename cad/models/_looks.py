@@ -34,13 +34,28 @@ _PHYSICS = {
 }
 
 
-def look(body, name: str):
-    """Give ``body`` the look ``name``: its material, and its label when it has none. Returns the body."""
+def finished(name: str) -> FinishedMaterial:
+    """The material of look ``name``."""
 
     if name not in LOOKS:
         raise KeyError(f"no look {name!r}; the looks are {', '.join(LOOKS)}")
     pbr = PbrProperties.from_dict({"id": name, "name": name, "source": "optodraw", "values": LOOKS[name]})
-    body.material = FinishedMaterial(_PHYSICS[name](), pbr=pbr)
+    return FinishedMaterial(_PHYSICS[name](), pbr=pbr)
+
+
+def look(body, name: str):
+    """Give ``body`` the look ``name``: its material, and its label when it has none. Returns the body."""
+
+    body.material = finished(name)
     if not body.label:
         body.label = name
     return body
+
+
+def paint_look(body, faces, name: str):
+    """Give some faces of ``body`` the look ``name`` (a mirror's coated face, a lens's ground rim): one solid, no
+    second body on its surface. Call it after the body's last operation. Returns the body."""
+
+    from cad.build123d import paint
+
+    return paint(body, list(faces), finished(name))

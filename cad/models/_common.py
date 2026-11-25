@@ -31,3 +31,4 @@ class Spec:
     lod: bool = True                            # also write a light mesh for the vector export
     light: Callable | None = None               # a simpler @model for that light mesh (no small holes or chamfers)
     fine: dict | None = None                    # the 3D view's mesh setting, when the default is too dense
+    optic: dict | None = None                   # a glass optic: kind, form, diameter, focal, thickness (mm)

@@ -35,6 +35,7 @@ class ModelEntry:
     sources: tuple[str, ...]
     files: dict[str, str]
     looks: tuple[str, ...] = ()                 # the named looks its GLB holds (glass, anodized_black, ...)
+    optic: dict[str, Any] | None = None         # a glass optic: kind, form, diameter, focal, thickness (mm)
 
     def path(self, kind: str) -> Path:
         """The file of ``kind``: "glb" (the fine mesh) or "lod" (the light one, for the vector export)."""
@@ -63,7 +64,7 @@ def _entry(key: str, raw: dict[str, Any]) -> ModelEntry:
     anchors = {name: Frame(tuple(a["origin"]), tuple(a["x"]), tuple(a["z"])) for name, a in raw["anchors"].items()}
     files = {kind: raw[kind] for kind in ("glb", "lod") if kind in raw}
     return ModelEntry(key, raw["title"], raw["cls"], tuple(raw["bounds"]), dict(raw["triangles"]), int(raw["bytes"]),
-                      anchors, tuple(raw["sources"]), files, tuple(raw.get("looks", ())))
+                      anchors, tuple(raw["sources"]), files, tuple(raw.get("looks", ())), raw.get("optic"))
 
 
 @lru_cache(maxsize=1)
