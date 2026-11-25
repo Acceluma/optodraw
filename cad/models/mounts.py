@@ -9,6 +9,7 @@ import build123d as bd
 from cad import model
 
 from _common import Frame, Spec
+from _looks import look
 
 KM05_W, KM05_C = 29.5, 14.7                         # src: km05
 KM05_BORE, KM05_BORE_DEPTH, KM05_CA = 13.0, 5.3, 11.9   # src: km05-bore
@@ -49,10 +50,6 @@ BORE_CLEARANCE = 0.2                                # src: bore-clearance
 TUBE_OD, TUBE_DEPTH, TUBE_THREAD, TUBE_CA = 30.5, 25.4, 3.0, 22.9   # src: sm1l10
 IRIS_OD, IRIS_T, IRIS_THREAD, IRIS_OPEN = 35.8, 11.9, 3.3, 12.0     # src: sm1d12d
 
-BLACK = "#22272d"
-STEEL = "#c4c9cf"
-
-
 def kinematic(width, centre, stack, bore, bore_depth, clear, inset, knob_dia, knob_len, post_x, tap):
     """Two square plates (front with the optic bore, back with a clear hole), the adjusters behind at two corners,
     the tapped post hole under the back of the stack."""
@@ -74,8 +71,8 @@ def kinematic(width, centre, stack, bore, bore_depth, clear, inset, knob_dia, kn
     for y, z in ((plate_y - width / 2 + inset, width - inset), (plate_y + width / 2 - inset, inset)):
         body += bd.Pos(rear + knob_len / 2, y, z) * bd.Rot(0, 90, 0) * bd.Cylinder(knob_dia / 2, knob_len)
     body -= bd.Pos(post_x, 0, 0) * bd.Cylinder(tap / 2, TAP_DEPTH, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body.label, body.color = "mount", BLACK
-    return body
+    body.label = "mount"
+    return look(body, "anodized_black")
 
 
 def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
@@ -90,8 +87,8 @@ def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
     body -= bd.Pos(lip / 2, 0, centre) * bd.Rot(0, 90, 0) * bd.Cylinder(clear / 2, lip)
     body -= bd.Pos(tap_x, 0, 0) * bd.Cylinder(N8_32_MINOR / 2, TAP_DEPTH,
                                            align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body.label, body.color = "mount", BLACK
-    return body
+    body.label = "mount"
+    return look(body, "anodized_black")
 
 
 def tube():
@@ -101,8 +98,8 @@ def tube():
     body += bd.Pos(TUBE_DEPTH + TUBE_THREAD / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(SM1_MAJOR / 2, TUBE_THREAD)
     body -= bd.Pos((TUBE_DEPTH + TUBE_THREAD) / 2, 0, 0) * bd.Rot(0, 90, 0) * \
         bd.Cylinder(SM1_MINOR / 2, TUBE_DEPTH + TUBE_THREAD)
-    body.label, body.color = "tube", BLACK
-    return body
+    body.label = "tube"
+    return look(body, "anodized_black")
 
 
 def iris():
@@ -111,8 +108,8 @@ def iris():
     body = bd.Pos(IRIS_T / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(IRIS_OD / 2, IRIS_T)
     body += bd.Pos(IRIS_T + IRIS_THREAD / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(SM1_MAJOR / 2, IRIS_THREAD)
     body -= bd.Pos((IRIS_T + IRIS_THREAD) / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(IRIS_OPEN / 2, IRIS_T + IRIS_THREAD)
-    body.label, body.color = "iris", BLACK
-    return body
+    body.label = "iris"
+    return look(body, "anodized_black")
 
 
 @model

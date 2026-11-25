@@ -21,6 +21,23 @@ def test_the_model_assets_stay_under_5_mb():
     assert sum(p.stat().st_size for p in catalog.folder().iterdir()) <= 5 * 1024 * 1024
 
 
+def test_every_model_holds_named_looks_in_its_glb():
+    """Each body of a model carries a named look (glass, anodized_black, steel, ...) in its GLB, so the page, the
+    studio render and the vector export read one material. The table cells take the table's material on the page."""
+
+    from optodraw.hardware.glb import read_glb
+
+    known = set(catalog.looks())
+    assert {"glass", "anodized_black", "steel"} <= known
+    for key, entry in catalog.models().items():
+        if key.startswith("table_cell_"):
+            continue
+        for kind in entry.files:
+            looks = read_glb(entry.path(kind)).face_looks
+            assert "" not in looks and set(looks) == set(entry.looks), (key, kind, sorted(set(looks)))
+        assert entry.looks and set(entry.looks) <= known, (key, entry.looks)
+
+
 def test_the_glb_reader_gives_the_cells_bounds_and_triangles():
     from optodraw.hardware.glb import read_glb
 

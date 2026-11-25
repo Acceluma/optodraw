@@ -7,6 +7,7 @@ import build123d as bd
 from cad import model
 
 from _common import Frame, Spec
+from _looks import look
 
 POST_DIA = 12.7                 # src: post-dia
 POST_CHAMFER = 0.5              # src: post-chamfer
@@ -42,10 +43,6 @@ CF_LENGTH, CF_WIDTH, CF_THICK, CF_OPENING = 73.8, 36.3, 11.2, 26.0   # src: cf12
 CF_SLOT_FROM, CF_SLOT_TO = 31.5, 43.2                                  # src: cf125-slot
 CF_HANDLE, CF_OPENING_AT = 22.0, 16.8                                  # src: cf125-shape
 
-STEEL = "#c4c9cf"
-BLACK = "#22272d"
-
-
 def post(length: float, top_minor: float, bottom_minor: float):
     """A post of ``length`` on z = 0: chamfered ends, a tapped hole in each, the cross hole for a driver."""
 
@@ -55,8 +52,8 @@ def post(length: float, top_minor: float, bottom_minor: float):
     body -= bd.Pos(0, 0, length) * bd.Cylinder(top_minor / 2, TOP_HOLE_DEPTH,
                                                 align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
     body -= bd.Pos(0, 0, CROSS_HOLE_AT) * bd.Rot(90, 0, 0) * bd.Cylinder(CROSS_HOLE / 2, POST_DIA * 1.2)
-    body.label, body.color = "post", STEEL
-    return body
+    body.label = "post"
+    return look(body, "steel")
 
 
 def holder(size: tuple[float, float, float], bottom_minor: float):
@@ -73,8 +70,8 @@ def holder(size: tuple[float, float, float], bottom_minor: float):
     knob = bd.Pos(PH_OD / 2 + shaft_len + PH_KNOB_THICK / 2, 0, at) * bd.Rot(0, 90, 0) * \
         bd.Cylinder(PH_KNOB_DIA / 2, PH_KNOB_THICK)
     body = body + shaft + knob
-    body.label, body.color = "holder", BLACK
-    return body
+    body.label = "holder"
+    return look(body, "anodized_black")
 
 
 def base(width: float, thick: float, clearance: float):
@@ -87,8 +84,8 @@ def base(width: float, thick: float, clearance: float):
     slot_len = BA_SLOT_END
     plate -= bd.Pos(-BA_HOLE_AT + slot_len / 2, 0, 0) * bd.Box(slot_len, clearance, thick,
                                                                 align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    plate.label, plate.color = "base", BLACK
-    return plate
+    plate.label = "base"
+    return look(plate, "anodized_black")
 
 
 def fork():
@@ -106,8 +103,8 @@ def fork():
     slot_len = CF_SLOT_TO - CF_SLOT_FROM
     body -= bd.Pos(end + CF_SLOT_FROM + slot_len / 2, 0, 0) * bd.Box(slot_len, M6_CLEARANCE, CF_THICK,
                                                                      align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body.label, body.color = "fork", STEEL
-    return body
+    body.label = "fork"
+    return look(body, "steel")
 
 
 def post_light(length: float):
@@ -116,8 +113,8 @@ def post_light(length: float):
 
     body = bd.Cylinder(POST_DIA / 2, length, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
     body = bd.chamfer(body.edges().filter_by(bd.GeomType.CIRCLE), POST_CHAMFER)
-    body.label, body.color = "post", STEEL
-    return body
+    body.label = "post"
+    return look(body, "steel")
 
 
 def holder_light(size: tuple[float, float, float]):
@@ -133,8 +130,8 @@ def holder_light(size: tuple[float, float, float]):
     knob = bd.Pos(PH_OD / 2 + shaft_len + PH_KNOB_THICK / 2, 0, at) * bd.Rot(0, 90, 0) * \
         bd.Cylinder(PH_KNOB_DIA / 2, PH_KNOB_THICK)
     body = body + shaft + knob
-    body.label, body.color = "holder", BLACK
-    return body
+    body.label = "holder"
+    return look(body, "anodized_black")
 
 
 @model

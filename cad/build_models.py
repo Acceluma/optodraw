@@ -40,9 +40,9 @@ def _reader():
     return module.read_glb
 
 
-def _triangles_and_extent(path: Path) -> tuple[int, np.ndarray]:
+def _triangles_and_extent(path: Path) -> tuple[int, np.ndarray, list[str]]:
     mesh = _reader()(path)
-    return len(mesh.faces), np.ptp(mesh.vertices, axis=0)
+    return len(mesh.faces), np.ptp(mesh.vertices, axis=0), sorted(set(mesh.face_looks) - {""})
 
 
 def _specs(words: list[str]):
@@ -76,7 +76,7 @@ def build(words: list[str]) -> None:
         if spec.lod:
             model.export(spec.light() if spec.light else handle, light, **LIGHT)
             files["lod"] = light.name
-        triangles, extent = _triangles_and_extent(fine)
+        triangles, extent, looks = _triangles_and_extent(fine)
         size = np.array([box.max.X - box.min.X, box.max.Y - box.min.Y, box.max.Z - box.min.Z])
         frame = None
         for units, per_mm in (("m", 0.001), ("mm", 1.0)):
@@ -96,9 +96,12 @@ def build(words: list[str]) -> None:
             "bounds": [round(v, 4) for v in bounds], "triangles": counts,
             "bytes": sum((OUT / f).stat().st_size for f in files.values()),
             "anchors": {key: _frame(frame) for key, frame in spec.anchors.items()},
-            "sources": list(spec.sources),
+            "sources": list(spec.sources), "looks": looks,
         }
         print(f"{name}: {counts} triangles, {manifest['models'][name]['bytes']} bytes, GLB {frame[0]}-up in {frame[1]}")
+    from _looks import LOOKS
+
+    manifest["looks"] = sorted(LOOKS)
     manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
 
 

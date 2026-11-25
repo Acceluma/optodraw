@@ -34,6 +34,7 @@ class ModelEntry:
     anchors: dict[str, Frame]
     sources: tuple[str, ...]
     files: dict[str, str]
+    looks: tuple[str, ...] = ()                 # the named looks its GLB holds (glass, anodized_black, ...)
 
     def path(self, kind: str) -> Path:
         """The file of ``kind``: "glb" (the fine mesh) or "lod" (the light one, for the vector export)."""
@@ -62,7 +63,7 @@ def _entry(key: str, raw: dict[str, Any]) -> ModelEntry:
     anchors = {name: Frame(tuple(a["origin"]), tuple(a["x"]), tuple(a["z"])) for name, a in raw["anchors"].items()}
     files = {kind: raw[kind] for kind in ("glb", "lod") if kind in raw}
     return ModelEntry(key, raw["title"], raw["cls"], tuple(raw["bounds"]), dict(raw["triangles"]), int(raw["bytes"]),
-                      anchors, tuple(raw["sources"]), files)
+                      anchors, tuple(raw["sources"]), files, tuple(raw.get("looks", ())))
 
 
 @lru_cache(maxsize=1)
@@ -70,6 +71,12 @@ def models() -> dict[str, ModelEntry]:
     """Every shipped model by id. An unknown id raises a ``KeyError`` that names the closest ones."""
 
     return _Models({key: _entry(key, raw) for key, raw in _manifest()["models"].items()})
+
+
+def looks() -> tuple[str, ...]:
+    """Every look a model's body can wear (``cad/models/_looks.py``), by name: the GLB material names."""
+
+    return tuple(_manifest().get("looks", ()))
 
 
 def up() -> str:

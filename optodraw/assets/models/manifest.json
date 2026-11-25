@@ -1,5 +1,18 @@
 {
  "glb_units": "m",
+ "looks": [
+  "anodized_black",
+  "brass",
+  "coating_aluminum",
+  "coating_dielectric",
+  "coating_gold",
+  "coating_silver",
+  "glass",
+  "ground_glass",
+  "plastic_black",
+  "rubber",
+  "steel"
+ ],
  "models": {
   "base_ba1s": {
    "anchors": {
@@ -80,10 +93,13 @@
     12.7,
     9.5
    ],
-   "bytes": 25588,
+   "bytes": 25788,
    "cls": "BA1S-class",
    "glb": "base_ba1s.glb",
    "lod": "base_ba1s.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ba1s-in",
     "ba1s-holes",
@@ -175,10 +191,13 @@
     12.5,
     10.0
    ],
-   "bytes": 25532,
+   "bytes": 25740,
    "cls": "BA1S/M-class",
    "glb": "base_ba1s_m.glb",
    "lod": "base_ba1s_m.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ba1s",
     "ba1s-holes",
@@ -253,10 +272,13 @@
     18.15,
     11.2
    ],
-   "bytes": 33364,
+   "bytes": 33572,
    "cls": "CF125-class",
    "glb": "fork_cf125.glb",
    "lod": "fork_cf125.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "cf125",
     "cf125-slot",
@@ -365,10 +387,13 @@
     12.5,
     25.4
    ],
-   "bytes": 109804,
+   "bytes": 110004,
    "cls": "PH1-class",
    "glb": "holder_ph_1in.glb",
    "lod": "holder_ph_1in.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-in",
     "ph-od",
@@ -479,10 +504,13 @@
     12.5,
     38.1
    ],
-   "bytes": 109100,
+   "bytes": 109300,
    "cls": "PH1.5-class",
    "glb": "holder_ph_1p5in.glb",
    "lod": "holder_ph_1p5in.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-in",
     "ph-od",
@@ -593,10 +621,13 @@
     12.5,
     50.8
    ],
-   "bytes": 108372,
+   "bytes": 108580,
    "cls": "PH2-class",
    "glb": "holder_ph_2in.glb",
    "lod": "holder_ph_2in.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-in",
     "ph-od",
@@ -707,10 +738,13 @@
     12.5,
     76.2
    ],
-   "bytes": 107924,
+   "bytes": 108128,
    "cls": "PH3-class",
    "glb": "holder_ph_3in.glb",
    "lod": "holder_ph_3in.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-in",
     "ph-od",
@@ -821,10 +855,13 @@
     12.5,
     101.6
    ],
-   "bytes": 107444,
+   "bytes": 107648,
    "cls": "PH4-class",
    "glb": "holder_ph_4in.glb",
    "lod": "holder_ph_4in.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-in",
     "ph-od",
@@ -935,10 +972,13 @@
     12.5,
     100.0
    ],
-   "bytes": 107420,
+   "bytes": 107624,
    "cls": "PH100/M-class",
    "glb": "holder_ph_m_100.glb",
    "lod": "holder_ph_m_100.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1049,10 +1089,13 @@
     12.5,
     20.0
    ],
-   "bytes": 110348,
+   "bytes": 110548,
    "cls": "PH20/M-class",
    "glb": "holder_ph_m_20.glb",
    "lod": "holder_ph_m_20.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1163,10 +1206,13 @@
     12.5,
     30.0
    ],
-   "bytes": 109580,
+   "bytes": 109780,
    "cls": "PH30/M-class",
    "glb": "holder_ph_m_30.glb",
    "lod": "holder_ph_m_30.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1277,10 +1323,13 @@
     12.5,
     40.0
    ],
-   "bytes": 109068,
+   "bytes": 109268,
    "cls": "PH40/M-class",
    "glb": "holder_ph_m_40.glb",
    "lod": "holder_ph_m_40.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1391,10 +1440,13 @@
     12.5,
     50.0
    ],
-   "bytes": 108348,
+   "bytes": 108548,
    "cls": "PH50/M-class",
    "glb": "holder_ph_m_50.glb",
    "lod": "holder_ph_m_50.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1505,10 +1557,13 @@
     12.5,
     75.0
    ],
-   "bytes": 108004,
+   "bytes": 108204,
    "cls": "PH75/M-class",
    "glb": "holder_ph_m_75.glb",
    "lod": "holder_ph_m_75.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "ph-series-m",
     "ph-od",
@@ -1551,10 +1606,13 @@
     17.9,
     17.9
    ],
-   "bytes": 69276,
+   "bytes": 69484,
    "cls": "SM1D12D-class",
    "glb": "iris_sm1d12d.glb",
    "lod": "iris_sm1d12d.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "sm1d12d",
     "sm1-thread"
@@ -1610,10 +1668,13 @@
     14.8,
     29.5
    ],
-   "bytes": 126680,
+   "bytes": 126880,
    "cls": "KM05-class",
    "glb": "mount_km05.glb",
    "lod": "mount_km05.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "km05",
     "km05-bore",
@@ -1676,10 +1737,13 @@
     24.5,
     49.9
    ],
-   "bytes": 130736,
+   "bytes": 130944,
    "cls": "KM100-class",
    "glb": "mount_km100.glb",
    "lod": "mount_km100.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "km100-outline",
     "km100-centre",
@@ -1743,10 +1807,13 @@
     36.9,
     76.5
    ],
-   "bytes": 129684,
+   "bytes": 129884,
    "cls": "KM200-class",
    "glb": "mount_km200.glb",
    "lod": "mount_km200.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "km200",
     "km200-bore",
@@ -1810,10 +1877,13 @@
     8.9,
     24.9
    ],
-   "bytes": 86648,
+   "bytes": 86848,
    "cls": "LMR05-class",
    "glb": "mount_lmr05.glb",
    "lod": "mount_lmr05.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "lmr05",
     "lmr-flat",
@@ -1870,10 +1940,13 @@
     15.25,
     37.35
    ],
-   "bytes": 88332,
+   "bytes": 88532,
    "cls": "LMR1-class",
    "glb": "mount_lmr1.glb",
    "lod": "mount_lmr1.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "lmr1-body",
     "lmr1-bore",
@@ -1932,10 +2005,13 @@
     27.95,
     62.35
    ],
-   "bytes": 90252,
+   "bytes": 90456,
    "cls": "LMR2-class",
    "glb": "mount_lmr2.glb",
    "lod": "mount_lmr2.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "lmr2",
     "lmr-flat",
@@ -1992,10 +2068,13 @@
     6.35,
     12.7
    ],
-   "bytes": 144828,
+   "bytes": 145036,
    "cls": "TR0.5-class",
    "glb": "post_tr_0p5in.glb",
    "lod": "post_tr_0p5in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2055,10 +2134,13 @@
     6.35,
     19.05
    ],
-   "bytes": 108496,
+   "bytes": 108704,
    "cls": "TR0.75-class",
    "glb": "post_tr_0p75in.glb",
    "lod": "post_tr_0p75in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2118,10 +2200,13 @@
     6.35,
     25.4
    ],
-   "bytes": 110192,
+   "bytes": 110400,
    "cls": "TR1-class",
    "glb": "post_tr_1in.glb",
    "lod": "post_tr_1in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2181,10 +2266,13 @@
     6.35,
     38.1
    ],
-   "bytes": 106108,
+   "bytes": 106316,
    "cls": "TR1.5-class",
    "glb": "post_tr_1p5in.glb",
    "lod": "post_tr_1p5in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2244,10 +2332,13 @@
     6.35,
     50.8
    ],
-   "bytes": 105344,
+   "bytes": 105552,
    "cls": "TR2-class",
    "glb": "post_tr_2in.glb",
    "lod": "post_tr_2in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2307,10 +2398,13 @@
     6.35,
     76.2
    ],
-   "bytes": 104384,
+   "bytes": 104592,
    "cls": "TR3-class",
    "glb": "post_tr_3in.glb",
    "lod": "post_tr_3in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2370,10 +2464,13 @@
     6.35,
     101.6
    ],
-   "bytes": 104052,
+   "bytes": 104260,
    "cls": "TR4-class",
    "glb": "post_tr_4in.glb",
    "lod": "post_tr_4in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2433,10 +2530,13 @@
     6.35,
     152.4
    ],
-   "bytes": 104056,
+   "bytes": 104264,
    "cls": "TR6-class",
    "glb": "post_tr_6in.glb",
    "lod": "post_tr_6in.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2496,10 +2596,13 @@
     6.35,
     100.0
    ],
-   "bytes": 104028,
+   "bytes": 104236,
    "cls": "TR100/M-class",
    "glb": "post_tr_m_100.glb",
    "lod": "post_tr_m_100.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2559,10 +2662,13 @@
     6.35,
     150.0
    ],
-   "bytes": 104028,
+   "bytes": 104236,
    "cls": "TR150/M-class",
    "glb": "post_tr_m_150.glb",
    "lod": "post_tr_m_150.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2622,10 +2728,13 @@
     6.35,
     20.0
    ],
-   "bytes": 108124,
+   "bytes": 108332,
    "cls": "TR20/M-class",
    "glb": "post_tr_m_20.glb",
    "lod": "post_tr_m_20.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2685,10 +2794,13 @@
     6.35,
     30.0
    ],
-   "bytes": 109084,
+   "bytes": 109292,
    "cls": "TR30/M-class",
    "glb": "post_tr_m_30.glb",
    "lod": "post_tr_m_30.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2748,10 +2860,13 @@
     6.35,
     40.0
    ],
-   "bytes": 105828,
+   "bytes": 106036,
    "cls": "TR40/M-class",
    "glb": "post_tr_m_40.glb",
    "lod": "post_tr_m_40.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2811,10 +2926,13 @@
     6.35,
     50.0
    ],
-   "bytes": 105320,
+   "bytes": 105528,
    "cls": "TR50/M-class",
    "glb": "post_tr_m_50.glb",
    "lod": "post_tr_m_50.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2874,10 +2992,13 @@
     6.35,
     75.0
    ],
-   "bytes": 104360,
+   "bytes": 104568,
    "cls": "TR75/M-class",
    "glb": "post_tr_m_75.glb",
    "lod": "post_tr_m_75.lod.glb",
+   "looks": [
+    "steel"
+   ],
    "sources": [
     "post-dia",
     "post-lengths",
@@ -2941,6 +3062,7 @@
    "cls": "metric optical table",
    "glb": "table_cell_m6_25.glb",
    "lod": "table_cell_m6_25.lod.glb",
+   "looks": [],
    "sources": [
     "grid-metric-pitch",
     "m6-minor",
@@ -3002,6 +3124,7 @@
    "cls": "imperial optical table",
    "glb": "table_cell_q20_1in.glb",
    "lod": "table_cell_q20_1in.lod.glb",
+   "looks": [],
    "sources": [
     "grid-imperial-pitch",
     "quarter20-minor",
@@ -3042,10 +3165,13 @@
     15.25,
     15.25
    ],
-   "bytes": 70060,
+   "bytes": 70264,
    "cls": "SM1L10-class",
    "glb": "tube_sm1l10.glb",
    "lod": "tube_sm1l10.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
    "sources": [
     "sm1l10",
     "sm1-thread",
