@@ -12,6 +12,7 @@ from optodraw.core.transform import Vec3
 
 from .beamsplitters import BeamSplitter
 from ._shared import (
+    _replica_glass,
     _replica_mount,
     _pass_band,
     _kinematic_mount,
@@ -217,7 +218,11 @@ class Mirror(Component):
         face. None with a piezo, on a stage, or past 2 in (the drawn mount stays)."""
 
         mount = None if self.piezo else _replica_mount(self, "mirror")
-        return None if mount is None else {"mount": mount, "optic": [-self.thickness * 0.52, 0.0, 0.0]}
+        if mount is None:
+            return None
+        glass = (_replica_glass(self, "mirror", self.surface_type, self.focal_length)
+                 if self.surface_type in ("flat", "concave") else None)
+        return {"mount": mount, "optic": [-self.thickness * 0.52, 0.0, 0.0], "glass": glass}
 
     def geometry_3d(self) -> dict[str, Any]:
         front_mode = "flat" if self.surface_type == "flat" else ("convex" if "convex" in self.surface_type else "concave")
@@ -237,10 +242,14 @@ class Mirror(Component):
             for y, z in [k["position"][1:] for k in knobs] + [pivot["position"][1:]]:
                 mount += [{**_cylinder_along_x(side * 0.06, side * 0.2, _CERAMIC, position=[rear + side * 0.1, y, z]), "role": "piezo"},
                           {**_cylinder_along_x(side * 0.065, side * 0.05, _MOUNT_BLACK, position=[rear + side * 0.225, y, z]), "role": "piezo cap"}]
+        hardware = self.hardware()
+        drawn = [] if hardware and hardware["glass"] else [   # the catalogue glass (hardware) takes the drawn one's place
+            {**_cylinder_along_x(ap * 0.5, depth, {"color": "#dbe4ec", "metalness": 0.25, "roughness": 0.25, "preset": "glass"}, position=[face + depth / 2.0, 0.0, 0.0]), "role": "glass"},
+            *({**piece, "role": "coating"} for piece in self._mirror_surface_3d(-1, front_mode)),
+        ]
         children = [
-            _cylinder_along_x(ap * 0.5, depth, {"color": "#dbe4ec", "metalness": 0.25, "roughness": 0.25, "preset": "glass"}, position=[face + depth / 2.0, 0.0, 0.0]),
-            *self._mirror_surface_3d(-1, front_mode),
-            *([] if self.hardware() else mount),       # a CAD mount (hardware) takes the drawn one's place
+            *drawn,
+            *([] if hardware else mount),              # a CAD mount (hardware) takes the drawn one's place
         ]
         if stack:
             children.append({**_ring_along_x(ap * 0.18, ap * 0.4, stack, _CERAMIC, x=face + depth + stack / 2.0), "role": "piezo"})

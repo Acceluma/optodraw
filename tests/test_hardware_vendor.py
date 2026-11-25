@@ -38,8 +38,8 @@ def test_a_vendor_glb_replaces_the_mount_and_keeps_the_glass(tmp_path):
     sources = [geo for geo in item["stack"] if "source" in geo]
     assert len(sources) == 1 and sources[0]["source"].endswith("my_mount.glb")
     assert "mount_km100" not in [geo.get("model") for geo in item["stack"]]
-    glass = [c for c in item["geometry"]["children"] if (c.get("material") or {}).get("preset") == "glass"]
-    assert glass                                                     # the mirror keeps its own glass
+    glass = [geo["model"] for geo in item["stack"] if str(geo.get("model", "")).startswith("glass_")]
+    assert glass == ["glass_mirror_flat_1in"]                        # the mirror keeps its glass in the user's mount
 
 
 def test_a_step_without_the_extra_names_the_install_line(tmp_path, monkeypatch):
@@ -55,7 +55,8 @@ def test_a_metre_z_up_file_lands_at_its_size_and_upright(tmp_path):
 
     box = _box(tmp_path / "box.glb", (0.0254, 0.0508, 0.0762))       # 1 x 2 x 3 in, its 3 in side up
     item = _item(Mirror(center=(0, 0), look=VendorModel(box, units="m", up="+z", stack=False)), "mirror1")
-    (geo,) = item["stack"]
+    geo, glass = item["stack"]                                       # the user's file and the mirror's glass
+    assert glass["model"] == "glass_mirror_flat_1in"
     (node, matrix), = [(g, m) for g, m in nodes(geo, np.eye(4)) if g.get("shape") == "model"]
     lo, hi = model_box(node, matrix)
     assert hi - lo == pytest.approx([10.0, 30.0, 20.0], abs=1e-6)     # 10 units = 1 in; the view's y is up

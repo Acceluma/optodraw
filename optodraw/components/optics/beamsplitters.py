@@ -11,6 +11,7 @@ from optodraw.core.ports import Port
 from optodraw.core.transform import Vec3
 
 from ._shared import (
+    _replica_glass,
     _replica_mount,
     _kinematic_mount,
     _KNOB_STEEL,
@@ -89,7 +90,9 @@ class BeamSplitter(Component):
         """The CAD mount the 3D view puts round this plate: a KM-class mount with its front face on the coating."""
 
         mount = _replica_mount(self, "mirror")
-        return None if mount is None else {"mount": mount, "optic": [-self.thickness / 2.0, 0.0, 0.0]}
+        if mount is None:
+            return None
+        return {"mount": mount, "optic": [-self.thickness / 2.0, 0.0, 0.0], "glass": _replica_glass(self, "plate")}
 
     def geometry_3d(self) -> dict[str, Any]:
         """A round glass plate in the bore of a kinematic mount; the bore and the open middle of the L back
@@ -98,10 +101,14 @@ class BeamSplitter(Component):
         ap, th = self.aperture, self.thickness
         glass = {"color": "#d6ecf7", "opacity": 0.32, "transparent": True, "transmission": 0.6, "ior": 1.5,
                  "roughness": 0.03, "preset": "glass"}
+        hardware = self.hardware()
+        drawn = [] if hardware and hardware["glass"] else [   # the catalogue plate takes the drawn one's place
+            {**_cylinder_along_x(ap * 0.5, th, glass), "role": "glass"},
+            {**_cylinder_along_x(ap * 0.48, max(th * 0.06, 0.03), self._coating(), position=[-th / 2.0, 0.0, 0.0]), "role": "coating"},
+        ]
         children = [
-            _cylinder_along_x(ap * 0.5, th, glass),
-            _cylinder_along_x(ap * 0.48, max(th * 0.06, 0.03), self._coating(), position=[-th / 2.0, 0.0, 0.0]),
-            *([] if self.hardware() else _kinematic_mount(-th / 2.0, ap * 1.4, ap * 0.5)),
+            *drawn,
+            *([] if hardware else _kinematic_mount(-th / 2.0, ap * 1.4, ap * 0.5)),
         ]
         return {"shape": "group", "children": children}
 

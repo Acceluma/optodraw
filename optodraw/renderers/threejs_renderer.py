@@ -472,7 +472,7 @@ class ThreeJsRenderer:
 
         import numpy as np
 
-        from optodraw.hardware.stack import _turn, post_stack, stack
+        from optodraw.hardware.stack import _turn, glass_at, post_stack, stack
         from optodraw.renderers.vector3d_scene import post_point
 
         posted = [i for i in items if i.get("type") == "mesh" and i.get("beamPlane") and i.get("geometry")
@@ -493,12 +493,14 @@ class ThreeJsRenderer:
                 optic = centre + _turn(rotation) @ (np.array(hardware["optic"], dtype=float) * (sx, 1.0, sz))
                 if sx < 0:                               # the coated face turns round: the mount goes behind it
                     rotation = (rotation[0], rotation[1] + math.pi, rotation[2])
+                glass = hardware.get("glass")            # the catalogue glass in the mount: the part draws none
                 if look is not None:
                     own = [look.node(optic, rotation)]
-                    parts = post_stack(look.post_at(optic, rotation), rotation[1], k.board_top, standard) if on_post else []
+                    parts = [glass_at(glass, optic, rotation[1])] if glass else []
+                    parts += post_stack(look.post_at(optic, rotation), rotation[1], k.board_top, standard) if on_post else []
                 else:
-                    parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard)
-                    parts = parts if on_post else parts[:1]          # no post: the mount alone
+                    parts = stack(hardware["mount"], optic, rotation[1], k.board_top, standard, glass=glass)
+                    parts = parts if on_post else parts[:2 if glass else 1]     # no post: the mount and its glass
             elif not on_post:                            # the user's file holds its own post
                 continue
             else:

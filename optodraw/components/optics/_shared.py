@@ -146,6 +146,15 @@ def _replica_mount(part: Any, kind: str) -> str | None:
     return mount_for(kind, float(part.aperture))
 
 
+def _replica_glass(part: Any, kind: str, form: str = "flat", focal: float | None = None) -> str | None:
+    """The catalogue glass the 3D view seats in the part's CAD mount (``optodraw.hardware``), or None: the part
+    keeps drawing its own glass."""
+
+    from optodraw.hardware.stack import glass_for
+
+    return glass_for(kind, float(part.aperture), form, focal)
+
+
 def _kinematic_mount(front: float, side: float, optic_r: float) -> list[dict[str, Any]]:
     """A kinematic mount (KM100 or KM200 silhouette) whose front plate starts at x = ``front``: a square front
     plate of ``side`` with a round bore for an optic of radius ``optic_r`` and one corner chamfered; behind a narrow gap, an

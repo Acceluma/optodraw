@@ -151,10 +151,13 @@ def test_the_ligo_mirrors_hold_their_optics_in_km100_class_mounts_on_posts():
     for item in mirrors:
         models = [geo["model"] for geo in item["stack"]]
         assert models[0] == "mount_km100" and any(m.startswith("post_tr_m_") for m in models), models
-        assert not {"plate", "knob"} & set(_roles(item["geometry"]))          # the drawn mount is gone
-        mount = item["stack"][0]
+        assert not {"plate", "knob", "glass", "coating"} & set(_roles(item["geometry"]))   # drawn mount, glass gone
+        mount, glass = item["stack"][:2]
         placed = Placement(mount["model"], tuple(mount["position"]), tuple(mount["rotation"]))
         assert world_anchor(placed, "optic")[1] == pytest.approx(beam + (item.get("lift") or 0.0))   # at the beam
+        assert glass["model"].startswith(("glass_mirror_", "glass_plate_")), models
+        seated = Placement(glass["model"], tuple(glass["position"]), tuple(glass["rotation"]))
+        assert world_anchor(seated, "optic") == pytest.approx(world_anchor(placed, "optic"), abs=1e-6)
 
 
 def test_a_lens_sits_in_an_lmr_class_mount_and_a_flip_mirror_keeps_its_look():
@@ -205,18 +208,24 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
     from optodraw import Mirror, Scene
     from optodraw.renderers.threejs_renderer import ThreeJsRenderer
 
-    def mount(flip: bool) -> dict:
-        scene = Scene(title="t", width=80, height=60, platform="free_space")
-        mirror = scene.add(Mirror(center=(0, 0)))
-        mirror.flip_horizontal = flip
-        item = next(i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("sid") == "mirror1")
-        return item["stack"][0]
+    from optodraw import Lens
 
-    plain, flipped = mount(False), mount(True)
-    assert plain["model"] == flipped["model"] == "mount_km100"
-    assert flipped["position"][0] == pytest.approx(-plain["position"][0])
-    assert flipped["position"][2] == pytest.approx(-plain["position"][2])
-    assert math.cos(flipped["rotation"][1] - plain["rotation"][1]) == pytest.approx(-1.0)
+    def stack(part, flip: bool) -> list[dict]:
+        scene = Scene(title="t", width=80, height=60, platform="free_space")
+        placed = scene.add(part)
+        placed.flip_horizontal = flip
+        item = next(i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("sid") == part.component_type.lower() + "1")
+        return item["stack"]
+
+    plain, flipped = stack(Mirror(center=(0, 0)), False), stack(Mirror(center=(0, 0)), True)
+    assert plain[0]["model"] == flipped[0]["model"] == "mount_km100"
+    assert flipped[0]["position"][0] == pytest.approx(-plain[0]["position"][0])
+    assert flipped[0]["position"][2] == pytest.approx(-plain[0]["position"][2])
+    for a, b in ((plain[0], flipped[0]), (plain[1], flipped[1])):               # the coated face turns round too
+        assert math.cos(b["rotation"][1] - a["rotation"][1]) == pytest.approx(-1.0)
+    lens, turned = stack(Lens(center=(0, 0), form="plano"), False), stack(Lens(center=(0, 0), form="plano"), True)
+    assert lens[1]["model"].startswith("glass_lens_pcx_")
+    assert math.cos(turned[1]["rotation"][1] - lens[1]["rotation"][1]) == pytest.approx(-1.0)   # the curve faces back
 
 
 @pytest.mark.parametrize("standard", ["metric", "imperial"])

@@ -11,6 +11,7 @@ from optodraw.core.ports import Port
 from optodraw.core.transform import Vec3
 
 from ._shared import (
+    _replica_glass,
     _replica_mount,
     _KNOB_STEEL,
     _MOUNT_ALU,
@@ -114,15 +115,19 @@ class Lens(Component):
         """The CAD mount the 3D view puts round this lens: an LMR-class ring centred on the lens."""
 
         mount = _replica_mount(self, "lens")
-        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0]}
+        if mount is None:
+            return None
+        return {"mount": mount, "optic": [0.0, 0.0, 0.0],
+                "glass": _replica_glass(self, "lens", self.form, self.focal_length)}
 
     def geometry_3d(self) -> dict[str, Any]:
         material = {"color": self.color, "opacity": self.opacity, "transparent": True, "preset": self.material_preset, "roughness": 0.02, "transmission": 0.58, "ior": 1.52}
+        hardware = self.hardware()
 
         # Optic body seated in a machined cell (mounted-asphere / lens-cell look): a fat
         # black ring wraps the glass rim, with a brushed retaining ring on the front.
         # The renderer adds a uniform post to the beam plane.
-        children = [
+        drawn = [
             _cylinder_along_x(self.aperture / 2.0, self.center_thickness * 0.55, material),
             {
                 "shape": "sphere",
@@ -139,7 +144,9 @@ class Lens(Component):
                 "material": material,
             },
         ]
-        if not self.hardware():                    # a CAD mount (hardware) takes the drawn cell's place
+        # the catalogue glass (hardware) takes the drawn glass's place
+        children = [] if hardware and hardware["glass"] else [{**piece, "role": "glass"} for piece in drawn]
+        if not hardware:                           # a CAD mount (hardware) takes the drawn cell's place
             children += [
                 # machined cell: a TRUE ring — the lens edge is seated in its bore, and the
                 # glass is visible from both sides through the opening

@@ -52,6 +52,26 @@ def test_the_page_draws_both_copies_before_it_captures():
     assert json.loads(out)["models"] == 2
 
 
+@needs_chrome
+def test_the_page_draws_cad_glass_as_clear_glass():
+    """A lens's catalogue glass reaches the page as glass: its GLB material, clear (transmission) and at the N-BK7
+    index, not a flat colour."""
+
+    from optodraw import Lens
+
+    scene = Scene(title="lens", width=60, height=40, platform="free_space")
+    scene.add(Lens(center=(0, 0), focal_length=40))
+    capture = {"width": 320, "height": 200, "scale": 1, "background": "light", "engine": "viewer"}
+    html = ThreeJsRenderer(scene, capture=capture).render()
+    probe = ("models.value = JSON.stringify((() => { const out = []; scene.traverse((o) => { if (o.isMesh &&"
+             " o.material && o.material.name === 'glass') out.push([o.material.transmission, o.material.ior]); });"
+             " return out; })());")
+    assert "models.value = JSON.stringify(odModelCount());" in html
+    html = html.replace("models.value = JSON.stringify(odModelCount());", probe)
+    glass = json.loads(run_page(html, width=320, height=200, element="od-models", stage="od-stage"))
+    assert glass and all(t >= 0.9 and i == pytest.approx(1.5168, abs=1e-3) for t, i in glass)
+
+
 def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
     from optodraw.hardware import catalog
 

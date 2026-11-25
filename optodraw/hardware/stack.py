@@ -136,11 +136,21 @@ def choose_post(rise_mm: float, standard: str = "metric") -> tuple[str, float, s
     return None
 
 
+def glass_at(glass: str, optic, yaw: float) -> Placement:
+    """The catalogue glass ``glass`` with its own optic anchor (a coated face, a lens's middle) at ``optic`` (view
+    units), turned by ``yaw`` about the vertical."""
+
+    turn = (0.0, float(yaw), 0.0)
+    anchor = _turn(turn) @ _view(catalog.models()[glass].anchors["optic"].origin)
+    return Placement(glass, tuple(np.array(optic, dtype=float) - anchor), turn)
+
+
 def stack(mount: str, optic, yaw: float, board_top: float, standard: str = "metric",
-          base: str | None = None) -> list[Placement]:
-    """The mount with its optic anchor at ``optic`` (view units), turned by ``yaw`` about the vertical, and under
-    it the post in its holder on the board (on a slotted base or in a clamping fork, by ``base``: "BA1" or "fork").
-    When no holder fits under the mount, a post cut to length stands alone on the board."""
+          base: str | None = None, glass: str | None = None) -> list[Placement]:
+    """The mount with its optic anchor at ``optic`` (view units), turned by ``yaw`` about the vertical, its
+    catalogue ``glass`` seated at the same point, and under it the post in its holder on the board (on a slotted
+    base or in a clamping fork, by ``base``: "BA1" or "fork"). When no holder fits under the mount, a post cut to
+    length stands alone on the board."""
 
     if standard not in HOLDERS:
         raise ValueError(f"standard is one of {', '.join(HOLDERS)}, got {standard!r}")
@@ -149,7 +159,8 @@ def stack(mount: str, optic, yaw: float, board_top: float, standard: str = "metr
     turn = (0.0, float(yaw), 0.0)
     anchor = _turn(turn) @ _view(catalog.models()[mount].anchors["optic"].origin)
     placed = Placement(mount, tuple(np.array(optic, dtype=float) - anchor), turn)
-    return [placed, *post_stack(world_anchor(placed, "post_top"), yaw, board_top, standard, base)]
+    seated = [glass_at(glass, optic, yaw)] if glass else []
+    return [placed, *seated, *post_stack(world_anchor(placed, "post_top"), yaw, board_top, standard, base)]
 
 
 def post_stack(top, yaw: float, board_top: float, standard: str = "metric", base: str | None = None) -> list[Placement]:

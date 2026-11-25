@@ -99,6 +99,11 @@ def test_the_3d_view_picks_a_mount_with_its_part_and_drags_it_along(editor):
                        ".some((p) => { let found = false; p.traverse((o) => { if (o.userData.odModel"
                        " && o.userData.odModel.key === 'mount_km100') found = true; }); return found; }); })()")
     assert picked                                                         # a click on the mount selects the mirror
+    assert "glass_mirror_flat_1in" in _filled(editor)
+    glass = editor.js(f"(() => {{ const w = {FRAME}; return w.__odPickables.filter((p) => p.userData.componentId === '{mid}')"
+                      ".some((p) => { let found = false; p.traverse((o) => { if (o.userData.odModel"
+                      " && o.userData.odModel.key === 'glass_mirror_flat_1in') found = true; }); return found; }); })()")
+    assert glass                                                          # and so does a click on its glass
     moved = editor.js(f"""(async () => {{ const w = {FRAME};
       w.postMessage({{ type: 'optodraw-highlight', id: '{mid}' }}, '*');
       await new Promise((r) => setTimeout(r, 200));

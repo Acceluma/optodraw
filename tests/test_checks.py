@@ -81,9 +81,9 @@ def test_a_chip_part_is_not_checked_like_a_part_on_a_post():
 
 
 def _floating_mirror():
-    from optodraw import Mirror
+    from optodraw import FlipMirror                                   # a mirror that draws its own glass and mount
 
-    class Floating(Mirror):
+    class Floating(FlipMirror):
         def geometry_3d(self):
             geo = super().geometry_3d()
             return {"shape": "group", "children": [geo, {"shape": "box", "width": 1, "height": 1, "depth": 1,
