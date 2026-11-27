@@ -91,14 +91,15 @@
     0.0,
     12.7,
     12.7,
-    9.5
+    15.65
    ],
-   "bytes": 25788,
+   "bytes": 40604,
    "cls": "BA1S-class",
    "glb": "base_ba1s.glb",
    "lod": "base_ba1s.lod.glb",
    "looks": [
-    "anodized_black"
+    "anodized_black",
+    "steel"
    ],
    "sources": [
     "ba1s-in",
@@ -108,8 +109,8 @@
    ],
    "title": "Base, 58.4 x 25.4 x 9.5 mm",
    "triangles": {
-    "glb": 608,
-    "lod": 136
+    "glb": 756,
+    "lod": 284
    }
   },
   "base_ba1s_m": {
@@ -189,14 +190,15 @@
     0.0,
     12.7,
     12.5,
-    10.0
+    15.8
    ],
-   "bytes": 25740,
+   "bytes": 40540,
    "cls": "BA1S/M-class",
    "glb": "base_ba1s_m.glb",
    "lod": "base_ba1s_m.lod.glb",
    "looks": [
-    "anodized_black"
+    "anodized_black",
+    "steel"
    ],
    "sources": [
     "ba1s",
@@ -206,8 +208,8 @@
    ],
    "title": "Base, 58.4 x 25.0 x 10.0 mm",
    "triangles": {
-    "glb": 608,
-    "lod": 136
+    "glb": 756,
+    "lod": 284
    }
   },
   "fork_cf125": {
@@ -231,7 +233,7 @@
     },
     "slot": {
      "origin": [
-      -6.649999999999999,
+      -42.55,
       0.0,
       0.0
      ],
@@ -265,14 +267,14 @@
     }
    },
    "bounds": [
-    -57.0,
+    -70.0,
     -18.15,
     0.0,
-    14.8749,
+    3.8,
     18.15,
-    11.2
+    13.0
    ],
-   "bytes": 33572,
+   "bytes": 92924,
    "cls": "CF125-class",
    "glb": "fork_cf125.glb",
    "lod": "fork_cf125.lod.glb",
@@ -283,12 +285,15 @@
     "cf125",
     "cf125-slot",
     "cf125-shape",
+    "cf125-opening",
+    "cf125-cbore",
+    "cap-screws",
     "m6-clearance"
    ],
    "title": "Clamping fork",
    "triangles": {
-    "glb": 776,
-    "lod": 224
+    "glb": 2172,
+    "lod": 608
    }
   },
   "glass_lens_bcv_0p5in_f50": {
@@ -2488,12 +2493,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     25.4
    ],
-   "bytes": 110004,
+   "bytes": 122036,
    "cls": "PH1-class",
    "glb": "holder_ph_1in.glb",
    "lod": "holder_ph_1in.lod.glb",
@@ -2510,8 +2515,8 @@
    ],
    "title": "Post holder, 25.4 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 528
+    "glb": 3096,
+    "lod": 756
    }
   },
   "holder_ph_1p5in": {
@@ -2605,12 +2610,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     38.1
    ],
-   "bytes": 109300,
+   "bytes": 120816,
    "cls": "PH1.5-class",
    "glb": "holder_ph_1p5in.glb",
    "lod": "holder_ph_1p5in.lod.glb",
@@ -2627,8 +2632,8 @@
    ],
    "title": "Post holder, 38.1 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 504
+    "glb": 3096,
+    "lod": 716
    }
   },
   "holder_ph_2in": {
@@ -2722,12 +2727,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     50.8
    ],
-   "bytes": 108580,
+   "bytes": 119936,
    "cls": "PH2-class",
    "glb": "holder_ph_2in.glb",
    "lod": "holder_ph_2in.lod.glb",
@@ -2744,8 +2749,8 @@
    ],
    "title": "Post holder, 50.8 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 480
+    "glb": 3096,
+    "lod": 686
    }
   },
   "holder_ph_3in": {
@@ -2839,12 +2844,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     76.2
    ],
-   "bytes": 108128,
+   "bytes": 118528,
    "cls": "PH3-class",
    "glb": "holder_ph_3in.glb",
    "lod": "holder_ph_3in.lod.glb",
@@ -2861,8 +2866,8 @@
    ],
    "title": "Post holder, 76.2 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 464
+    "glb": 3096,
+    "lod": 640
    }
   },
   "holder_ph_4in": {
@@ -2956,12 +2961,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     101.6
    ],
-   "bytes": 107648,
+   "bytes": 117784,
    "cls": "PH4-class",
    "glb": "holder_ph_4in.glb",
    "lod": "holder_ph_4in.lod.glb",
@@ -2978,8 +2983,8 @@
    ],
    "title": "Post holder, 101.6 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 448
+    "glb": 3096,
+    "lod": 616
    }
   },
   "holder_ph_m_100": {
@@ -3073,12 +3078,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     100.0
    ],
-   "bytes": 107624,
+   "bytes": 117764,
    "cls": "PH100/M-class",
    "glb": "holder_ph_m_100.glb",
    "lod": "holder_ph_m_100.lod.glb",
@@ -3095,8 +3100,8 @@
    ],
    "title": "Post holder, 100 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 448
+    "glb": 3096,
+    "lod": 616
    }
   },
   "holder_ph_m_20": {
@@ -3190,12 +3195,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     20.0
    ],
-   "bytes": 110548,
+   "bytes": 122620,
    "cls": "PH20/M-class",
    "glb": "holder_ph_m_20.glb",
    "lod": "holder_ph_m_20.lod.glb",
@@ -3212,8 +3217,8 @@
    ],
    "title": "Post holder, 20 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 548
+    "glb": 3096,
+    "lod": 776
    }
   },
   "holder_ph_m_30": {
@@ -3307,12 +3312,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     30.0
    ],
-   "bytes": 109780,
+   "bytes": 121548,
    "cls": "PH30/M-class",
    "glb": "holder_ph_m_30.glb",
    "lod": "holder_ph_m_30.lod.glb",
@@ -3329,8 +3334,8 @@
    ],
    "title": "Post holder, 30 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 520
+    "glb": 3096,
+    "lod": 742
    }
   },
   "holder_ph_m_40": {
@@ -3424,12 +3429,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     40.0
    ],
-   "bytes": 109268,
+   "bytes": 120780,
    "cls": "PH40/M-class",
    "glb": "holder_ph_m_40.glb",
    "lod": "holder_ph_m_40.lod.glb",
@@ -3446,8 +3451,8 @@
    ],
    "title": "Post holder, 40 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 504
+    "glb": 3096,
+    "lod": 714
    }
   },
   "holder_ph_m_50": {
@@ -3541,12 +3546,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     50.0
    ],
-   "bytes": 108548,
+   "bytes": 119904,
    "cls": "PH50/M-class",
    "glb": "holder_ph_m_50.glb",
    "lod": "holder_ph_m_50.lod.glb",
@@ -3563,8 +3568,8 @@
    ],
    "title": "Post holder, 50 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 480
+    "glb": 3096,
+    "lod": 686
    }
   },
   "holder_ph_m_75": {
@@ -3658,12 +3663,12 @@
    "bounds": [
     -12.5,
     -12.5,
-    -0.0,
+    0.0,
     22.5,
     12.5,
     75.0
    ],
-   "bytes": 108204,
+   "bytes": 118552,
    "cls": "PH75/M-class",
    "glb": "holder_ph_m_75.glb",
    "lod": "holder_ph_m_75.lod.glb",
@@ -3680,8 +3685,8 @@
    ],
    "title": "Post holder, 75 mm",
    "triangles": {
-    "glb": 3032,
-    "lod": 468
+    "glb": 3096,
+    "lod": 640
    }
   },
   "iris_sm1d12d": {
@@ -3997,12 +4002,12 @@
    "bounds": [
     -0.0,
     -8.9,
-    0.0,
+    -0.0,
     7.6,
     8.9,
     24.9
    ],
-   "bytes": 86848,
+   "bytes": 143604,
    "cls": "LMR05-class",
    "glb": "mount_lmr05.glb",
    "lod": "mount_lmr05.lod.glb",
@@ -4016,8 +4021,8 @@
    ],
    "title": "Lens mount, 1/2 in",
    "triangles": {
-    "glb": 2216,
-    "lod": 568
+    "glb": 3512,
+    "lod": 1044
    }
   },
   "mount_lmr1": {
@@ -4060,12 +4065,12 @@
    "bounds": [
     -0.0,
     -15.25,
-    0.0,
+    -0.0,
     10.2,
     15.25,
     37.35
    ],
-   "bytes": 88532,
+   "bytes": 148664,
    "cls": "LMR1-class",
    "glb": "mount_lmr1.glb",
    "lod": "mount_lmr1.lod.glb",
@@ -4081,8 +4086,8 @@
    ],
    "title": "Lens mount, 1 in",
    "triangles": {
-    "glb": 2216,
-    "lod": 624
+    "glb": 3592,
+    "lod": 1132
    }
   },
   "mount_lmr2": {
@@ -4125,12 +4130,12 @@
    "bounds": [
     -0.0,
     -27.95,
-    0.0,
+    -0.0,
     12.7,
     27.95,
     62.35
    ],
-   "bytes": 90456,
+   "bytes": 153392,
    "cls": "LMR2-class",
    "glb": "mount_lmr2.glb",
    "lod": "mount_lmr2.lod.glb",
@@ -4144,8 +4149,8 @@
    ],
    "title": "Lens mount, 2 in",
    "triangles": {
-    "glb": 2232,
-    "lod": 672
+    "glb": 3664,
+    "lod": 1216
    }
   },
   "post_tr_0p5in": {

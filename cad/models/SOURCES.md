@@ -37,7 +37,7 @@ yet; it is listed for review and replaced when its source is read.
 | lmr1-tap | LMR1 lens mount | 8-32 tap in the flat base, in from the face | 5.1 | LMR1 drawing 0001-E0W | 2026-11-23 | sourced |
 | lmr1-flat | LMR1 lens mount | width of the flat base | 16.0 | scaled from the LMR1 drawing; not dimensioned | 2026-11-23 | estimated |
 | cf125 | CF125 clamping fork | length; prong width; thickness; opening | 73.8; 36.3; 11.2; 26.0 | Thorlabs CF125 drawing CF125-E0W, https://media.thorlabs.com/globalassets/items/c/cf/cf1/cf125/CF125-E0W.pdf | 2026-11-23 | sourced |
-| cf125-slot | CF125 clamping fork | slot from 31.5 to 43.2 mm of the far end, counterbored for an M6 cap screw | 31.5, 43.2 | CF125 drawing CF125-E0W | 2026-11-23 | sourced |
+| cf125-slot | CF125 clamping fork | the slot's end centres from the rounded far end: 43.2 less 31.5, and 43.2; counterbored for an M6 cap screw | 11.7, 43.2 | CF125 drawing CF125-E0W (1.70 in to the upper centre, 1.24 in between the centres); read again 2026-11-26, it was 31.5 from the wrong end | 2026-11-26 | sourced |
 | km05 | KM05 mount | front outline; optic centre from the bottom and the side | 29.5; 14.7 | Thorlabs KM05 drawing 2177-E0W, https://media.thorlabs.com/globalassets/items/k/km/km0/km05/2177-E0W.pdf | 2026-11-23 | sourced |
 | km05-bore | KM05 mount | optic bore diameter, depth; clear aperture | 13.0, 5.3; 11.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
 | km05-depth | KM05 mount | plate stack; depth with the screws; screw reach | 12.6; 18.9; 7.9 | KM05 drawing 2177-E0W | 2026-11-23 | sourced |
@@ -65,7 +65,8 @@ yet; it is listed for review and replaced when its source is read.
 | post-top-depth | TR-series post | depth of the tapped hole at the top | 6.0 | not on the drawing | 2026-11-23 | estimated |
 | post-chamfer | TR-series post | chamfer at each end | 0.5 | not dimensioned on the drawing | 2026-11-23 | estimated |
 | ph-knob | PH post holder | thumbscrew knob thickness; shaft diameter | 6.0; 5.0 | not dimensioned on the drawing | 2026-11-23 | estimated |
-| cf125-shape | CF125 clamping fork | handle width; opening centre from the prong end | 22.0; 16.8 | scaled from the CF125 drawing | 2026-11-23 | estimated |
+| cf125-shape | CF125 clamping fork | handle width at the rounded far end | 22.0 | scaled from the CF125 drawing | 2026-11-26 | estimated |
+| cf125-opening | CF125 clamping fork | the opening's centre from the prong tips (0.15 in) | 3.8 | CF125 drawing CF125-E0W | 2026-11-26 | sourced |
 | km-knob | KM-class mounts | adjuster knob diameter; its length is the depth less the plate stack and the screw reach | 9.5 | KM100 drawing 6628-E0W side view, measured off the figure | 2026-11-25 | estimated |
 | km-plates | KM-class mounts | the gap between the front and back plates of the KM100 | 1.0 | not dimensioned on the KM100 drawing (a thin line in its side view) | 2026-11-25 | estimated |
 | km-post-hole-x | KM05, KM200 mounts | the post hole in the middle of the back plate (KM100: 16.0, in its back plate) | middle | KM05 drawing 2177-E0W bottom view shows the 8-32 hole in the back plate; KM200 not dimensioned | 2026-11-25 | estimated |
@@ -93,3 +94,9 @@ yet; it is listed for review and replaced when its source is read.
 | km-adjuster-thread | KM100, KM200 mounts | 1/4-80 adjuster screw, major diameter 0.25 in | 6.35 | KM100 and KM200 drawings name the thread | 2026-11-25 | sourced |
 | km-shape | KM-class mounts | corner radius, spring slot length, slot width, slot centre in from the ear: fractions of the body square | 0.08; 0.29; 0.1; 0.08 | measured off the KM100 drawing's front view (slots about 17 x 4.5 mm) | 2026-11-25 | estimated |
 | km-setscrew | KM-class mounts | 8-32 nylon-tipped setscrew that holds the optic, major diameter 0.164 in | 4.17 | KM100 drawing 6628-E0W names it | 2026-11-25 | sourced |
+| lmr-shape | LMR-class lens mounts | the teardrop: the ring and its straight sides down to the flat foot; the edge chamfer | 0.5 | the outline from the LMR05, LMR1, LMR2 drawings (front views); the chamfer is not dimensioned | 2026-11-26 | estimated |
+| sm-retaining-ring | SM05, SM1, SM2 retaining rings | thickness; inner diameter over the clear aperture (LMR1: 23.7 over 22.9); fit in the thread; set back from the face; spanner slot width and depth | 2.0; 0.8; 0.05; 0.3; 1.5, 1.0 | the 0.8 from the LMR1 drawing (section A-A, 23.7); the others not dimensioned | 2026-11-26 | estimated |
+| ph-socket | PH post holders | the thumbscrew's hex socket across flats; its depth | 5.0; 3.0 | PH50/M drawing 23132-E0W names the 5 mm hex socket; the depth is not dimensioned | 2026-11-26 | sourced |
+| ph-chamfer | PH post holders | chamfer at the top rim; at the bottom rim and the bore mouth | 0.8; 0.5 | scaled from the PH50/M drawing views; not dimensioned | 2026-11-26 | estimated |
+| cap-screws | BA1S-class bases, CF125-class forks | socket head cap screw: head diameter, head height, thread (M6: 10, 6, 6; 1/4-20: 0.375 in, 0.25 in, 0.25 in) | see `posts.py` | ISO 4762 (M6) and ASME B18.3 (1/4-20) socket head cap screw tables | 2026-11-26 | sourced |
+| cf125-cbore | CF125 clamping fork | counterbore of the slot: width, depth | 12.0; 4.0 | the drawing names it (for the cap screw and a washer) but gives no size | 2026-11-26 | estimated |

@@ -67,17 +67,42 @@ def test_a_km_mount_has_its_plates_pivot_springs_and_adjusters(key, outline, dep
     """A KM-class mount at its drawing's size (the outline across its two adjuster ears, the depth to the adjuster
     ends), built of its real pieces: not a block."""
 
-    import json
-    import struct
-
     entry = catalog.models()[key]
     x0, y0, z0, x1, y1, z1 = entry.bounds
     assert (x1 - x0, y1 - y0, z1 - z0) == pytest.approx((depth, outline, outline), abs=0.3)
-    data = entry.path("glb").read_bytes()
-    names = [n.get("name", "").rsplit("/", 1)[-1] for n in json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])["nodes"]]
+    names = _pieces(entry)
     for piece, count in (("front", 1), ("back", 1), ("pivot", 1), ("spring", 2), ("adjuster", 2), ("setscrew", 1)):
         assert names.count(piece) == count, (key, piece, names)
     assert "anodized_black" in entry.looks and {"brass", "steel"} & set(entry.looks)
+
+
+def _pieces(entry, kind: str = "glb") -> list[str]:
+    """The names of a model's pieces: its GLB nodes, each by the last part of its path."""
+
+    import json
+    import struct
+
+    data = entry.path(kind).read_bytes()
+    gltf = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
+    return [node.get("name", "").rsplit("/", 1)[-1] for node in gltf["nodes"]]
+
+
+def test_lens_mounts_holders_and_bases_show_their_retaining_ring_thumbscrew_and_screw():
+    """An LMR-class mount is its teardrop with the retaining ring in its thread; a post holder has its own
+    thumbscrew; a base and a clamping fork hold their cap screw; a post is steel. The light mesh has each piece."""
+
+    models = catalog.models()
+    for key in ("mount_lmr05", "mount_lmr1", "mount_lmr2"):
+        assert _pieces(models[key]).count("retaining_ring") == 1, (key, _pieces(models[key]))
+    x0, y0, z0, x1, y1, z1 = models["mount_lmr1"].bounds
+    assert (x1 - x0, y1 - y0, z1 - z0) == pytest.approx((10.2, 30.5, 37.3), abs=0.1)      # the LMR1 drawing
+    for key, entry in models.items():
+        if key.startswith("holder_ph_"):
+            assert "thumbscrew" in _pieces(entry) and "thumbscrew" in _pieces(entry, "lod"), key
+        if key.startswith(("base_ba1s", "fork_")):
+            assert "screw" in _pieces(entry), key
+        if key.startswith("post_tr_"):
+            assert entry.looks == ("steel",), key
 
 
 def test_the_glb_reader_gives_the_cells_bounds_and_triangles():

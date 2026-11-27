@@ -54,6 +54,9 @@ LMR1_TAP = 5.1                                      # src: lmr1-tap
 LMR1_FLAT = 16.0                                    # src: lmr1-flat
 LMR2 = (55.9, 34.4, 12.7, 48.3, 51.7, 5.6)          # src: lmr2
 LMR05_FLAT, LMR2_FLAT = 9.3, 25.0                   # src: lmr-flat
+LMR_CHAMFER = 0.5                                   # src: lmr-shape
+RING_T, RING_ID_OVER, RING_FIT, RING_SINK = 2.0, 0.8, 0.05, 0.3     # src: sm-retaining-ring
+SPANNER_W, SPANNER_D = 1.5, 1.0                     # src: sm-retaining-ring
 
 SM1_MAJOR = 26.29                                   # src: sm1-thread
 SM1_MINOR = 25.60                                   # src: sm1-minor
@@ -200,20 +203,41 @@ def kinematic(width, centre, body, inset, front_t, gap, stack, depth, reach, bor
     return bd.Compound(children=pieces, label="mount")
 
 
-def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
-    """A ring round the optic on a flat foot: the threaded bore (``bore``, the thread's minor diameter, which the
-    lens slips into) behind a lip of ``clear`` aperture at the front, the tapped hole in the foot."""
+def _teardrop(od: float, centre: float, flat: float):
+    """An LMR-class outline in the y-z plane: the ring of ``od`` round the optic at ``centre`` and its straight sides
+    down to the flat foot of width ``flat`` on z = 0 (the hull of the two)."""
 
-    ring = bd.Pos(thick / 2, 0, centre) * bd.Rot(0, 90, 0) * bd.Cylinder(od / 2, thick)
-    foot_h = centre
-    foot = bd.Pos(thick / 2, 0, foot_h / 2) * bd.Box(thick, flat, foot_h)
-    body = ring + foot
-    body -= bd.Pos(lip + (thick - lip) / 2, 0, centre) * bd.Rot(0, 90, 0) * bd.Cylinder(bore / 2, thick - lip)
-    body -= bd.Pos(lip / 2, 0, centre) * bd.Rot(0, 90, 0) * bd.Cylinder(clear / 2, lip)
-    body -= bd.Pos(tap_x, 0, 0) * bd.Cylinder(N8_32_MINOR / 2, TAP_DEPTH,
-                                           align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    body.label = "mount"
-    return look(body, "anodized_black")
+    r, half = od / 2, flat / 2
+    reach = math.hypot(half, centre)
+    turn = math.atan2(-centre, half) + math.acos(r / reach)          # the right side's tangent point on the ring
+    ty, tz = r * math.cos(turn), centre + r * math.sin(turn)
+    with bd.BuildSketch(bd.Plane.YZ) as sketch:
+        with bd.Locations((0.0, centre)):
+            bd.Circle(r)
+        bd.Polygon((-half, 0.0), (half, 0.0), (ty, tz), (0.0, centre), (-ty, tz), align=None)
+    return sketch.sketch
+
+
+def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
+    """An LMR-class lens mount as its drawing shows it: the teardrop body (the ring and its sides down to the flat
+    foot) with chamfered edges, the threaded bore (``bore``, the thread's minor diameter) behind a lip of ``clear``
+    aperture at the front, the tapped hole in the foot, and the retaining ring in the thread at the back, with its
+    two spanner slots."""
+
+    body = bd.extrude(_teardrop(od, centre, flat), amount=thick)
+    outer = [e for e in body.edges() if abs(e.center().X - thick / 2) > thick / 2 - 1e-6]
+    body = bd.chamfer(outer, LMR_CHAMFER)
+    body -= _along_x(bd.Cylinder(bore / 2, thick - lip, align=_BASE), lip, 0.0, centre)
+    body -= _along_x(bd.Cylinder(clear / 2, lip, align=_BASE), 0.0, 0.0, centre)
+    body -= bd.Pos(tap_x, 0, 0) * bd.Cylinder(N8_32_MINOR / 2, TAP_DEPTH, align=_BASE)
+    body.label = "body"
+    ring = bd.Cylinder(bore / 2 - RING_FIT, RING_T, align=_BASE) - bd.Cylinder((clear + RING_ID_OVER) / 2, RING_T,
+                                                                             align=_BASE)
+    for side in (1, -1):                                  # the spanner slots, top and bottom of the inner edge
+        ring -= bd.Pos(0, side * (clear + RING_ID_OVER) / 2, RING_T / 2) * bd.Box(SPANNER_W, 2 * SPANNER_D, RING_T)
+    ring = _along_x(ring, thick - RING_T - RING_SINK, 0.0, centre)
+    ring.label = "retaining_ring"
+    return bd.Compound(children=[look(body, "anodized_black"), look(ring, "anodized_black")], label="mount")
 
 
 def tube():
