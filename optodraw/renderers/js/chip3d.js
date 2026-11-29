@@ -485,7 +485,7 @@ class ChipView extends EventTarget {
     this.box = null;
     this.solo = null;
     this.hidden = new Set();
-    this.stopped = new Set(); // the keys a Stop left unbuilt: built again only when a call names one
+    this.stopped = new Set(); // the keys a Stop left unbuilt: built again when a call names one or asks for an area
     this.noHeight = [];
     this.guessed = false;
     this.cover = [];
@@ -679,9 +679,16 @@ class ChipView extends EventTarget {
   refresh() {
     if (!this.chip) return this.idle();
     for (const mesh of this.chipGroup.children) mesh.visible = this.shown(mesh.userData.key);
-    if (this.missing().some((key) => !this.building.has(key))) this.build();
-    else if (!this.fitted && !this.controller) this.fit();
-    else this.draw();
+    if (this.missing().some((key) => !this.building.has(key))) {
+      this.build();
+    } else {
+      if (!this.controller && BUSY.has(this.state)) { // a build was replaced and nothing is left to make
+        this.setState("ready");
+        this.settle();
+      }
+      if (!this.fitted && !this.controller) this.fit();
+      else this.draw();
+    }
     this.showStatus();
     return this.idle();
   }
@@ -868,6 +875,7 @@ class ChipView extends EventTarget {
     this.controller = null;
     this.building = new Set();
     disposeMeshes([...this.chipGroup.children]);
+    this.stopped = new Set(); // a new area is a new request: an earlier Stop does not hold its layers back
     this.box = box ? [...box] : null;
     this.fitted = false; // the next build, or refresh, frames the box or the whole chip again
     return this.refresh();

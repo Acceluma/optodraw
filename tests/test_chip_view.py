@@ -165,6 +165,13 @@ _DRIVE = """const view = mountChipView(root, options);
   } catch (err) {
     out.truncated = String(err.message);
   }
+  // a second view: every layer with a height hidden and a box asked during its first build leaves nothing to make
+  const second = mountChipView(document.body.appendChild(document.createElement("div")), options);
+  second.setSolo("99/0");
+  await second.showBox(BOX);
+  const late = new Promise((resolve) => setTimeout(() => resolve(false), 500));
+  const settled = await Promise.race([second.ready.then(() => true), late]);
+  out.second = { state: second.state, settled };
   capture(out);
 """
 
@@ -197,6 +204,7 @@ def test_the_count_the_box_and_hide_match_what_is_built(tmp_path):
         assert box[0] - 1e-3 <= xmin and xmax <= box[2] + 1e-3 and -box[3] - 1e-3 <= zmin and zmax <= -box[1] + 1e-3
     assert "47/0" not in out["hidden"] and out["shown"] == boxed["info"]["layers"]
     assert "truncated" in out["truncated"]
+    assert out["second"] == {"state": "ready", "settled": True}           # never left in "building"
 
 
 @needs_chrome
