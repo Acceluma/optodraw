@@ -33,6 +33,15 @@ def test_a_gdsfactory_layer_stack_gives_the_same_heights_and_materials():
     from gdsfactory.gpdk import LAYER_STACK
 
     _assert_same_on_shared_layers(_shape("gdsfactory_generic"), _shape(LAYER_STACK))
+    assert not {"22/0", "23/0", "26/0"} & set(_shape(LAYER_STACK))     # no slab layers the stack does not hold
+
+
+def test_an_object_that_is_no_stack_is_refused():
+    class NoStack:
+        layers = {}
+
+    with pytest.raises(TypeError, match="NoStack"):
+        stack_json(NoStack())
 
 
 def test_a_lyp_gives_colours_and_guessed_heights(tmp_path):
@@ -41,7 +50,8 @@ def test_a_lyp_gives_colours_and_guessed_heights(tmp_path):
     assert text.count("<visible>true</visible>") > 1
     (tmp_path / "s.lyp").write_text(text.replace("<visible>true</visible>", "<visible>false</visible>", 1))
     out = stack_json(tmp_path / "s.lyp")
-    assert out["heights"] == "guessed" and out["layers"]["1/0"]["zmin"] is None
+    assert out["heights"] == "guessed"
+    assert all(v["zmin"] is None and v["thickness"] is None for v in out["layers"].values())
     assert [v["visible"] for v in out["layers"].values()].count(False) == 1      # a hidden layer stays listed
     assert out["layers"]["1/0"]["color"].lower() == styles[(1, 0)]["color"].lower()
 
@@ -51,6 +61,7 @@ def test_a_layer_without_height_stays_null_and_materials_come_from_the_catalogue
                       "41/0": {"zmin": 1.0, "thickness": 0.5, "material": "Aluminum"}, (49, 0): {"name": "M1"}})
     assert out["heights"] == "stack" and out["layers"]["99/0"]["thickness"] is None
     assert [out["layers"][k]["material"] for k in ("41/0", "49/0", "99/0")] == ["aluminum", "aluminum", None]
+    assert out["materials"].keys() == {"silicon", "aluminum"} and out["layers"]["99/0"]["opacity"] == 1.0
     cat = material_catalog()["silicon"]
     assert out["materials"]["silicon"] == {k: cat[k] for k in ("color", "metalness", "roughness") if k in cat} | {
         k: cat[k] for k in ("opacity", "transmission", "ior") if k in cat}

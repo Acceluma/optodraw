@@ -45,7 +45,9 @@ def stack_json(stack: Any = None) -> dict[str, Any] | None:
     elif isinstance(stack, Mapping):
         styles = stack
     elif hasattr(stack, "layers"):                                   # a gdsfactory LayerStack
-        styles = get_gdsfactory_layer_styles(layer_stack=stack)
+        styles = get_gdsfactory_layer_styles(layer_stack=stack, aux_layer_depths={})     # only its own layers
+        if not styles:
+            raise TypeError(f"stack_json: a {type(stack).__name__} holds no gdsfactory layer levels")
     else:
         raise TypeError(f"stack_json: a {type(stack).__name__} is not a layer stack")
 
