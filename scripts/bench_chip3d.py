@@ -20,6 +20,8 @@ import contextlib
 import datetime
 import json
 import platform
+import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -54,6 +56,22 @@ def power_source() -> str:
     return "ac" if "'AC Power'" in text else "battery" if "'Battery Power'" in text else "unknown"
 
 
+def machine() -> str:
+    """The processor's name ("Apple M2") on macOS, else the machine type; never a host name."""
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            name = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                  timeout=10).stdout.strip()
+            if name:
+                return name
+    return platform.machine()
+
+
+def scrub(text: str) -> str:
+    """``text`` with every absolute path cut to its last part, so an error names no user and no folder."""
+    return re.sub(r"(?<![\w.~])(?:/[^\s'\":,;()]+)+", lambda found: Path(found.group()).name, text)
+
+
 def level(gds: Path, tolerance: float) -> dict[str, Any]:
     """The cost and the size of one pack of ``gds`` at ``tolerance`` um: one timed ``chip_pack`` call, which reads
     the file again."""
@@ -68,7 +86,8 @@ def level(gds: Path, tolerance: float) -> dict[str, Any]:
 def load_page(page: Path, browser: str, picture: Path | None) -> dict[str, Any]:
     """One load of ``page`` in a fresh headless browser with a fresh profile: the page's capture (``ok`` false with
     an ``error`` when none comes in ``TIMEOUT``), and a screenshot saved to ``picture`` when one is given."""
-    with tempfile.TemporaryDirectory(prefix="od_bench_") as profile:
+    # a browser helper may still write its profile while the folder goes
+    with tempfile.TemporaryDirectory(prefix="od_bench_", ignore_cleanup_errors=True) as profile:
         pipe = _Pipe(browser, Path(profile), *SIZE)
         try:
             target = pipe.call("Target.createTarget", {"url": "about:blank"})["targetId"]
@@ -86,8 +105,9 @@ def load_page(page: Path, browser: str, picture: Path | None) -> dict[str, Any]:
                     value = reply.get("result", {}).get("value") or ""
             if value and picture is not None:
                 time.sleep(0.5)
-                shot = pipe.call("Page.captureScreenshot", {"format": "png"}, session)["data"]
-                picture.write_bytes(base64.b64decode(shot))
+                with contextlib.suppress(TimeoutError, RuntimeError):      # no picture does not lose the capture
+                    shot = pipe.call("Page.captureScreenshot", {"format": "png"}, session)["data"]
+                    picture.write_bytes(base64.b64decode(shot))
         finally:
             pipe.close()
     return json.loads(value) if value else {"ok": False, "error": f"no capture in {TIMEOUT:g} s"}
@@ -97,7 +117,9 @@ def bench(record: dict[str, Any], gds: Path, stack: Any, args: argparse.Namespac
     """Fill ``record`` for the chip ``gds``: its packs, the size of its page, and the page's capture over
     ``args.rounds`` loads (the median times and every round's first picture time)."""
     record["gds_bytes"] = gds.stat().st_size
+    start = time.perf_counter()
     packs = chip_packs(gds)                                 # cached on the path: chip_html below reuses these packs
+    record["packs_seconds"] = round(time.perf_counter() - start, 3)     # what a page build pays: every level tried
     head = read_chip_pack(packs["overview"])
     record.update(overview=head["tolerance_um"], over_budget=head["over_budget"])
     if "detail" in packs:
@@ -112,7 +134,8 @@ def bench(record: dict[str, Any], gds: Path, stack: Any, args: argparse.Namespac
             picture = args.out / f"{record['name']}.png" if n == args.rounds - 1 else None
             capture = load_page(page, browser, picture)
             if not capture.get("ok"):
-                record["error"] = str(capture.get("error") or f"the page stopped in the state {capture.get('state')}")
+                record["error"] = scrub(str(capture.get("error")
+                                            or f"the page stopped in the state {capture.get('state')}"))
                 return
             captures.append(capture)
     record["ms"] = {key: statistics.median(c["ms"][key] for c in captures)
@@ -123,19 +146,20 @@ def bench(record: dict[str, Any], gds: Path, stack: Any, args: argparse.Namespac
 
 
 def write(results: dict[str, Any], out: Path) -> None:
-    """``results`` as ``out/results.json``, its paths relative to ``out`` and the home folder as ~, so the file names
-    no user. The file is replaced whole, so a stop during the write keeps the last one."""
-    text = json.dumps(results, indent=2).replace(str(out.resolve()) + "/", "").replace(str(Path.home()), "~")
+    """``results`` as ``out/results.json``. The file is replaced whole, so a stop during the write keeps the last
+    one. It holds no path: a record's only free text is its error, which ``scrub`` cut."""
+    text = json.dumps(results, indent=2)
     temp = out / "results.json.tmp"
     temp.write_text(text + "\n", encoding="utf-8")
     temp.replace(out / "results.json")
 
 
 def summary(record: dict[str, Any]) -> str:
-    """One progress line: the name, the overview level and its pack seconds, the page size, the first picture time."""
+    """One progress line: the name, the overview level, the seconds for all its packs, the page size, the first
+    picture time."""
     parts = [record["name"]]
     if "levels" in record:
-        parts.append(f"overview {record['overview']:g} um, pack {record['levels'][-1]['seconds']:.2f} s")
+        parts.append(f"overview {record['overview']:g} um, packs {record['packs_seconds']:.2f} s")
     if "page_bytes" in record:
         parts.append(f"page {record['page_bytes'] / 1e6:.1f} MB")
     parts.append(f"first picture {record['ms']['page']:.0f} ms from page start" if record["ok"]
@@ -156,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--theme", choices=("dark", "light"), default="dark")
     parser.add_argument("--rounds", type=int, default=3, help="page loads a chip; the times are their median")
     args = parser.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))    # a stopped run still removes its dense chip and folders
     for path in args.gds or []:
         if not path.is_file():
             parser.error(f"--gds: no file {path}")
@@ -168,6 +193,12 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--stack: {error}")
     if min(args.modes) < 2 or args.dense_points < 1 or args.rounds < 1:
         parser.error("--modes needs 2 or more; --dense-points and --rounds need 1 or more")
+    names = [path.stem for path in args.gds] if args.gds else args.modes
+    if len(set(names)) != len(names):
+        parser.error("two chips with one name (the same file stem or --modes value): each needs its own picture")
+    browser = find_chrome(required=False)
+    if not browser:
+        parser.error("no Chrome, Chromium or Edge found for the page loads")
 
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -181,11 +212,10 @@ def main(argv: list[str] | None = None) -> int:
             cells = max(1, round(args.dense_points / (4 * TAPER_POINTS)))
             jobs.append(("dense", lambda: dense_chip_gds(dense, cells=cells, copies=6, tapers_per_cell=4), None))
 
-    browser = find_chrome()
     power = power_source()
     if power == "battery":
         print("on battery power: browser times may be high", file=sys.stderr)
-    results: dict[str, Any] = {"machine": platform.machine(), "power": power, "chrome": Path(browser).name,
+    results: dict[str, Any] = {"machine": machine(), "power": power, "chrome": Path(browser).name,
                                "date": datetime.date.today().isoformat(), "chips": []}
     try:
         for name, make, stack in jobs:
@@ -195,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 bench(record, make(), stack, args, browser)
             except Exception as error:                         # a chip that fails is recorded; the next one runs
-                record["error"] = f"{type(error).__name__}: {error}"
+                record["error"] = scrub(f"{type(error).__name__}: {error}")
             write(results, out)
             print(summary(record), flush=True)
     finally:
