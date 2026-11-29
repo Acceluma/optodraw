@@ -1,0 +1,746 @@
+// chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) and a layer stack
+// (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, guessStack, guessLayer, triangleCount) are
+// pure; buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the view in a page.
+// Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after rotateX(-PI / 2).
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+export const GDS_PALETTE = ["#0b7285", "#f08c6d", "#d4af37", "#5c7cfa", "#2b8a3e", "#e8590c", "#c2255c", "#495057"];
+
+const TRIANGLE_BUDGET = 8_000_000;
+const GUESS_STEP = 0.3;
+const GUESS_THICKNESS = 0.22;
+const ISOMETRIC = new THREE.Vector3(0.75, 0.62, 1.0).normalize(); // the 3D page's isometric camera
+const FILL_SHARE = 0.85; // the start view: the chip's projected box fills this share of the canvas's limiting axis
+// The 3D page's light: the key, fill and rim lights of its "studio" preset (threejs_renderer.py
+// _LIGHTING_PRESET_CONFIGS), each placed along its direction at the chip's size.
+const LIGHTS = [
+  { color: 0xffffff, intensity: 1.8, direction: [30, 50, 40] },
+  { color: 0xfff6e8, intensity: 1.0, direction: [-20, 25, -20] },
+  { color: 0xdde9ff, intensity: 0.65, direction: [10, 18, 32] },
+];
+// Backgrounds: the 3D page's dark world and the editor's canvas (app.css --canvas-bg). The hemisphere, ambient,
+// exposure and room map strength are the 3D page's WORLDS.dark and WORLDS.light, which its applyWorld sets over the
+// preset's values.
+const THEMES = {
+  dark: { background: "#13171c", text: "#aab6c4", panel: "#1b2027", line: "#3a434f", ink: "#f3f6fa",
+          hemiSky: "#aab6c4", hemiGround: "#0d1014", hemi: 0.62, ambient: "#9fb0c4", ambientIntensity: 0.36,
+          env: 0.5, exposure: 1.28 },
+  light: { background: "#f5f7fb", text: "#586173", panel: "#ffffff", line: "#e6e9f0", ink: "#141b2d",
+           hemiSky: "#ffffff", hemiGround: "#d8dee6", hemi: 0.6, ambient: "#ffffff", ambientIntensity: 0.3,
+           env: 0.4, exposure: 1.0 },
+};
+const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+// ---- data ----------------------------------------------------------------------------------------------------
+
+/** A chip pack (an ArrayBuffer or a typed array of its bytes) as ChipData; the arrays are views of the bytes. */
+export function readPack(buffer) {
+  const whole = ArrayBuffer.isView(buffer)
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer);
+  const bytes = whole.byteOffset % 4 ? whole.slice() : whole; // a Float32Array view needs a 4-byte aligned offset
+  if (String.fromCharCode(...bytes.subarray(0, 8)) !== "ODCHIP01") {
+    throw new Error("not an optodraw chip pack: the first 8 bytes are not ODCHIP01");
+  }
+  const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length)));
+  if (header.version !== 1) throw new Error(`chip pack version ${header.version}: this viewer reads version 1`);
+  const body = bytes.byteOffset + 12 + length;
+  const array = ([offset, count, kind]) => {
+    if (kind === "f32") return new Float32Array(bytes.buffer, body + offset, count);
+    if (kind === "u32") return new Uint32Array(bytes.buffer, body + offset, count);
+    throw new Error(`unknown array kind ${kind} in the chip pack (known: f32, u32)`);
+  };
+  const layers = (list) => list.map((l) => ({
+    key: l.key, fill: array(l.fill), rings: array(l.rings), starts: array(l.starts),
+  }));
+  return {
+    units: header.units, top: header.top, bbox: header.bbox, tolerance: header.tolerance_um ?? null,
+    overBudget: Boolean(header.over_budget), layers: layers(header.layers),
+    groups: header.groups.map((g) => ({
+      cell: g.cell, bbox: g.bbox, placements: array(g.placements), layers: layers(g.layers),
+    })),
+  };
+}
+
+/** A stack for `keys` with guessed heights: sorted by layer then datatype, the i-th at zmin 0.3 i, 0.22 thick. */
+export function guessStack(keys) {
+  const layers = {};
+  sortKeys(keys).forEach((key, i) => {
+    layers[key] = { name: key, zmin: GUESS_STEP * i, thickness: GUESS_THICKNESS, material: null,
+                    color: GDS_PALETTE[i % GDS_PALETTE.length], opacity: 1, visible: true };
+  });
+  return { name: "guessed", units: "um", heights: "guessed", layers, materials: {} };
+}
+
+/** A new stack with `key` 0.22 thick, 0.1 above the top of the highest layer with a height, marked guessed. */
+export function guessLayer(stack, key) {
+  const tops = Object.values(stack.layers).filter(hasHeight).map((layer) => layer.zmin + layer.thickness);
+  const zmin = tops.length ? Math.max(...tops) + 0.1 : 0;
+  const old = stack.layers[key] || { name: key, material: null, opacity: 1, visible: true,
+                                     color: GDS_PALETTE[Object.keys(stack.layers).length % GDS_PALETTE.length] };
+  return { ...stack, layers: { ...stack.layers, [key]: { ...old, zmin, thickness: GUESS_THICKNESS, guessed: true } } };
+}
+
+/** The triangles buildChip draws for these options: 2 f + 2 n per ring set (f fill triangles, n ring points),
+ * times its kept placements. */
+export function triangleCount(chip, stack, { hidden = new Set(), box = null } = {}) {
+  let total = 0;
+  for (const { layer, cell } of drawnEntries(chip, stack, hidden)) {
+    if (cell) {
+      total += placementCount(cell, box) * (2 * (layer.fill.length / 6) + 2 * (layer.rings.length / 2));
+    } else {
+      const kept = keptCounts(layer, box);
+      total += 2 * kept.fill + 2 * kept.edges;
+    }
+  }
+  return total;
+}
+
+const keyParts = (key) => key.split("/").map(Number);
+const keyOrder = (a, b) => keyParts(a)[0] - keyParts(b)[0] || keyParts(a)[1] - keyParts(b)[1];
+const sortKeys = (keys) => [...new Set(keys)].sort(keyOrder);
+const hasHeight = (layer) => Boolean(layer) && Number.isFinite(layer.zmin) && Number.isFinite(layer.thickness);
+const chipKeys = (chip) => [...chip.layers, ...chip.groups.flatMap((g) => g.layers)].map((layer) => layer.key);
+
+// every layer entry (a top-level layer, or a cell's layer with its cell) that has a height and is not hidden
+function drawnEntries(chip, stack, hidden) {
+  const all = [...chip.layers.map((layer) => ({ layer, cell: null })),
+               ...chip.groups.flatMap((cell) => cell.layers.map((layer) => ({ layer, cell })))];
+  return all.filter(({ layer }) => !hidden.has(layer.key) && hasHeight(stack.layers[layer.key]));
+}
+
+// The stack the view draws: a guessed one for no stack, guessed heights for a "guessed" stack (a .lyp keeps its
+// names and colours), else the stack's own, with each chip layer that has no height listed in noHeight.
+function resolveStack(chip, stack) {
+  const keys = sortKeys(chipKeys(chip));
+  if (!stack) return { stack: guessStack(keys), noHeight: [], guessed: true };
+  if (stack.heights === "guessed") {
+    const guess = guessStack(keys).layers;
+    const layers = {};
+    for (const key of keys) {
+      layers[key] = { ...guess[key], ...stack.layers[key], zmin: guess[key].zmin, thickness: guess[key].thickness };
+    }
+    return { stack: { ...stack, layers }, noHeight: [], guessed: true };
+  }
+  const noHeight = keys.filter((key) => !hasHeight(stack.layers[key]));
+  return { stack: { ...stack, layers: { ...stack.layers } }, noHeight, guessed: false };
+}
+
+// ---- the box: [x0, y0, x1, y1] in chip microns ---------------------------------------------------------------
+// A triangle, a wall edge or a placed cell is kept when its bounding box meets the box; the clipping planes then
+// cut what sticks out (a vertex test would drop a long waveguide whose ends both lie outside the box).
+
+function spanMeets(box, xa, xb, ya, yb) {
+  return Math.min(xa, xb) <= box[2] && Math.max(xa, xb) >= box[0]
+    && Math.min(ya, yb) <= box[3] && Math.max(ya, yb) >= box[1];
+}
+
+function triangleKept(fill, t, box) {
+  const o = 6 * t;
+  return spanMeets(box, Math.min(fill[o], fill[o + 2], fill[o + 4]), Math.max(fill[o], fill[o + 2], fill[o + 4]),
+                   Math.min(fill[o + 1], fill[o + 3], fill[o + 5]), Math.max(fill[o + 1], fill[o + 3], fill[o + 5]));
+}
+
+const edgeKept = (rings, a, b, box) => spanMeets(box, rings[2 * a], rings[2 * b], rings[2 * a + 1], rings[2 * b + 1]);
+
+function forEachEdge(starts, visit) {
+  for (let r = 0; r + 1 < starts.length; r++) {
+    const first = starts[r], end = starts[r + 1];
+    for (let i = first; i < end; i++) visit(i, i + 1 < end ? i + 1 : first);
+  }
+}
+
+function keptCounts(layer, box) {
+  if (!box) return { fill: layer.fill.length / 6, edges: layer.rings.length / 2 };
+  let fill = 0, edges = 0;
+  for (let t = 0; t < layer.fill.length / 6; t++) if (triangleKept(layer.fill, t, box)) fill++;
+  forEachEdge(layer.starts, (a, b) => { if (edgeKept(layer.rings, a, b, box)) edges++; });
+  return { fill, edges };
+}
+
+// a placed cell is kept when the box of its placed bbox corners meets the box
+function placementKept(cell, i, box) {
+  if (!box) return true;
+  const p = cell.placements, o = 6 * i, [x0, y0, x1, y1] = cell.bbox;
+  const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+  const xs = corners.map(([x, y]) => p[o] * x + p[o + 2] * y + p[o + 4]);
+  const ys = corners.map(([x, y]) => p[o + 1] * x + p[o + 3] * y + p[o + 5]);
+  return spanMeets(box, Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
+}
+
+function placementCount(cell, box) {
+  let count = 0;
+  for (let i = 0; i < cell.placements.length / 6; i++) if (placementKept(cell, i, box)) count++;
+  return count;
+}
+
+function boxPlanes([x0, y0, x1, y1]) { // world planes keep x0 <= x <= x1 and y0 <= -z <= y1
+  return [new THREE.Plane(new THREE.Vector3(1, 0, 0), -x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), x1),
+          new THREE.Plane(new THREE.Vector3(0, 0, -1), -y0), new THREE.Plane(new THREE.Vector3(0, 0, 1), y1)];
+}
+
+// ---- meshes --------------------------------------------------------------------------------------------------
+
+// One layer entry from z0 to z1 as a non-indexed geometry, positions only: the top fill at z1, the bottom fill at
+// z0, two wall triangles on every ring edge. Its bounding box and sphere come from the same pass. Null when empty.
+function layerGeometry(layer, z0, z1, box) {
+  const { fill, rings, starts } = layer;
+  const kept = keptCounts(layer, box);
+  const triangles = 2 * kept.fill + 2 * kept.edges;
+  if (triangles === 0) return null;
+  const pos = new Float32Array(triangles * 9);
+  let n = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const put = (x, y, z) => {
+    pos[n++] = x; pos[n++] = z; pos[n++] = -y;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  };
+  for (let t = 0; t < fill.length / 6; t++) {
+    if (box && !triangleKept(fill, t, box)) continue;
+    const o = 6 * t;
+    put(fill[o], fill[o + 1], z1); put(fill[o + 2], fill[o + 3], z1); put(fill[o + 4], fill[o + 5], z1);
+    put(fill[o], fill[o + 1], z0); put(fill[o + 4], fill[o + 5], z0); put(fill[o + 2], fill[o + 3], z0);
+  }
+  forEachEdge(starts, (a, b) => {
+    if (box && !edgeKept(rings, a, b, box)) return;
+    const ax = rings[2 * a], ay = rings[2 * a + 1], bx = rings[2 * b], by = rings[2 * b + 1];
+    put(ax, ay, z0); put(bx, by, z0); put(bx, by, z1);
+    put(ax, ay, z0); put(bx, by, z1); put(ax, ay, z1);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geometry.boundingBox = new THREE.Box3(new THREE.Vector3(x0, z0, -y1), new THREE.Vector3(x1, z1, -y0));
+  geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  return geometry;
+}
+
+function layerMaterial(spec, materials, planes) {
+  const preset = (spec.material && materials[spec.material]) || {};
+  const opacity = spec.opacity ?? 1;
+  return new THREE.MeshStandardMaterial({
+    color: spec.color || preset.color || GDS_PALETTE[0],
+    metalness: preset.metalness ?? 0.1,
+    roughness: preset.roughness ?? 0.6,
+    opacity,
+    transparent: opacity < 1,
+    depthWrite: opacity >= 1, // a see-through layer must not hide the layers behind it
+    side: THREE.DoubleSide, // a mirrored placement turns its faces round
+    flatShading: true, // the shader makes the face normal, so the geometry holds no normals
+    clippingPlanes: planes,
+  });
+}
+
+// a placement [a, b, c, d, tx, ty] (x' = a x + c y + tx, y' = b x + d y + ty) in the three.js frame
+function placementMatrix(p, i, matrix) {
+  const o = 6 * i;
+  return matrix.set(p[o], 0, -p[o + 2], p[o + 4], 0, 1, 0, 0, -p[o + 1], 0, p[o + 3], -p[o + 5], 0, 0, 0, 1);
+}
+
+function placedMesh(geometry, material, cell, box, copies) {
+  const mesh = new THREE.InstancedMesh(geometry, material, copies);
+  const matrix = new THREE.Matrix4();
+  for (let i = 0, j = 0; i < cell.placements.length / 6; i++) {
+    if (placementKept(cell, i, box)) mesh.setMatrixAt(j++, placementMatrix(cell.placements, i, matrix));
+  }
+  mesh.computeBoundingBox(); // the union of every copy's box: frustum culling and info() read it
+  mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
+  return mesh;
+}
+
+// a top-level layer as one Mesh (box-filtered by triangle), a cell's layer as one InstancedMesh (by placement)
+function entryMesh(layer, cell, spec, box, material) {
+  const z0 = spec.zmin, z1 = spec.zmin + spec.thickness;
+  if (!cell) {
+    const geometry = layerGeometry(layer, z0, z1, box);
+    return geometry && new THREE.Mesh(geometry, material());
+  }
+  const copies = placementCount(cell, box);
+  const geometry = copies ? layerGeometry(layer, z0, z1, null) : null;
+  return geometry && placedMesh(geometry, material(), cell, box, copies);
+}
+
+function disposeMeshes(meshes) {
+  for (const mesh of meshes) {
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    mesh.dispose(); // an InstancedMesh frees its instance matrices here
+  }
+}
+
+/** The chip's layers with a height in `stack` and not in `hidden`, as a Group of meshes, each with
+ * userData.key; one material per layer key. It yields to the page between layer entries; when `signal` is
+ * aborted it disposes what it built and throws an AbortError. `zScale` is the group's height scale. */
+export async function buildChip(chip, stack, {
+  zScale = 1, hidden = new Set(), box = null, materials = stack.materials || {}, signal = null, onProgress = null,
+} = {}) {
+  const group = new THREE.Group();
+  group.scale.set(1, zScale, 1);
+  const todo = drawnEntries(chip, stack, hidden);
+  const planes = box ? boxPlanes(box) : null;
+  const byKey = new Map();
+  try {
+    for (let i = 0; i < todo.length; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (signal && signal.aborted) throw new DOMException("stopped", "AbortError");
+      const { layer, cell } = todo[i];
+      const spec = stack.layers[layer.key];
+      const material = () => {
+        if (!byKey.has(layer.key)) byKey.set(layer.key, layerMaterial(spec, materials, planes));
+        return byKey.get(layer.key);
+      };
+      const mesh = entryMesh(layer, cell, spec, box, material);
+      if (mesh) {
+        mesh.userData.key = layer.key;
+        group.add(mesh);
+      }
+      if (onProgress) onProgress(i + 1, todo.length);
+    }
+  } catch (err) {
+    disposeMeshes([...group.children]);
+    throw err;
+  }
+  return group;
+}
+
+// ---- the camera ----------------------------------------------------------------------------------------------
+
+function boxCorners(box) {
+  const corners = [];
+  for (const x of [box.min.x, box.max.x]) {
+    for (const y of [box.min.y, box.max.y]) {
+      for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
+    }
+  }
+  return corners;
+}
+
+// the box [x0, y0, x1, y1] in normalised device coordinates (-1 to 1) of the points as the camera sees them
+function projectedBox(camera, points) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const p = new THREE.Vector3();
+  for (const point of points) {
+    p.copy(point).project(camera);
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  return [x0, y0, x1, y1];
+}
+
+// the larger of the projected box's width and height as shares of the canvas's width and height
+const projectedFill = ([x0, y0, x1, y1]) => Math.max((x1 - x0) / 2, (y1 - y0) / 2);
+
+function aim(camera, target, direction, distance) {
+  camera.position.copy(target).addScaledVector(direction, distance);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+}
+
+// The target and distance at which the 8 corners of `box`, seen along `direction`, fill `share` of the canvas on
+// its limiting axis. In perspective the projection depends on the distance, so it projects, centres and scales a
+// few rounds, from a start that holds the whole bounding sphere; no corner gets behind the camera.
+function frameBox(camera, box, direction, share) {
+  const corners = boxCorners(box);
+  const target = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 1);
+  const tanY = Math.tan((Math.PI / 360) * camera.fov);
+  let distance = radius / Math.sin(Math.min(Math.atan(tanY), Math.atan(tanY * camera.aspect)));
+  for (let round = 0; round < 6; round++) {
+    aim(camera, target, direction, distance);
+    const seen = projectedBox(camera, corners);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    target.addScaledVector(right, ((seen[0] + seen[2]) / 2) * distance * tanY * camera.aspect);
+    target.addScaledVector(up, ((seen[1] + seen[3]) / 2) * distance * tanY);
+    const nearest = Math.max(...corners.map((corner) => corner.clone().sub(target).dot(direction)));
+    distance = Math.max((distance * projectedFill(seen)) / share, nearest + 0.01 * radius);
+  }
+  aim(camera, target, direction, distance);
+  return { target, distance };
+}
+
+// ---- the view ------------------------------------------------------------------------------------------------
+
+const isPack = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+
+class ChipView {
+  constructor(container, { chip, detail = null, stack = null, theme = "dark", budget = TRIANGLE_BUDGET } = {}) {
+    const look = THEMES[theme];
+    if (!look) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
+    this.started = performance.now();
+    this.ms = { load: null, build: null, first: null };
+    this.budget = budget; // a later step gates the build on it
+    this.state = "loading";
+    this.chip = null;
+    this.detail = null;
+    this.stack = null;
+    this.keys = [];
+    this.box = null;
+    this.solo = null;
+    this.hidden = new Set();
+    this.noHeight = [];
+    this.guessed = false;
+    this.controller = null; // the running build's AbortController
+    this.building = new Set(); // the keys the running build makes
+    this.job = null; // the running build's promise
+    this.fitted = false;
+    this.moved = false; // the user moved the camera since the last fit
+    this.frame = 0;
+    this.settled = false;
+    this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
+    this.makeDom(container, look);
+    this.makeScene(look);
+    this.start(chip, detail, stack);
+  }
+
+  makeDom(container, look) {
+    this.root = document.createElement("div");
+    this.root.style.cssText = `position:relative;width:100%;height:100%;overflow:hidden;background:${look.background}`;
+    this.bar = document.createElement("div");
+    this.bar.setAttribute("role", "progressbar");
+    this.bar.setAttribute("aria-label", "Building the chip");
+    this.bar.setAttribute("aria-valuemin", "0");
+    this.bar.setAttribute("aria-valuemax", "100");
+    this.bar.style.cssText = "position:absolute;left:0;top:0;height:3px;width:0;background:#2f5cff";
+    this.stopButton = document.createElement("button");
+    this.stopButton.id = "od-stop";
+    this.stopButton.type = "button";
+    this.stopButton.textContent = "Stop";
+    this.stopButton.style.cssText = `position:absolute;right:12px;top:12px;padding:5px 12px;font:500 12px ${FONT};`
+      + `color:${look.ink};background:${look.panel};border:1px solid ${look.line};border-radius:7px;cursor:pointer`;
+    this.stopButton.addEventListener("click", () => this.stop());
+    this.status = document.createElement("div");
+    this.status.setAttribute("role", "status");
+    this.status.style.cssText = `position:absolute;left:12px;bottom:10px;font:12px ${FONT};color:${look.text};`
+      + "pointer-events:none";
+    container.appendChild(this.root);
+  }
+
+  makeScene(look) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); // as the 3D page
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = look.exposure;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.localClippingEnabled = true; // the box's planes
+    const canvas = this.renderer.domElement;
+    canvas.style.cssText = "display:block;width:100%;height:100%";
+    this.root.append(canvas, this.bar, this.stopButton, this.status);
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(look.background);
+    this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemi));
+    this.scene.add(new THREE.AmbientLight(look.ambient, look.ambientIntensity));
+    this.lights = LIGHTS.map(({ color, intensity, direction }) => {
+      const light = new THREE.DirectionalLight(color, intensity); // no shadows: their cost grows with the chip
+      light.userData.direction = new THREE.Vector3(...direction).normalize();
+      light.position.copy(light.userData.direction);
+      this.scene.add(light, light.target);
+      return light;
+    });
+    // the 3D page's room map, made as that page makes it
+    const room = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.environment = pmrem.fromScene(room, 0.04);
+    pmrem.dispose();
+    room.dispose();
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = look.env;
+    this.chipGroup = new THREE.Group();
+    this.scene.add(this.chipGroup);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1000);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.zoomToCursor = true;
+    this.controls.addEventListener("change", () => this.requestDraw());
+    this.controls.addEventListener("start", () => { this.moved = true; });
+    this.resizer = new ResizeObserver(() => this.resize());
+    this.resizer.observe(this.root);
+    this.resize();
+  }
+
+  start(chip, detail, stack) {
+    try {
+      const t = performance.now();
+      this.chip = isPack(chip) ? readPack(chip) : chip;
+      this.detail = isPack(detail) ? readPack(detail) : detail; // "Detail here" reads it in a later step
+      this.ms.load = performance.now() - t;
+      this.keys = sortKeys(chipKeys(this.chip));
+      const resolved = resolveStack(this.chip, stack);
+      this.stack = resolved.stack;
+      this.noHeight = resolved.noHeight;
+      this.guessed = resolved.guessed;
+      for (const key of this.keys) {
+        const layer = this.stack.layers[key];
+        if (layer && layer.visible === false) this.hidden.add(key); // not built until it is shown
+      }
+    } catch (err) {
+      this.fail(err);
+      return;
+    }
+    this.build();
+  }
+
+  shown(key) {
+    return this.solo !== null ? key === this.solo : !this.hidden.has(key);
+  }
+
+  missing() {
+    const built = new Set(this.chipGroup.children.map((mesh) => mesh.userData.key));
+    return this.keys.filter((key) => this.shown(key) && hasHeight(this.stack.layers[key]) && !built.has(key));
+  }
+
+  build() {
+    this.job = this.runBuild();
+    return this.job;
+  }
+
+  async runBuild() {
+    if (this.controller) this.controller.abort(); // this build also makes what that one had left
+    const controller = (this.controller = new AbortController());
+    this.building = new Set(this.missing());
+    const hidden = new Set(this.keys.filter((key) => !this.building.has(key)));
+    const start = performance.now();
+    this.setState("building");
+    let group;
+    try {
+      group = await buildChip(this.chip, this.stack, { hidden, box: this.box, signal: controller.signal,
+                                                       onProgress: (done, total) => this.progress(done, total) });
+    } catch (err) {
+      if (err.name !== "AbortError") this.fail(err);
+      return;
+    }
+    if (controller.signal.aborted) { // stopped or replaced after the last layer entry
+      disposeMeshes([...group.children]);
+      return;
+    }
+    for (const mesh of [...group.children]) {
+      mesh.visible = this.shown(mesh.userData.key);
+      this.chipGroup.add(mesh);
+    }
+    this.controller = null;
+    this.building = new Set();
+    if (this.ms.build === null) this.ms.build = performance.now() - start;
+    this.setState("ready");
+    if (this.fitted) this.draw();
+    else this.fit();
+    if (this.ms.first === null) this.ms.first = performance.now() - this.started;
+    this.settle();
+  }
+
+  refresh() {
+    for (const mesh of this.chipGroup.children) mesh.visible = this.shown(mesh.userData.key);
+    this.draw();
+    if (this.missing().some((key) => !this.building.has(key))) return this.build();
+    return this.job || Promise.resolve();
+  }
+
+  progress(done, total) {
+    const percent = total ? Math.round((100 * done) / total) : 0;
+    this.bar.style.width = `${percent}%`;
+    this.bar.setAttribute("aria-valuenow", String(percent));
+    if (done) this.status.textContent = `Building the chip: ${done} of ${total} layer sets`;
+  }
+
+  setState(state, message = null) {
+    this.state = state;
+    const busy = state === "loading" || state === "building";
+    this.stopButton.style.display = busy ? "" : "none";
+    this.bar.style.display = busy ? "" : "none";
+    if (busy) this.progress(0, 1);
+    this.status.textContent = message ?? this.summary();
+  }
+
+  summary() {
+    if (this.state !== "ready") {
+      return { loading: "Loading the chip", building: "Building the chip", stopped: "Stopped" }[this.state] || "";
+    }
+    const layers = new Set(this.chipGroup.children.map((mesh) => mesh.userData.key).filter((key) => this.shown(key)));
+    let text = `${layers.size} layers, ${this.triangles().toLocaleString("en-US")} triangles`;
+    if (this.guessed) text += ", heights guessed";
+    if (this.noHeight.length) text += `; no height in this stack: ${this.noHeight.join(", ")}`;
+    return text;
+  }
+
+  fail(err) {
+    this.controller = null;
+    this.building = new Set();
+    this.setState("error", String((err && err.message) || err));
+    this.settle(err);
+  }
+
+  settle(error = null) {
+    if (this.settled) return;
+    this.settled = true;
+    if (error) this.rejectReady(error);
+    else this.resolveReady(this.state === "ready" ? this.info() : { ...this.info(), ok: false, stopped: true });
+  }
+
+  triangles() {
+    if (!this.chip) return 0;
+    const hidden = new Set(this.keys.filter((key) => !this.shown(key)));
+    return triangleCount(this.chip, this.stack, { hidden, box: this.box });
+  }
+
+  draw() {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  requestDraw() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+  }
+
+  resize() {
+    const width = this.root.clientWidth, height = this.root.clientHeight;
+    if (!width || !height) return;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    if (this.fitted && !this.moved) this.fit(); // the start view keeps the chip framed until the user moves it
+    else this.draw();
+  }
+
+  // ---- the controls ----
+
+  stop() {
+    if (!this.controller) return;
+    this.controller.abort();
+    this.controller = null;
+    this.building = new Set();
+    this.setState("stopped");
+    this.settle();
+  }
+
+  // The world box of the shown layers (with the height scale), cut to the box's columns when a box is shown, or
+  // the pack's bbox at height 0 when nothing is drawn.
+  worldBox() {
+    this.chipGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const mesh of this.chipGroup.children) {
+      if (this.shown(mesh.userData.key)) box.union(new THREE.Box3().setFromObject(mesh));
+    }
+    if (box.isEmpty()) {
+      const [x0, y0, x1, y1] = this.chip.bbox;
+      box.set(new THREE.Vector3(x0, 0, -y1), new THREE.Vector3(x1, 0, -y0));
+    }
+    if (!this.box) return box;
+    const [x0, y0, x1, y1] = this.box;
+    const columns = new THREE.Box3(new THREE.Vector3(x0, box.min.y, -y1), new THREE.Vector3(x1, box.max.y, -y0));
+    return box.intersect(columns).isEmpty() ? columns : box;
+  }
+
+  fit() {
+    const box = this.worldBox();
+    const { target, distance } = frameBox(this.camera, box, ISOMETRIC, FILL_SHARE);
+    const size = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
+    // with the logarithmic depth buffer this range keeps 0.2 um layers apart on a 10 mm chip
+    this.camera.near = size * 5e-6;
+    this.camera.far = (distance + size) * 50;
+    this.camera.updateProjectionMatrix();
+    this.controls.target.copy(target);
+    this.controls.minDistance = size * 5e-5;
+    this.controls.maxDistance = (distance + size) * 20;
+    this.controls.update();
+    for (const light of this.lights) { // a directional light shines from its position to its target
+      light.target.position.copy(target);
+      light.position.copy(target).addScaledVector(light.userData.direction, size);
+    }
+    this.fitted = true;
+    this.moved = false;
+    this.draw();
+  }
+
+  setHidden(key, hidden) {
+    if (hidden) this.hidden.add(key);
+    else this.hidden.delete(key);
+    return this.refresh();
+  }
+
+  setSolo(key) {
+    this.solo = key ?? null;
+    return this.refresh();
+  }
+
+  setColor(key, css) {
+    if (this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
+    for (const mesh of this.chipGroup.children) if (mesh.userData.key === key) mesh.material.color.set(css);
+    this.draw();
+  }
+
+  setZScale(s) {
+    this.chipGroup.scale.y = s;
+    this.draw();
+  }
+
+  showBox(box) {
+    if (this.controller) this.controller.abort();
+    this.controller = null;
+    this.building = new Set();
+    disposeMeshes([...this.chipGroup.children]);
+    this.box = box ? [...box] : null;
+    this.fitted = false; // the build frames the box, or the whole chip again
+    return this.build();
+  }
+
+  guess(key) {
+    if (!this.noHeight.includes(key)) return Promise.resolve();
+    this.stack = guessLayer(this.stack, key);
+    this.noHeight = this.noHeight.filter((k) => k !== key);
+    this.guessed = true;
+    return this.refresh();
+  }
+
+  info() {
+    const meshes = this.chipGroup.children;
+    const shown = meshes.filter((mesh) => this.shown(mesh.userData.key));
+    this.chipGroup.updateMatrixWorld(true);
+    const boxes = {};
+    for (const mesh of shown) {
+      const box = new THREE.Box3().setFromObject(mesh); // an InstancedMesh's box holds every copy
+      const key = mesh.userData.key;
+      boxes[key] = boxes[key] ? boxes[key].union(box) : box;
+    }
+    const bbox = {};
+    for (const [key, b] of Object.entries(boxes)) bbox[key] = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
+    return {
+      ok: this.state === "ready", state: this.state, layers: sortKeys(Object.keys(boxes)), noHeight: [...this.noHeight],
+      guessed: this.guessed, meshes: meshes.length,
+      instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
+      drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
+      tolerance: this.chip ? this.chip.tolerance : null, overBudget: this.chip ? this.chip.overBudget : false,
+      ms: { ...this.ms }, bbox, sides: meshes.map((mesh) => mesh.material.side), fill: this.fill(),
+    };
+  }
+
+  fill() {
+    if (!this.chip) return 0;
+    this.camera.updateMatrixWorld();
+    return projectedFill(projectedBox(this.camera, boxCorners(this.worldBox())));
+  }
+
+  dispose() {
+    if (this.controller) this.controller.abort();
+    this.controller = null;
+    if (!this.settled) {
+      this.state = "stopped";
+      this.settle();
+    }
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.resizer.disconnect();
+    this.controls.dispose();
+    disposeMeshes([...this.chipGroup.children]);
+    this.environment.dispose();
+    this.renderer.dispose();
+    this.root.remove();
+  }
+}
+
+/** The chip view in `container`: `chip` (ChipData or a pack's bytes) drawn with `stack` (Stack JSON, or null for
+ * guessed heights). Its `ready` resolves with info() after the first frame with the chip. */
+export function mountChipView(container, options) {
+  return new ChipView(container, options);
+}

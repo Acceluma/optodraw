@@ -1,13 +1,21 @@
 """The browser 3D chip viewer. :func:`stack_json` gives the one form of a layer stack that its page reads, made from
-every stack source optodraw accepts."""
+every stack source optodraw accepts. :func:`chip_html` is the viewer in one HTML file: three.js, ``chip3d.js``
+(renderers/js), the chip packs and the stack, with nothing fetched. It writes the view's ``info()`` into a hidden
+``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure), for headless
+checks."""
 
 from __future__ import annotations
 
+import base64
+import html as _html
+import json
 from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
 from typing import Any
 
+from optodraw.gds.chip_pack import TRIANGLE_BUDGET, Source, chip_packs
+from optodraw.gds.layout_view import LayoutPreview
 from optodraw.gds.parsers import LayerStackSpec, load_layer_stack, parse_klayout_lyp
 from optodraw.gds.styles import (
     GDS_LAYER_PALETTE,
@@ -18,8 +26,38 @@ from optodraw.gds.styles import (
     normalize_layer_stack,
 )
 from optodraw.materials import material_catalog
+from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_source
 
 _MATERIAL_KEYS = ("color", "metalness", "roughness", "opacity", "transmission", "ior")
+# the page behind the view: the 3D page's dark world and the editor's canvas (chip3d.js THEMES)
+_BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
+_DETAIL_EMBED_BYTES = 30_000_000
+_CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
+
+# The start script. `const view = mountChipView(root, options);` stays alone on its line: a check inserts a call
+# after it.
+_START = """
+const capture = (value) => { document.getElementById("od-capture").value = JSON.stringify(value); };
+const pack = (id) => { // a pack block's base64 text as an ArrayBuffer, or null when the page holds no such block
+  const node = document.getElementById(id);
+  if (!node) return null;
+  const text = atob(JSON.parse(node.textContent));
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes.buffer;
+};
+try {
+  const { mountChipView } = await import("optodraw/chip3d"); // a dynamic import, so a failed load still reports
+  const data = JSON.parse(document.getElementById("od-chip-data").textContent);
+  const root = document.getElementById("od-chip");
+  const options = { chip: pack("od-chip-overview"), detail: pack("od-chip-detail"), stack: data.stack,
+                    theme: data.theme, budget: data.budget };
+  const view = mountChipView(root, options);
+  capture(await view.ready);
+} catch (err) {
+  capture({ ok: false, error: String((err && err.message) || err) });
+}
+"""
 
 
 def stack_json(stack: Any = None) -> dict[str, Any] | None:
@@ -72,3 +110,70 @@ def stack_json(stack: Any = None) -> dict[str, Any] | None:
     used = sorted({entry["material"] for entry in layers.values()} & catalog.keys())
     materials = {preset: {k: catalog[preset][k] for k in _MATERIAL_KEYS if k in catalog[preset]} for preset in used}
     return {"name": name, "units": "um", "heights": heights, "layers": layers, "materials": materials}
+
+
+def _base64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _module_url(source: str) -> str:
+    return "data:text/javascript;base64," + _base64(source.encode("utf-8"))
+
+
+def _import_map() -> str:
+    """The page's import map: three.js, OrbitControls and chip3d.js as data: URLs. A data: module has no base URL
+    for ``'./three.core.js'``, so three.module.js names its core by the bare ``'three/core'``."""
+    module = three_source("three.module.js")
+    if module.count(THREE_CORE_IMPORT) != 2:
+        raise RuntimeError(f"three.module.js names {THREE_CORE_IMPORT} {module.count(THREE_CORE_IMPORT)} times, "
+                           "not 2 (one import, one export)")
+    imports = {
+        "three": _module_url(module.replace(THREE_CORE_IMPORT, "'three/core'")),
+        "three/core": _module_url(three_source("three.core.js")),
+        "three/addons/controls/OrbitControls.js": _module_url(three_source("OrbitControls.js")),
+        "three/addons/environments/RoomEnvironment.js": _module_url(three_source("RoomEnvironment.js")),
+        "optodraw/chip3d": _module_url(_CHIP3D.read_text(encoding="utf-8")),
+    }
+    return json.dumps({"imports": imports})
+
+
+def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
+              filename: str | PathLike | None = None, detail: bool | None = None, budget: int = TRIANGLE_BUDGET,
+              theme: str = "dark") -> str:
+    """A one-file page that shows the GDS or OASIS chip ``source`` (a path or its bytes) in 3D, with nothing fetched.
+
+    ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``cell`` draws that cell as
+    the top. ``budget`` is the triangle budget of the overview pack. The detail pack, made when the overview is
+    coarser than 0.002 um, is embedded when ``detail`` is True, left out when False, and embedded when it is at
+    most 30 MB when None. ``theme`` is ``"dark"`` or ``"light"``. The page is returned, and written to
+    ``filename`` when one is given."""
+
+    if theme not in _BACKGROUNDS:
+        raise ValueError(f"theme must be one of: {', '.join(_BACKGROUNDS)}")
+    packs = chip_packs(source, cell=cell, budget=budget)
+    wanted = detail if detail is not None else len(packs.get("detail", b"")) <= _DETAIL_EMBED_BYTES
+    names = ("overview", "detail") if wanted and "detail" in packs else ("overview",)
+    data = json.dumps({"stack": stack_json(stack), "theme": theme, "budget": budget}).replace("</", "<\\/")
+    blocks = "".join(f'<script type="application/json" id="od-chip-{name}">"{_base64(packs[name])}"</script>\n'
+                     for name in names)
+    page = (
+        '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{_html.escape(title)}</title>"
+        f"<style>html, body {{ margin: 0; height: 100%; background: {_BACKGROUNDS[theme]}; }}"
+        " #od-chip { width: 100vw; height: 100vh; }</style>\n"
+        f'<script type="importmap">{_import_map()}</script>\n</head><body>\n'
+        '<div id="od-chip"></div>\n<input type="hidden" id="od-capture" value="">\n'
+        f'<script type="application/json" id="od-chip-data">{data}</script>\n{blocks}'
+        f'<script type="module">{_START}</script>\n</body></html>\n'
+    )
+    if filename is not None:
+        Path(filename).write_text(page, encoding="utf-8")
+    return page
+
+
+def chip_preview(source: Source, stack: Any = None, *, width: int = 900, height: int = 600,
+                 **kwargs: Any) -> LayoutPreview:
+    """The page of :func:`chip_html` (which takes ``kwargs``) in a notebook cell, ``width`` x ``height`` pixels."""
+
+    return LayoutPreview(chip_html(source, stack, **kwargs), width=width, height=height)

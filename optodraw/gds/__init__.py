@@ -40,6 +40,7 @@ from optodraw.gds.styles import (
     normalize_layer_stack,
 )
 from optodraw.gds.layout_view import layout_html
+from optodraw.gds.chip_view import chip_html, chip_preview, stack_json
 from optodraw.gds.technology import Technology, TechnologyLayer
 
 _XSECTION_EXPORTS = {
@@ -74,8 +75,10 @@ def __getattr__(name: str):
 __all__ = [
     "bundled_stack_names",
     "check_stack",
+    "chip_html",
     "chip_pack",
     "chip_packs",
+    "chip_preview",
     "load_layer_stack",
     "GENERIC_AUX_LAYER_DEPTHS",
     "GDSLayout",
@@ -124,5 +127,6 @@ __all__ = [
     "load_process_definition",
     "polygon_points",
     "read_chip_pack",
+    "stack_json",
     "weighted_x_positions",
 ]
