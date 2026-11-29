@@ -35,7 +35,9 @@ def gds_lens_source() -> str:
 @lru_cache(maxsize=1)
 def gds_lens_worker_source() -> str:
     """GDS Lens's parse worker as one classic worker script, read once: ``gds-lens-engine.js`` (gdstk in
-    WebAssembly, the binary inline), a newline, then ``gds-lens-worker.js``."""
+    WebAssembly, the binary inline), a newline, then ``gds-lens-worker.js``. The engine text holds NUL bytes in its
+    inline binary, so a page must serve it as a file or embed it escaped or in base64, never as raw text in a script
+    element."""
 
     folder = gds_lens_path().parent
     engine = (folder / "gds-lens-engine.js").read_text(encoding="utf-8")

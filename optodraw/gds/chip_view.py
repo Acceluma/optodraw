@@ -2,7 +2,8 @@
 every stack source optodraw accepts. :func:`chip_html` is the viewer in one HTML file: three.js, ``chip3d.js``
 (renderers/js), the chip packs and the stack, with nothing fetched. It writes the view's ``info()`` into a hidden
 ``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure), for headless
-checks."""
+checks. :func:`copy_viewer_files` writes the viewer as plain static files for any web site, where it also reads a
+raw GDS or OASIS file through GDS Lens's parse worker."""
 
 from __future__ import annotations
 
@@ -25,14 +26,36 @@ from optodraw.gds.styles import (
     material_preset_from_name,
     normalize_layer_stack,
 )
+from optodraw import __version__
 from optodraw.materials import material_catalog
-from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_source
+from optodraw.renderers.gds_lens import GDS_LENS_VERSION, gds_lens_path, gds_lens_source, gds_lens_worker_source
+from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_path, three_source
 
 _MATERIAL_KEYS = ("color", "metalness", "roughness", "opacity", "transmission", "ior")
 # the page behind the view: the 3D page's dark world and the editor's canvas (chip3d.js THEMES)
 _BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
 _DETAIL_EMBED_BYTES = 30_000_000
 _CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
+
+# The bare import specifiers of the copied viewer files and their relative paths in the copy's flat folder.
+_BARE_IMPORTS = {
+    "chip3d.js": (('"three"', '"./three.module.js"'),
+                  ('"three/addons/controls/OrbitControls.js"', '"./OrbitControls.js"'),
+                  ('"three/addons/environments/RoomEnvironment.js"', '"./RoomEnvironment.js"')),
+    "OrbitControls.js": (("from 'three'", "from './three.module.js'"),),
+    "RoomEnvironment.js": (("from 'three'", "from './three.module.js'"),),
+}
+_NOTICE = """These files are the 3D chip viewer of optodraw {optodraw}, written by optodraw.gds.copy_viewer_files.
+
+They include three.js {three} (MIT licence, LICENSE-three.txt) and GDS Lens {lens} (MIT licence,
+LICENSE-gds-lens.md), each under its licence. THIRD-PARTY-LICENSES-gds-lens.md lists the code that GDS Lens
+bundles, with its licences. gds-lens-parse-worker.js is GDS Lens's gds-lens-engine.js, a newline, then
+gds-lens-worker.js.
+
+In three files the import specifiers are made relative: in chip3d.js, OrbitControls.js and RoomEnvironment.js,
+"three" and the three/addons paths become "./three.module.js", "./OrbitControls.js" and "./RoomEnvironment.js", so
+a page loads them from this folder without an import map. The other files are unchanged copies.
+"""
 
 # The start script. The two lines `const view = mountChipView(root, options);` and `capture(await view.ready);`
 # stay together and alone: checks replace them to drive the view. `ms.page` is the time from the start of the
@@ -194,6 +217,49 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
     if filename is not None:
         Path(filename).write_text(page, encoding="utf-8")
     return page
+
+
+def _relative_imports(name: str, text: str) -> str:
+    """The text of the viewer file ``name`` with each of its bare import specifiers made relative; each specifier
+    must appear exactly once, so a changed file fails here and not in the browser."""
+
+    for old, new in _BARE_IMPORTS.get(name, ()):
+        if text.count(old) != 1:
+            raise RuntimeError(f"{name} holds the import specifier {old} {text.count(old)} times, not once: "
+                               "the copied viewer would keep a bare import")
+        text = text.replace(old, new)
+    return text
+
+
+def copy_viewer_files(folder: str | PathLike) -> list[Path]:
+    """The chip viewer as plain static files in ``folder`` (made when missing), for any web site: ``chip3d.js``, the
+    three.js modules, ``gds-lens.js``, GDS Lens's parse worker as ``gds-lens-parse-worker.js``, the licences and a
+    ``NOTICE.txt``. The bare imports of ``chip3d.js`` and the three.js addons are made relative, so a page needs no
+    import map: ``import { mountChipView } from "./chip3d.js"``. A second call writes the same files. Returns the
+    written paths."""
+
+    from optodraw.renderers.threejs_renderer import THREEJS_VERSION  # here: the renderer's imports reach this package
+
+    lens = gds_lens_path().parent
+    texts = {
+        "chip3d.js": _CHIP3D.read_text(encoding="utf-8"),
+        **{name: three_source(name) for name in ("three.module.js", "three.core.js", "OrbitControls.js",
+                                                 "RoomEnvironment.js")},
+        "gds-lens.js": gds_lens_source(),
+        "gds-lens-parse-worker.js": gds_lens_worker_source(),
+        "LICENSE-three.txt": (three_path("three.module.js").parent / "LICENSE").read_text(encoding="utf-8"),
+        "LICENSE-gds-lens.md": (lens / "LICENCE.md").read_text(encoding="utf-8"),
+        "THIRD-PARTY-LICENSES-gds-lens.md": (lens / "THIRD-PARTY-LICENSES.md").read_text(encoding="utf-8"),
+        "NOTICE.txt": _NOTICE.format(optodraw=__version__, three=THREEJS_VERSION, lens=GDS_LENS_VERSION),
+    }
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, text in texts.items():
+        path = folder / name
+        path.write_text(_relative_imports(name, text), encoding="utf-8", newline="")  # newline="": LF on every OS
+        paths.append(path)
+    return paths
 
 
 def chip_preview(source: Source, stack: Any = None, *, width: int = 900, height: int = 600,

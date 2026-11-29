@@ -1,8 +1,8 @@
 // chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) or GDS Lens's parse result, and a
 // layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
-// guessLayer, coverKeys, triangleCount) are pure; buildChip turns chip data into three.js meshes and knows no DOM;
-// mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded
-// polygons after rotateX(-PI / 2).
+// guessLayer, coverKeys, triangleCount) are pure; loadChip reads a pack or a raw GDS/OASIS file (through GDS Lens's
+// parse worker); buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the view in a
+// page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after rotateX(-PI / 2).
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -36,17 +36,26 @@ const THEMES = {
 };
 const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 const TRUNCATED = "the chip pack is truncated";
+const PACK_MAGIC = "ODCHIP01";
+// the parse worker that copy_viewer_files (chip_view.py) writes next to this module; a data: module has no neighbours
+const WORKER_URL = /^https?:$/.test(new URL(import.meta.url).protocol)
+  ? new URL("./gds-lens-parse-worker.js", import.meta.url) : null;
+
+const stopped = () => new DOMException("stopped", "AbortError");
+const grouped = (n) => n.toLocaleString("en-US");
+const isBytes = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+// an ArrayBuffer, or a typed array, as a Uint8Array over the same bytes
+const byteView = (buffer) => (ArrayBuffer.isView(buffer)
+  ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength) : new Uint8Array(buffer));
 
 // ---- data ----------------------------------------------------------------------------------------------------
 
 /** A chip pack (an ArrayBuffer, or a typed array over its bytes) as ChipData; the arrays are views of the bytes. */
 export function readPack(buffer) {
-  const own = ArrayBuffer.isView(buffer)
-    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-    : new Uint8Array(buffer);
+  const own = byteView(buffer);
   const bytes = own.byteOffset % 4 ? own.slice() : own; // a Float32Array view needs a 4-byte aligned offset
   if (bytes.length < 12) throw new Error(TRUNCATED);
-  if (String.fromCharCode(...bytes.subarray(0, 8)) !== "ODCHIP01") {
+  if (String.fromCharCode(...bytes.subarray(0, 8)) !== PACK_MAGIC) {
     throw new Error("not an optodraw chip pack: the first 8 bytes are not ODCHIP01");
   }
   const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8, true);
@@ -229,6 +238,126 @@ function resolveStack(chip, stack) {
   return { stack: { ...(stack || guessStack([])), layers }, noHeight: [], guessed: true, cover };
 }
 
+// ---- loading -------------------------------------------------------------------------------------------------
+
+/** ChipData from `source`: a URL (a string or a URL, fetched with the page's own credentials), an ArrayBuffer or a
+ * typed array. A chip pack is read here. Other bytes (a GDS or OASIS file) go to GDS Lens's parse worker, started
+ * from `workerUrl` (by default gds-lens-parse-worker.js next to this module). The worker gets the bytes
+ * transferred: a fetched file's own buffer, or a copy of the caller's bytes, which stay usable. `onProgress` gets
+ * `{phase, done, total}` from the worker. When `signal` aborts, the fetch and the worker end at once and the
+ * promise rejects with an AbortError. */
+export async function loadChip(source, { signal = null, onProgress = null, workerUrl = WORKER_URL } = {}) {
+  try {
+    const bytes = await sourceBytes(source, signal);
+    if (signal && signal.aborted) throw stopped();
+    if (String.fromCharCode(...byteView(bytes).subarray(0, 8)) === PACK_MAGIC) return readPack(bytes);
+    if (!workerUrl) throw new Error("this page has no parse worker: give it a chip pack");
+    const fileData = bytes === source ? byteView(bytes).slice().buffer : bytes;
+    return fromLensResult(await parseInWorker(fileData, { signal, onProgress, workerUrl }));
+  } catch (err) {
+    throw signal && signal.aborted ? stopped() : err;
+  }
+}
+
+async function sourceBytes(source, signal) {
+  if (isBytes(source)) return source;
+  if (typeof source !== "string" && !(source instanceof URL)) {
+    throw new TypeError("loadChip reads a URL, an ArrayBuffer or a typed array");
+  }
+  const response = await fetch(source, { credentials: "same-origin", signal });
+  if (!response.ok) {
+    const name = new URL(source, location.href).pathname.split("/").pop() || String(source);
+    throw new Error(`could not load ${name}: HTTP ${response.status}`);
+  }
+  return response.arrayBuffer();
+}
+
+// GDS Lens's parse result of `fileData` (transferred); the worker is terminated when the promise settles
+async function parseInWorker(fileData, { signal, onProgress, workerUrl }) {
+  const worker = await startWorker(workerUrl, signal);
+  let abort = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      abort = () => {
+        worker.terminate();
+        reject(stopped());
+      };
+      if (signal) signal.addEventListener("abort", abort);
+      if (signal && signal.aborted) return abort();
+      worker.onmessage = ({ data }) => {
+        if (data.type === "gdsProgress") {
+          if (onProgress) onProgress({ phase: data.phase, done: data.current, total: data.total });
+        } else if (data.type === "gdsResult") {
+          if (data.ok) resolve(data);
+          else reject(new Error(`GDS Lens could not read this file: ${data.error}`));
+        }
+      };
+      worker.onerror = (event) => reject(new Error(event.message || "the parse worker failed"));
+      worker.postMessage({ type: "parse", fileData, root: null }, [fileData]);
+    });
+  } finally {
+    if (signal) signal.removeEventListener("abort", abort);
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+  }
+}
+
+// GDS Lens's parse worker, running: from `url`; when that start fails, from a blob URL of the script's text, then
+// from a data URL of it. The worker's script posts a log message as it starts (gds-lens-worker.js), so the file
+// goes only to a worker that runs, and a failed start loses nothing.
+async function startWorker(url, signal) {
+  let text = null; // the script's text, fetched once, on the first fallback
+  const script = () => (text ??= fetch(url, { credentials: "same-origin", signal }).then((response) => {
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  }));
+  const fromBlob = async () => URL.createObjectURL(new Blob([await script()], { type: "text/javascript" }));
+  const fromData = async () => `data:text/javascript;base64,${base64(await script())}`;
+  const starts = [async () => String(url), fromBlob, fromData];
+  let failure = null;
+  for (const start of starts) {
+    let address = null;
+    try {
+      address = await start();
+      return await running(address, signal);
+    } catch (err) {
+      if (signal && signal.aborted) throw err;
+      failure = err;
+    } finally {
+      // only the blob URL made here, not a caller's: a running worker keeps its script
+      if (start === fromBlob && address) URL.revokeObjectURL(address);
+    }
+  }
+  throw new Error(`could not start the parse worker: ${failure.message}`);
+}
+
+// a worker from `address`, once it posts its first message; it rejects when the constructor throws, when the
+// worker fails first, or when `signal` aborts
+function running(address, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(stopped());
+    const worker = new Worker(address);
+    const end = (error) => {
+      worker.onmessage = worker.onerror = null;
+      if (signal) signal.removeEventListener("abort", abort);
+      if (!error) return resolve(worker);
+      worker.terminate();
+      return reject(error);
+    };
+    const abort = () => end(stopped());
+    if (signal) signal.addEventListener("abort", abort);
+    worker.onmessage = () => end(null);
+    worker.onerror = (event) => end(new Error(event.message || "the parse worker did not start"));
+  });
+}
+
+function base64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 // ---- the box: [x0, y0, x1, y1] in chip microns ---------------------------------------------------------------
 // A triangle, a wall edge or a placed cell is kept when its bounding box meets the box; the clipping planes then
 // cut what sticks out (a vertex test would drop a long waveguide whose ends both lie outside the box).
@@ -384,7 +513,7 @@ export async function buildChip(chip, stack, {
   try {
     for (let i = 0; i < todo.length; i++) {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (signal && signal.aborted) throw new DOMException("stopped", "AbortError");
+      if (signal && signal.aborted) throw stopped();
       const { layer, cell } = todo[i];
       const spec = stack.layers[layer.key];
       const material = () => {
@@ -463,19 +592,23 @@ function frameBox(camera, box, direction, share) {
 
 // ---- the view ------------------------------------------------------------------------------------------------
 
-const isPack = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 const BUSY = new Set(["loading", "building"]);
+const NO_SHAPES = "This file holds no shapes.";
 
 // The view. Events: "state" (detail {state, message}) on each state change, "progress" (detail {done, total})
-// after each layer entry of a build.
+// after each layer entry of a build, and (detail {phase, done, total}) from the parse worker while a file loads.
 class ChipView extends EventTarget {
-  constructor(container, { chip, detail = null, stack = null, theme = "dark", budget = TRIANGLE_BUDGET } = {}) {
+  constructor(container, { source = null, chip = null, detail = null, stack = null, theme = "dark",
+                           budget = TRIANGLE_BUDGET, workerUrl } = {}) {
     super();
     const look = THEMES[theme];
     if (!look) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
     this.started = performance.now();
     this.ms = { load: null, build: null, first: null };
-    this.budget = budget; // a later step gates the build on it
+    this.budget = budget; // the gate: a build that would show more triangles waits for an area
+    this.loader = null; // the running load's AbortController
+    this.guesses = new Set(); // the keys guess() named while the chip loaded
+    this.unhidden = new Set(); // the keys setHidden showed while the chip loaded: the stack's visible false yields
     this.state = "loading";
     this.chip = null;
     this.detailSource = detail; // ChipData, a pack's bytes, or a function that gives one (or a Promise of one)
@@ -510,7 +643,8 @@ class ChipView extends EventTarget {
       this.rejectReady(err);
       return;
     }
-    this.start(chip, stack);
+    if (source !== null) this.job = this.load(source, stack, workerUrl);
+    else this.start(chip, stack);
   }
 
   makeDom(container, look) {
@@ -581,21 +715,45 @@ class ChipView extends EventTarget {
     this.resize();
   }
 
-  start(chip, stack) {
+  // the chip from `source` through loadChip, then the start a given chip has; Stop and dispose() end the load
+  async load(source, stack, workerUrl) {
+    const loader = (this.loader = new AbortController());
+    const since = performance.now();
+    this.setState("loading");
+    let chip;
     try {
-      const t = performance.now();
-      this.chip = isPack(chip) ? readPack(chip) : chip;
-      this.ms.load = performance.now() - t;
-      this.keys = sortKeys(chipKeys(this.chip));
-      const resolved = resolveStack(this.chip, stack);
+      chip = await loadChip(source, { signal: loader.signal, workerUrl,
+                                      onProgress: ({ phase, done, total }) => this.progress(done, total, phase) });
+    } catch (err) {
+      if (!loader.signal.aborted) {
+        this.loader = null;
+        this.fail(err);
+      }
+      return;
+    }
+    if (loader.signal.aborted) return; // stopped after the chip came
+    this.loader = null;
+    this.start(chip, stack, since);
+  }
+
+  start(chip, stack, since = performance.now()) {
+    try {
+      const data = isBytes(chip) ? readPack(chip) : chip;
+      this.ms.load = performance.now() - since;
+      this.keys = sortKeys(chipKeys(data));
+      const resolved = resolveStack(data, stack);
       this.stack = resolved.stack;
       this.noHeight = resolved.noHeight;
       this.guessed = resolved.guessed;
       this.cover = resolved.cover;
       for (const key of this.keys) {
         const layer = this.stack.layers[key];
-        if (layer && layer.visible === false) this.hidden.add(key); // not built until it is shown
+        // not built until it is shown
+        if (layer && layer.visible === false && !this.unhidden.has(key)) this.hidden.add(key);
       }
+      for (const key of this.guesses) this.guessHeight(key);
+      // set in the same step as the build (or the gate) below: until then refresh() only waits
+      this.chip = data;
     } catch (err) {
       this.fail(err);
       return;
@@ -609,7 +767,7 @@ class ChipView extends EventTarget {
       const source = this.detailSource;
       this.detailPromise = Promise.resolve()
         .then(() => (typeof source === "function" ? source() : source))
-        .then((value) => (isPack(value) ? readPack(value) : value ?? null));
+        .then((value) => (isBytes(value) ? readPack(value) : value ?? null));
     }
     return this.detailPromise;
   }
@@ -635,6 +793,9 @@ class ChipView extends EventTarget {
 
   async runBuild() {
     if (this.controller) this.controller.abort(); // this build also makes what that one had left
+    this.controller = null;
+    this.building = new Set();
+    if (this.gate()) return;
     const controller = (this.controller = new AbortController());
     this.building = new Set(this.missing());
     const hidden = new Set(this.keys.filter((key) => !this.building.has(key)));
@@ -659,11 +820,33 @@ class ChipView extends EventTarget {
     this.controller = null;
     this.building = new Set();
     if (this.ms.build === null) this.ms.build = performance.now() - start;
+    this.showReady();
+  }
+
+  // "ready": the state, then the frame (the start view on the first one), then `ready` settles
+  showReady() {
     this.setState("ready");
     if (this.fitted) this.draw();
     else this.fit();
     if (this.ms.first === null) this.ms.first = performance.now() - this.started;
     this.settle();
+  }
+
+  // The budget gate, before every build and on a refresh that leaves "over-budget". When what the view would show
+  // (the shown layers, built or to build, in the box) needs more triangles than the budget, or a pack that Python
+  // marked over the budget is asked for whole, it builds nothing and sets "over-budget". True when it did.
+  gate() {
+    const built = this.builtKeys();
+    const hidden = new Set(this.keys.filter((key) => !this.shown(key) || (this.stopped.has(key) && !built.has(key))));
+    const need = triangleCount(this.chip, this.stack, { hidden, box: this.box });
+    if (need <= this.budget && (this.box || !this.chip.overBudget)) return false;
+    const limit = grouped(this.budget), area = "Use 2D and 3D of this area.";
+    this.setState("over-budget", need > this.budget
+      ? `This chip needs ${grouped(need)} triangles; the limit is ${limit}. ${area}`
+      : `This chip is over the triangle limit of ${limit}. ${area}`);
+    this.draw();
+    this.settle();
+    return true;
   }
 
   // resolves when no build runs: the last one ended (ready, stopped or failed) and no newer one started
@@ -681,13 +864,13 @@ class ChipView extends EventTarget {
     for (const mesh of this.chipGroup.children) mesh.visible = this.shown(mesh.userData.key);
     if (this.missing().some((key) => !this.building.has(key))) {
       this.build();
+    } else if (!this.controller && (BUSY.has(this.state) || this.state === "over-budget")) {
+      // a replaced build left nothing to make, or every layer left to show is built: the gate decides
+      if (!this.gate()) this.showReady();
+    } else if (!this.fitted && !this.controller) {
+      this.fit();
     } else {
-      if (!this.controller && BUSY.has(this.state)) { // a build was replaced and nothing is left to make
-        this.setState("ready");
-        this.settle();
-      }
-      if (!this.fitted && !this.controller) this.fit();
-      else this.draw();
+      this.draw();
     }
     this.showStatus();
     return this.idle();
@@ -698,10 +881,12 @@ class ChipView extends EventTarget {
     this.bar.setAttribute("aria-valuenow", String(percent));
   }
 
-  progress(done, total) {
+  // a build's layer entries, or with `phase` the parse worker's steps
+  progress(done, total, phase = null) {
     this.setBar(total ? Math.round((100 * done) / total) : 0);
-    this.status.textContent = `Building the chip: ${done} of ${total} layer sets`;
-    this.dispatchEvent(new CustomEvent("progress", { detail: { done, total } }));
+    this.status.textContent = phase ? `Reading the file: ${phase}`
+      : `Building the chip: ${done} of ${total} layer sets`;
+    this.dispatchEvent(new CustomEvent("progress", { detail: phase ? { phase, done, total } : { done, total } }));
   }
 
   setState(state, message = null) {
@@ -715,18 +900,18 @@ class ChipView extends EventTarget {
     this.dispatchEvent(new CustomEvent("state", { detail: { state, message: text } }));
   }
 
-  showStatus() {
-    if (!BUSY.has(this.state) && this.state !== "error") this.status.textContent = this.summary();
+  showStatus() { // "error" and "over-budget" keep their message
+    if (this.state === "ready" || this.state === "stopped") this.status.textContent = this.summary();
   }
 
   summary() {
     if (BUSY.has(this.state)) return this.state === "loading" ? "Loading the chip" : "Building the chip";
-    if (!this.chip) return "";
-    const format = (n) => n.toLocaleString("en-US");
+    if (!this.chip) return this.state === "stopped" ? "Stopped before the file was read" : "";
+    if (!this.keys.length) return NO_SHAPES;
     const drawn = this.triangles(), planned = this.plannedTriangles();
     const layers = [...this.builtKeys()].filter((key) => this.shown(key)).length;
-    let text = `${layers} layers, ${format(drawn)} triangles drawn`;
-    if (planned > drawn) text += ` of ${format(planned)} planned`;
+    let text = `${layers} layers, ${grouped(drawn)} triangles drawn`;
+    if (planned > drawn) text += ` of ${grouped(planned)} planned`;
     if (this.state === "stopped") text = `Stopped: ${text}`;
     if (this.guessed) text += ", heights guessed";
     if (this.noHeight.length) text += `; no height in this stack: ${this.noHeight.join(", ")}`;
@@ -744,6 +929,7 @@ class ChipView extends EventTarget {
     if (this.settled) return;
     this.settled = true;
     if (error) this.rejectReady(error);
+    else if (this.state === "over-budget") this.resolveReady({ ...this.info(), ok: false }); // not a Stop
     else this.resolveReady(this.state === "ready" ? this.info() : { ...this.info(), ok: false, stopped: true });
   }
 
@@ -794,12 +980,18 @@ class ChipView extends EventTarget {
   // ---- the controls ----
 
   stop() {
-    if (!this.controller) return;
-    this.controller.abort();
-    this.controller = null;
-    this.building = new Set();
-    const built = this.builtKeys();
-    for (const key of this.keys) if (!built.has(key)) this.stopped.add(key);
+    if (this.loader) {
+      this.loader.abort(); // ends the fetch and the parse worker
+      this.loader = null;
+    } else if (this.controller) {
+      this.controller.abort();
+      this.controller = null;
+      this.building = new Set();
+      const built = this.builtKeys();
+      for (const key of this.keys) if (!built.has(key)) this.stopped.add(key);
+    } else {
+      return;
+    }
     this.setState("stopped");
     this.settle();
   }
@@ -823,6 +1015,7 @@ class ChipView extends EventTarget {
   }
 
   fit() {
+    if (!this.chip) return; // still loading: the first build frames the chip
     const box = this.worldBox();
     const { target, distance } = frameBox(this.camera, box, ISOMETRIC, FILL_SHARE);
     const size = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
@@ -848,6 +1041,7 @@ class ChipView extends EventTarget {
     else {
       this.hidden.delete(key);
       this.stopped.delete(key);
+      if (!this.chip) this.unhidden.add(key);
     }
     return this.refresh();
   }
@@ -859,15 +1053,15 @@ class ChipView extends EventTarget {
   }
 
   setColor(key, css) {
-    if (this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
+    if (this.stack && this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
     for (const mesh of this.chipGroup.children) if (mesh.userData.key === key) mesh.material.color.set(css);
     this.draw();
     this.showStatus();
   }
 
   setZScale(s) {
-    this.chipGroup.scale.y = s;
-    this.draw();
+    this.chipGroup.scale.y = s; // the build's meshes go into this group, so a scale set while loading holds
+    if (this.chip) this.draw();
   }
 
   showBox(box) {
@@ -882,7 +1076,14 @@ class ChipView extends EventTarget {
   }
 
   guess(key) {
-    if (!this.noHeight.includes(key)) return this.idle();
+    if (!this.chip) this.guesses.add(key); // still loading: start() guesses it
+    else if (this.guessHeight(key)) return this.refresh();
+    return this.idle();
+  }
+
+  // a guessed height for `key` when the stack gives it none; false when it has one
+  guessHeight(key) {
+    if (!this.noHeight.includes(key)) return false;
     // above the highest placed layer that this chip holds, not above the stack's other layers
     const own = Object.fromEntries(this.keys.filter((k) => this.stack.layers[k]).map((k) => [k, this.stack.layers[k]]));
     const layer = guessLayer({ ...this.stack, layers: own }, key).layers[key];
@@ -890,7 +1091,7 @@ class ChipView extends EventTarget {
     this.noHeight = this.noHeight.filter((k) => k !== key);
     this.guessed = true;
     this.stopped.delete(key);
-    return this.refresh();
+    return true;
   }
 
   info() {
@@ -910,7 +1111,8 @@ class ChipView extends EventTarget {
       guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
       drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
-      tolerance: this.chip ? this.chip.tolerance : null, overBudget: this.chip ? this.chip.overBudget : false,
+      tolerance: this.chip ? this.chip.tolerance : null,
+      overBudget: this.state === "over-budget" || Boolean(this.chip && this.chip.overBudget),
       ms: { ...this.ms }, bbox, sides: meshes.map((mesh) => mesh.material.side), fill: this.fill(),
       clippingPlanes: meshes.length ? (meshes[0].material.clippingPlanes || []).length : 0,
     };
@@ -925,6 +1127,8 @@ class ChipView extends EventTarget {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    if (this.loader) this.loader.abort();
+    this.loader = null;
     if (this.controller) this.controller.abort();
     this.controller = null;
     if (!this.settled) {
@@ -942,9 +1146,11 @@ class ChipView extends EventTarget {
   }
 }
 
-/** The chip view in `container`: `chip` (ChipData or a pack's bytes) drawn with `stack` (Stack JSON, or null for
- * guessed heights); `detail` is ChipData, a pack's bytes, or a function that gives one (or a Promise of one),
- * read on first use. Its `ready` resolves with info() after the first frame with the chip. */
+/** The chip view in `container`: `source` (anything loadChip reads, with `workerUrl` for a raw file) or `chip`
+ * (ChipData or a pack's bytes), drawn with `stack` (Stack JSON, or null for guessed heights); `detail` is ChipData,
+ * a pack's bytes, or a function that gives one (or a Promise of one), read on first use. A build that would show
+ * more than `budget` triangles waits in "over-budget" for an area (showBox). Its `ready` resolves with info()
+ * after the first frame with the chip, or with ok false after a Stop or in "over-budget". */
 export function mountChipView(container, options) {
   return new ChipView(container, options);
 }
