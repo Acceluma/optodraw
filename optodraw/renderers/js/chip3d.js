@@ -1,7 +1,8 @@
 // chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) and a layer stack
-// (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, guessStack, guessLayer, triangleCount) are
-// pure; buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the view in a page.
-// Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after rotateX(-PI / 2).
+// (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, guessStack, guessLayer, coverKeys,
+// triangleCount) are pure; buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the
+// view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after
+// rotateX(-PI / 2).
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -11,6 +12,8 @@ export const GDS_PALETTE = ["#0b7285", "#f08c6d", "#d4af37", "#5c7cfa", "#2b8a3e
 const TRIANGLE_BUDGET = 8_000_000;
 const GUESS_STEP = 0.3;
 const GUESS_THICKNESS = 0.22;
+const COVER_SHARE = 0.5; // a layer whose fill covers more of the chip's box than this is a cover layer
+const COVER_OPACITY = 0.35;
 const ISOMETRIC = new THREE.Vector3(0.75, 0.62, 1.0).normalize(); // the 3D page's isometric camera
 const FILL_SHARE = 0.85; // the start view: the chip's projected box fills this share of the canvas's limiting axis
 // The 3D page's light: the key, fill and rim lights of its "studio" preset (threejs_renderer.py
@@ -32,26 +35,36 @@ const THEMES = {
            env: 0.4, exposure: 1.0 },
 };
 const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const TRUNCATED = "the chip pack is truncated";
 
 // ---- data ----------------------------------------------------------------------------------------------------
 
-/** A chip pack (an ArrayBuffer or a typed array of its bytes) as ChipData; the arrays are views of the bytes. */
+/** A chip pack (an ArrayBuffer, or a typed array over its bytes) as ChipData; the arrays are views of the bytes. */
 export function readPack(buffer) {
-  const whole = ArrayBuffer.isView(buffer)
+  const own = ArrayBuffer.isView(buffer)
     ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
     : new Uint8Array(buffer);
-  const bytes = whole.byteOffset % 4 ? whole.slice() : whole; // a Float32Array view needs a 4-byte aligned offset
+  const bytes = own.byteOffset % 4 ? own.slice() : own; // a Float32Array view needs a 4-byte aligned offset
+  if (bytes.length < 12) throw new Error(TRUNCATED);
   if (String.fromCharCode(...bytes.subarray(0, 8)) !== "ODCHIP01") {
     throw new Error("not an optodraw chip pack: the first 8 bytes are not ODCHIP01");
   }
-  const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8, true);
+  if (12 + length > bytes.length || (12 + length) % 4 !== 0) throw new Error(TRUNCATED);
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length)));
+  if (header.format !== "optodraw-chip") throw new Error("not an optodraw chip pack: its format is not optodraw-chip");
   if (header.version !== 1) throw new Error(`chip pack version ${header.version}: this viewer reads version 1`);
   const body = bytes.byteOffset + 12 + length;
+  const bodyLength = bytes.length - 12 - length;
   const array = ([offset, count, kind]) => {
-    if (kind === "f32") return new Float32Array(bytes.buffer, body + offset, count);
-    if (kind === "u32") return new Uint32Array(bytes.buffer, body + offset, count);
-    throw new Error(`unknown array kind ${kind} in the chip pack (known: f32, u32)`);
+    if (kind !== "f32" && kind !== "u32") {
+      throw new Error(`unknown array kind ${kind} in the chip pack (known: f32, u32)`);
+    }
+    const fits = Number.isInteger(offset) && Number.isInteger(count) && offset >= 0 && count >= 0
+      && offset % 4 === 0 && offset + 4 * count <= bodyLength;
+    if (!fits) throw new Error(TRUNCATED);
+    return kind === "f32" ? new Float32Array(bytes.buffer, body + offset, count)
+      : new Uint32Array(bytes.buffer, body + offset, count);
   };
   const layers = (list) => list.map((l) => ({
     key: l.key, fill: array(l.fill), rings: array(l.rings), starts: array(l.starts),
@@ -84,7 +97,34 @@ export function guessLayer(stack, key) {
   return { ...stack, layers: { ...stack.layers, [key]: { ...old, zmin, thickness: GUESS_THICKNESS, guessed: true } } };
 }
 
-/** The triangles buildChip draws for these options: 2 f + 2 n per ring set (f fill triangles, n ring points),
+/** The layer keys whose fill (every placement counted) covers more than half of the chip's box: a die or
+ * floorplan rectangle, which would hide the chip if a guess put it on top. */
+export function coverKeys(chip) {
+  const [x0, y0, x1, y1] = chip.bbox;
+  const whole = (x1 - x0) * (y1 - y0);
+  if (!(whole > 0)) return [];
+  const area = new Map();
+  const add = (key, value) => area.set(key, (area.get(key) || 0) + value);
+  for (const layer of chip.layers) add(layer.key, fillArea(layer.fill));
+  for (const cell of chip.groups) {
+    const p = cell.placements;
+    let copies = 0; // the sum of the placements' area scales
+    for (let o = 0; o < p.length; o += 6) copies += Math.abs(p[o] * p[o + 3] - p[o + 1] * p[o + 2]);
+    for (const layer of cell.layers) add(layer.key, fillArea(layer.fill) * copies);
+  }
+  return sortKeys([...area].filter(([, value]) => value > COVER_SHARE * whole).map(([key]) => key));
+}
+
+function fillArea(fill) {
+  let twice = 0;
+  for (let o = 0; o < fill.length; o += 6) {
+    twice += Math.abs((fill[o + 2] - fill[o]) * (fill[o + 5] - fill[o + 1])
+                      - (fill[o + 4] - fill[o]) * (fill[o + 3] - fill[o + 1]));
+  }
+  return twice / 2;
+}
+
+/** The triangles buildChip makes for these options: 2 f + 2 n per ring set (f fill triangles, n ring points),
  * times its kept placements. */
 export function triangleCount(chip, stack, { hidden = new Set(), box = null } = {}) {
   let total = 0;
@@ -112,21 +152,25 @@ function drawnEntries(chip, stack, hidden) {
   return all.filter(({ layer }) => !hidden.has(layer.key) && hasHeight(stack.layers[layer.key]));
 }
 
-// The stack the view draws: a guessed one for no stack, guessed heights for a "guessed" stack (a .lyp keeps its
-// names and colours), else the stack's own, with each chip layer that has no height listed in noHeight.
+// The stack the view draws. A "stack" stack is the stack's own, with each chip layer that has no height listed in
+// noHeight. With no stack, or a "guessed" one (a .lyp keeps its names and colours), every chip layer gets the
+// guessStack height, except that the cover layers come first (below the rest, see-through) and the others keep
+// their order and spacing above them.
 function resolveStack(chip, stack) {
   const keys = sortKeys(chipKeys(chip));
-  if (!stack) return { stack: guessStack(keys), noHeight: [], guessed: true };
-  if (stack.heights === "guessed") {
-    const guess = guessStack(keys).layers;
-    const layers = {};
-    for (const key of keys) {
-      layers[key] = { ...guess[key], ...stack.layers[key], zmin: guess[key].zmin, thickness: guess[key].thickness };
-    }
-    return { stack: { ...stack, layers }, noHeight: [], guessed: true };
+  if (stack && stack.heights !== "guessed") {
+    const noHeight = keys.filter((key) => !hasHeight(stack.layers[key]));
+    return { stack: { ...stack, layers: { ...stack.layers } }, noHeight, guessed: false, cover: [] };
   }
-  const noHeight = keys.filter((key) => !hasHeight(stack.layers[key]));
-  return { stack: { ...stack, layers: { ...stack.layers } }, noHeight, guessed: false };
+  const guess = guessStack(keys).layers;
+  const cover = coverKeys(chip);
+  const layers = {};
+  [...cover, ...keys.filter((key) => !cover.includes(key))].forEach((key, i) => {
+    const own = { ...guess[key], ...(stack ? stack.layers[key] : null) };
+    layers[key] = { ...own, zmin: GUESS_STEP * i, thickness: GUESS_THICKNESS };
+    if (cover.includes(key)) layers[key].opacity = Math.min(own.opacity ?? 1, COVER_OPACITY);
+  });
+  return { stack: { ...(stack || guessStack([])), layers }, noHeight: [], guessed: true, cover };
 }
 
 // ---- the box: [x0, y0, x1, y1] in chip microns ---------------------------------------------------------------
@@ -161,14 +205,17 @@ function keptCounts(layer, box) {
   return { fill, edges };
 }
 
-// a placed cell is kept when the box of its placed bbox corners meets the box
+// A placed cell is kept when its placed bbox meets the box. Each of x' = a x + c y + tx and y' = b x + d y + ty is
+// a sum of one term in x and one in y, so its range over the cell's bbox is the sum of the two terms' ranges.
 function placementKept(cell, i, box) {
   if (!box) return true;
-  const p = cell.placements, o = 6 * i, [x0, y0, x1, y1] = cell.bbox;
-  const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
-  const xs = corners.map(([x, y]) => p[o] * x + p[o + 2] * y + p[o + 4]);
-  const ys = corners.map(([x, y]) => p[o + 1] * x + p[o + 3] * y + p[o + 5]);
-  return spanMeets(box, Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
+  const p = cell.placements, o = 6 * i, bb = cell.bbox;
+  const a = p[o], b = p[o + 1], c = p[o + 2], d = p[o + 3], tx = p[o + 4], ty = p[o + 5];
+  const ax0 = a * bb[0], ax1 = a * bb[2], cy0 = c * bb[1], cy1 = c * bb[3];
+  const bx0 = b * bb[0], bx1 = b * bb[2], dy0 = d * bb[1], dy1 = d * bb[3];
+  return spanMeets(box,
+                   Math.min(ax0, ax1) + Math.min(cy0, cy1) + tx, Math.max(ax0, ax1) + Math.max(cy0, cy1) + tx,
+                   Math.min(bx0, bx1) + Math.min(dy0, dy1) + ty, Math.max(bx0, bx1) + Math.max(dy0, dy1) + ty);
 }
 
 function placementCount(cell, box) {
@@ -185,21 +232,15 @@ function boxPlanes([x0, y0, x1, y1]) { // world planes keep x0 <= x <= x1 and y0
 // ---- meshes --------------------------------------------------------------------------------------------------
 
 // One layer entry from z0 to z1 as a non-indexed geometry, positions only: the top fill at z1, the bottom fill at
-// z0, two wall triangles on every ring edge. Its bounding box and sphere come from the same pass. Null when empty.
+// z0, two wall triangles on every ring edge. Null when the box keeps nothing.
 function layerGeometry(layer, z0, z1, box) {
   const { fill, rings, starts } = layer;
   const kept = keptCounts(layer, box);
   const triangles = 2 * kept.fill + 2 * kept.edges;
   if (triangles === 0) return null;
   const pos = new Float32Array(triangles * 9);
-  let n = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const put = (x, y, z) => {
-    pos[n++] = x; pos[n++] = z; pos[n++] = -y;
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  };
+  let n = 0;
+  const put = (x, y, z) => { pos[n++] = x; pos[n++] = z; pos[n++] = -y; };
   for (let t = 0; t < fill.length / 6; t++) {
     if (box && !triangleKept(fill, t, box)) continue;
     const o = 6 * t;
@@ -214,8 +255,8 @@ function layerGeometry(layer, z0, z1, box) {
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  geometry.boundingBox = new THREE.Box3(new THREE.Vector3(x0, z0, -y1), new THREE.Vector3(x1, z1, -y0));
-  geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  geometry.computeBoundingBox();
+  geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere()); // spares a second scan
   return geometry;
 }
 
@@ -367,9 +408,13 @@ function frameBox(camera, box, direction, share) {
 // ---- the view ------------------------------------------------------------------------------------------------
 
 const isPack = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+const BUSY = new Set(["loading", "building"]);
 
-class ChipView {
+// The view. Events: "state" (detail {state, message}) on each state change, "progress" (detail {done, total})
+// after each layer entry of a build.
+class ChipView extends EventTarget {
   constructor(container, { chip, detail = null, stack = null, theme = "dark", budget = TRIANGLE_BUDGET } = {}) {
+    super();
     const look = THEMES[theme];
     if (!look) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
     this.started = performance.now();
@@ -377,25 +422,39 @@ class ChipView {
     this.budget = budget; // a later step gates the build on it
     this.state = "loading";
     this.chip = null;
-    this.detail = null;
+    this.detailSource = detail; // ChipData, a pack's bytes, or a function that gives one (or a Promise of one)
+    this.detailPromise = null;
     this.stack = null;
     this.keys = [];
     this.box = null;
     this.solo = null;
     this.hidden = new Set();
+    this.stopped = new Set(); // the keys a Stop left unbuilt: built again only when a call names one
     this.noHeight = [];
     this.guessed = false;
+    this.cover = [];
     this.controller = null; // the running build's AbortController
     this.building = new Set(); // the keys the running build makes
-    this.job = null; // the running build's promise
+    this.job = null; // the last build's promise
     this.fitted = false;
     this.moved = false; // the user moved the camera since the last fit
     this.frame = 0;
     this.settled = false;
+    this.dead = false;
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
     this.makeDom(container, look);
-    this.makeScene(look);
-    this.start(chip, detail, stack);
+    try {
+      this.makeScene(look);
+    } catch (err) {
+      if (this.renderer) this.renderer.dispose();
+      this.root.remove();
+      this.dead = true;
+      this.state = "error";
+      this.settled = true;
+      this.rejectReady(err);
+      return;
+    }
+    this.start(chip, stack);
   }
 
   makeDom(container, look) {
@@ -422,7 +481,11 @@ class ChipView {
   }
 
   makeScene(look) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); // as the 3D page
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); // as the 3D page
+    } catch (err) {
+      throw new Error("this browser gave no WebGL context", { cause: err });
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = look.exposure;
@@ -462,17 +525,17 @@ class ChipView {
     this.resize();
   }
 
-  start(chip, detail, stack) {
+  start(chip, stack) {
     try {
       const t = performance.now();
       this.chip = isPack(chip) ? readPack(chip) : chip;
-      this.detail = isPack(detail) ? readPack(detail) : detail; // "Detail here" reads it in a later step
       this.ms.load = performance.now() - t;
       this.keys = sortKeys(chipKeys(this.chip));
       const resolved = resolveStack(this.chip, stack);
       this.stack = resolved.stack;
       this.noHeight = resolved.noHeight;
       this.guessed = resolved.guessed;
+      this.cover = resolved.cover;
       for (const key of this.keys) {
         const layer = this.stack.layers[key];
         if (layer && layer.visible === false) this.hidden.add(key); // not built until it is shown
@@ -484,13 +547,29 @@ class ChipView {
     this.build();
   }
 
+  /** The detail chip as ChipData (null when the page holds none), read once, on the first call. */
+  detailChip() {
+    if (!this.detailPromise) {
+      const source = this.detailSource;
+      this.detailPromise = Promise.resolve()
+        .then(() => (typeof source === "function" ? source() : source))
+        .then((value) => (isPack(value) ? readPack(value) : value ?? null));
+    }
+    return this.detailPromise;
+  }
+
   shown(key) {
     return this.solo !== null ? key === this.solo : !this.hidden.has(key);
   }
 
+  builtKeys() {
+    return new Set(this.chipGroup.children.map((mesh) => mesh.userData.key));
+  }
+
   missing() {
-    const built = new Set(this.chipGroup.children.map((mesh) => mesh.userData.key));
-    return this.keys.filter((key) => this.shown(key) && hasHeight(this.stack.layers[key]) && !built.has(key));
+    const built = this.builtKeys();
+    return this.keys.filter((key) => this.shown(key) && hasHeight(this.stack.layers[key]) && !built.has(key)
+                                     && !this.stopped.has(key));
   }
 
   build() {
@@ -531,35 +610,61 @@ class ChipView {
     this.settle();
   }
 
+  // resolves when no build runs: the last one ended (ready, stopped or failed) and no newer one started
+  async idle() {
+    let job;
+    while (job !== this.job) {
+      job = this.job;
+      await job;
+    }
+  }
+
+  // show what the controls ask for: build what is shown and missing, else frame or draw
   refresh() {
+    if (!this.chip) return this.idle();
     for (const mesh of this.chipGroup.children) mesh.visible = this.shown(mesh.userData.key);
-    this.draw();
-    if (this.missing().some((key) => !this.building.has(key))) return this.build();
-    return this.job || Promise.resolve();
+    if (this.missing().some((key) => !this.building.has(key))) this.build();
+    else if (!this.fitted && !this.controller) this.fit();
+    else this.draw();
+    this.showStatus();
+    return this.idle();
+  }
+
+  setBar(percent) {
+    this.bar.style.width = `${percent}%`;
+    this.bar.setAttribute("aria-valuenow", String(percent));
   }
 
   progress(done, total) {
-    const percent = total ? Math.round((100 * done) / total) : 0;
-    this.bar.style.width = `${percent}%`;
-    this.bar.setAttribute("aria-valuenow", String(percent));
-    if (done) this.status.textContent = `Building the chip: ${done} of ${total} layer sets`;
+    this.setBar(total ? Math.round((100 * done) / total) : 0);
+    this.status.textContent = `Building the chip: ${done} of ${total} layer sets`;
+    this.dispatchEvent(new CustomEvent("progress", { detail: { done, total } }));
   }
 
   setState(state, message = null) {
     this.state = state;
-    const busy = state === "loading" || state === "building";
+    const busy = BUSY.has(state);
     this.stopButton.style.display = busy ? "" : "none";
     this.bar.style.display = busy ? "" : "none";
-    if (busy) this.progress(0, 1);
-    this.status.textContent = message ?? this.summary();
+    if (busy) this.setBar(0);
+    const text = message ?? this.summary();
+    this.status.textContent = text;
+    this.dispatchEvent(new CustomEvent("state", { detail: { state, message: text } }));
+  }
+
+  showStatus() {
+    if (!BUSY.has(this.state) && this.state !== "error") this.status.textContent = this.summary();
   }
 
   summary() {
-    if (this.state !== "ready") {
-      return { loading: "Loading the chip", building: "Building the chip", stopped: "Stopped" }[this.state] || "";
-    }
-    const layers = new Set(this.chipGroup.children.map((mesh) => mesh.userData.key).filter((key) => this.shown(key)));
-    let text = `${layers.size} layers, ${this.triangles().toLocaleString("en-US")} triangles`;
+    if (BUSY.has(this.state)) return this.state === "loading" ? "Loading the chip" : "Building the chip";
+    if (!this.chip) return "";
+    const format = (n) => n.toLocaleString("en-US");
+    const drawn = this.triangles(), planned = this.plannedTriangles();
+    const layers = [...this.builtKeys()].filter((key) => this.shown(key)).length;
+    let text = `${layers} layers, ${format(drawn)} triangles drawn`;
+    if (planned > drawn) text += ` of ${format(planned)} planned`;
+    if (this.state === "stopped") text = `Stopped: ${text}`;
     if (this.guessed) text += ", heights guessed";
     if (this.noHeight.length) text += `; no height in this stack: ${this.noHeight.join(", ")}`;
     return text;
@@ -579,10 +684,29 @@ class ChipView {
     else this.resolveReady(this.state === "ready" ? this.info() : { ...this.info(), ok: false, stopped: true });
   }
 
+  // the planned count of the layers that are built and shown
   triangles() {
     if (!this.chip) return 0;
+    const built = this.builtKeys();
+    const hidden = new Set(this.keys.filter((key) => !(built.has(key) && this.shown(key))));
+    return triangleCount(this.chip, this.stack, { hidden, box: this.box });
+  }
+
+  // the planned count of the layers that are shown, built or not
+  plannedTriangles() {
     const hidden = new Set(this.keys.filter((key) => !this.shown(key)));
     return triangleCount(this.chip, this.stack, { hidden, box: this.box });
+  }
+
+  /** The triangles and meshes of the shown layers, counted from the meshes' own geometry. */
+  built() {
+    let triangles = 0, meshes = 0;
+    for (const mesh of this.chipGroup.children) {
+      if (!this.shown(mesh.userData.key)) continue;
+      triangles += (mesh.geometry.attributes.position.count / 3) * (mesh.isInstancedMesh ? mesh.count : 1);
+      meshes++;
+    }
+    return { triangles, meshes };
   }
 
   draw() {
@@ -611,6 +735,8 @@ class ChipView {
     this.controller.abort();
     this.controller = null;
     this.building = new Set();
+    const built = this.builtKeys();
+    for (const key of this.keys) if (!built.has(key)) this.stopped.add(key);
     this.setState("stopped");
     this.settle();
   }
@@ -656,12 +782,16 @@ class ChipView {
 
   setHidden(key, hidden) {
     if (hidden) this.hidden.add(key);
-    else this.hidden.delete(key);
+    else {
+      this.hidden.delete(key);
+      this.stopped.delete(key);
+    }
     return this.refresh();
   }
 
   setSolo(key) {
     this.solo = key ?? null;
+    if (this.solo !== null) this.stopped.delete(this.solo);
     return this.refresh();
   }
 
@@ -669,6 +799,7 @@ class ChipView {
     if (this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
     for (const mesh of this.chipGroup.children) if (mesh.userData.key === key) mesh.material.color.set(css);
     this.draw();
+    this.showStatus();
   }
 
   setZScale(s) {
@@ -682,15 +813,19 @@ class ChipView {
     this.building = new Set();
     disposeMeshes([...this.chipGroup.children]);
     this.box = box ? [...box] : null;
-    this.fitted = false; // the build frames the box, or the whole chip again
-    return this.build();
+    this.fitted = false; // the next build, or refresh, frames the box or the whole chip again
+    return this.refresh();
   }
 
   guess(key) {
-    if (!this.noHeight.includes(key)) return Promise.resolve();
-    this.stack = guessLayer(this.stack, key);
+    if (!this.noHeight.includes(key)) return this.idle();
+    // above the highest placed layer that this chip holds, not above the stack's other layers
+    const own = Object.fromEntries(this.keys.filter((k) => this.stack.layers[k]).map((k) => [k, this.stack.layers[k]]));
+    const layer = guessLayer({ ...this.stack, layers: own }, key).layers[key];
+    this.stack = { ...this.stack, layers: { ...this.stack.layers, [key]: layer } };
     this.noHeight = this.noHeight.filter((k) => k !== key);
     this.guessed = true;
+    this.stopped.delete(key);
     return this.refresh();
   }
 
@@ -708,11 +843,12 @@ class ChipView {
     for (const [key, b] of Object.entries(boxes)) bbox[key] = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
     return {
       ok: this.state === "ready", state: this.state, layers: sortKeys(Object.keys(boxes)), noHeight: [...this.noHeight],
-      guessed: this.guessed, meshes: meshes.length,
+      guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
       drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
       tolerance: this.chip ? this.chip.tolerance : null, overBudget: this.chip ? this.chip.overBudget : false,
       ms: { ...this.ms }, bbox, sides: meshes.map((mesh) => mesh.material.side), fill: this.fill(),
+      clippingPlanes: meshes.length ? (meshes[0].material.clippingPlanes || []).length : 0,
     };
   }
 
@@ -723,6 +859,8 @@ class ChipView {
   }
 
   dispose() {
+    if (this.dead) return;
+    this.dead = true;
     if (this.controller) this.controller.abort();
     this.controller = null;
     if (!this.settled) {
@@ -735,12 +873,14 @@ class ChipView {
     disposeMeshes([...this.chipGroup.children]);
     this.environment.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // free the context now: a page holds only a few
     this.root.remove();
   }
 }
 
 /** The chip view in `container`: `chip` (ChipData or a pack's bytes) drawn with `stack` (Stack JSON, or null for
- * guessed heights). Its `ready` resolves with info() after the first frame with the chip. */
+ * guessed heights); `detail` is ChipData, a pack's bytes, or a function that gives one (or a Promise of one),
+ * read on first use. Its `ready` resolves with info() after the first frame with the chip. */
 export function mountChipView(container, options) {
   return new ChipView(container, options);
 }

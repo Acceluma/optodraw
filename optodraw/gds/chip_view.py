@@ -34,24 +34,41 @@ _BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
 _DETAIL_EMBED_BYTES = 30_000_000
 _CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
 
-# The start script. `const view = mountChipView(root, options);` stays alone on its line: a check inserts a call
-# after it.
+# The start script. The two lines `const view = mountChipView(root, options);` and `capture(await view.ready);`
+# stay together and alone: checks replace them to drive the view. `ms.page` is the time from the start of the
+# navigation to the capture, so it holds the HTML parse, the module imports and the pack decode.
 _START = """
-const capture = (value) => { document.getElementById("od-capture").value = JSON.stringify(value); };
-const pack = (id) => { // a pack block's base64 text as an ArrayBuffer, or null when the page holds no such block
-  const node = document.getElementById(id);
-  if (!node) return null;
-  const text = atob(JSON.parse(node.textContent));
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+const capture = (value) => {
+  if (value && value.ms) value.ms.page = performance.now();
+  document.getElementById("od-capture").value = JSON.stringify(value);
+};
+const decode = async (text) => { // base64 to an ArrayBuffer, natively where the browser can
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text).buffer;
+  const size = (text.length / 4) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
+  try {
+    const buffer = await (await fetch("data:application/octet-stream;base64," + text)).arrayBuffer();
+    if (buffer.byteLength === size) return buffer; // a URL over the browser's length limit may give an empty body
+  } catch (err) {
+    // a browser that fetches no data: URL here: decode below
+  }
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes.buffer;
+};
+const pack = (id) => { // a pack block's base64 text as an ArrayBuffer; the block leaves the page once read
+  const node = document.getElementById(id);
+  const text = node.textContent;
+  node.remove();
+  return decode(text);
 };
 try {
   const { mountChipView } = await import("optodraw/chip3d"); // a dynamic import, so a failed load still reports
   const data = JSON.parse(document.getElementById("od-chip-data").textContent);
   const root = document.getElementById("od-chip");
-  const options = { chip: pack("od-chip-overview"), detail: pack("od-chip-detail"), stack: data.stack,
-                    theme: data.theme, budget: data.budget };
+  const detail = document.getElementById("od-chip-detail") ? () => pack("od-chip-detail") : null;
+  const options = { chip: await pack("od-chip-overview"), detail, stack: data.stack, theme: data.theme,
+                    budget: data.budget };
   const view = mountChipView(root, options);
   capture(await view.ready);
 } catch (err) {
@@ -116,6 +133,12 @@ def _base64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
+def _script_json(value: Any) -> str:
+    """JSON for a ``<script>`` block with every ``<`` escaped (JSON.parse reads it back), so no string in the data,
+    such as ``</script`` or ``<!--<script``, can change where the block ends."""
+    return json.dumps(value).replace("<", "\\u003c")
+
+
 def _module_url(source: str) -> str:
     return "data:text/javascript;base64," + _base64(source.encode("utf-8"))
 
@@ -134,7 +157,7 @@ def _import_map() -> str:
         "three/addons/environments/RoomEnvironment.js": _module_url(three_source("RoomEnvironment.js")),
         "optodraw/chip3d": _module_url(_CHIP3D.read_text(encoding="utf-8")),
     }
-    return json.dumps({"imports": imports})
+    return _script_json({"imports": imports})
 
 
 def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
@@ -153,8 +176,9 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
     packs = chip_packs(source, cell=cell, budget=budget)
     wanted = detail if detail is not None else len(packs.get("detail", b"")) <= _DETAIL_EMBED_BYTES
     names = ("overview", "detail") if wanted and "detail" in packs else ("overview",)
-    data = json.dumps({"stack": stack_json(stack), "theme": theme, "budget": budget}).replace("</", "<\\/")
-    blocks = "".join(f'<script type="application/json" id="od-chip-{name}">"{_base64(packs[name])}"</script>\n'
+    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget})
+    # a pack block holds plain base64 text (no "<" in it); the start script reads it, then removes the block
+    blocks = "".join(f'<script type="text/plain" id="od-chip-{name}">{_base64(packs[name])}</script>\n'
                      for name in names)
     page = (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import optodraw
-from optodraw.gds.chip_pack import chip_packs
+from optodraw.gds.chip_pack import chip_packs, read_chip_pack
 from optodraw.gds.chip_view import chip_html, stack_json
 from optodraw.gds.lyp import stack_to_lyp
 from optodraw.gds.parsers import BUNDLED_STACKS, load_layer_stack
@@ -86,9 +86,10 @@ def _capture(html: str) -> dict:
 
 def test_the_chip_page_is_one_file_and_fetches_nothing(tmp_path):
     gds = mzi_mesh_gds(tmp_path, modes=4)
-    html = chip_html(gds, {"1/0": {"name": "</script><b>", "zmin": 0, "thickness": 0.22}}, title="a</script>b")
+    html = chip_html(gds, {"1/0": {"name": "</script><b>", "zmin": 0, "thickness": 0.22},
+                           "2/0": {"name": "<!--<script>", "zmin": 0.3, "thickness": 0.1}}, title="a</script>b")
     assert html.count('<script type="importmap">') == 1 and "<link" not in html
-    assert not re.search(r'(src|href)="https?:', html) and "</script><b>" not in html
+    assert not re.search(r'(src|href)="https?:', html) and "</script><b>" not in html and "<!--<script" not in html
     assert len(html) <= 1.37 * sum(map(len, chip_packs(gds).values())) + 3_300_000
     chip3d_text = (Path(optodraw.__file__).parent / "renderers" / "js" / "chip3d.js").read_text(encoding="utf-8")
     assert all(c in chip3d_text for c in GDS_LAYER_PALETTE)
@@ -96,8 +97,11 @@ def test_the_chip_page_is_one_file_and_fetches_nothing(tmp_path):
 
 @needs_chrome
 def test_the_mesh_chip_draws_in_layers_and_instances(tmp_path):
-    out = _capture(chip_html(mzi_mesh_gds(tmp_path, modes=4), "gdsfactory_generic"))
+    layers = stack_json("gdsfactory_generic")["layers"]
+    layers["1/0"]["name"] = "a<!--<script>b"          # unescaped in a JSON block, this keeps the page from running
+    out = _capture(chip_html(mzi_mesh_gds(tmp_path, modes=4), layers))
     assert out["ok"] and out["instancedMeshes"] >= 1 and out["noHeight"] == ["99/0"] and not out["guessed"]
+    assert out["ms"]["page"] >= out["ms"]["first"]
     assert out["drawCalls"] <= len(out["layers"]) * 2                    # one group: the mzi cell
     assert 0.7 <= out["fill"] <= 0.95                                    # the start view frames the chip
     assert (out["bbox"]["1/0"][1], out["bbox"]["1/0"][4]) == pytest.approx((0.0, 0.22), abs=1e-4)
@@ -110,7 +114,8 @@ def test_the_mesh_chip_draws_in_layers_and_instances(tmp_path):
 @needs_chrome
 def test_with_no_stack_every_layer_draws_at_a_guessed_height(tmp_path):
     out = _capture(chip_html(mzi_mesh_gds(tmp_path, modes=4)))
-    assert out["guessed"] and out["noHeight"] == [] and "99/0" in out["layers"]
+    assert out["guessed"] and out["noHeight"] == [] and "99/0" in out["layers"] and out["cover"] == ["99/0"]
+    assert out["bbox"]["99/0"][4] <= out["bbox"]["1/0"][1] + 1e-6        # the die rectangle lies below the rest
 
 
 @needs_chrome
@@ -121,8 +126,77 @@ def test_stop_ends_the_build(tmp_path):
     # a build that Stop did not end would add its meshes in the 400 ms after it
     out = _capture(html.replace(lines, "const view = mountChipView(root, options);\n  view.stop();\n"
                                 "  const stopped = await view.ready;\n  await new Promise((r) => setTimeout(r, 400));\n"
-                                "  capture({ ...stopped, later: view.info().meshes });\n"))
+                                "  const later = view.info().meshes;\n  await view.setHidden('47/0', true);\n"
+                                "  capture({ ...stopped, later, afterHide: view.info().meshes });\n"))
     assert out["ok"] is False and out["stopped"] is True and out["meshes"] == 0 and out["later"] == 0
+    assert out["afterHide"] == 0                               # Stop stays in effect: a hide does not restart the rest
+
+
+def _drawn(header, keys):
+    """The contract's count for the pack layers ``keys``: 2 f + 2 n per ring set, times its placements."""
+    def count(layer):
+        return 2 * (len(layer["fill"]) // 6) + 2 * (len(layer["rings"]) // 2)
+
+    return (sum(count(layer) for layer in header["layers"] if layer["key"] in keys)
+            + sum(count(layer) * (len(group["placements"]) // 6)
+                  for group in header["groups"] for layer in group["layers"] if layer["key"] in keys))
+
+
+_DRIVE = """const view = mountChipView(root, options);
+  const { readPack } = await import("optodraw/chip3d");
+  const step = () => ({ info: view.info(), built: view.built() });
+  await view.ready;
+  const out = { first: step() };
+  await view.showBox(BOX);
+  out.box = { ...step(), planes: view.chipGroup.children.map((mesh) => (mesh.material.clippingPlanes || []).length) };
+  const [bx0, by0, bx1, by1] = BOX, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+  const cut = view.chipGroup.children[0].material.clippingPlanes;       // a plane keeps a point at a distance >= 0
+  const side = (x, y) => Math.min(...cut.map((p) => p.normal.x * x - p.normal.z * y + p.constant));
+  const edges = (m) => [side(bx0 - m, cy), side(bx1 + m, cy), side(cx, by0 - m), side(cx, by1 + m)];
+  out.box.inside = edges(-0.5).every((v) => v > 0);                  // half a micron inside each side is kept
+  out.box.outside = edges(0.5).every((v) => v < 0);                  // half a micron outside each side is cut
+  await view.setHidden("47/0", true);
+  out.hidden = view.info().layers;
+  await view.setHidden("47/0", false);
+  out.shown = view.info().layers;
+  try {
+    readPack(new Uint8Array(options.chip, 0, options.chip.byteLength - 4));
+    out.truncated = "read";
+  } catch (err) {
+    out.truncated = String(err.message);
+  }
+  capture(out);
+"""
+
+
+@needs_chrome
+def test_the_count_the_box_and_hide_match_what_is_built(tmp_path):
+    gds = mzi_mesh_gds(tmp_path, modes=4)
+    header = read_chip_pack(chip_packs(gds)["overview"])
+    cell = header["groups"][0]
+    a, b, c, d, tx, ty = map(float, cell["placements"][:6])
+    x0, y0, x1, y1 = cell["bbox"]
+    xs = [a * x + c * y + tx for x in (x0, x1) for y in (y0, y1)]
+    ys = [b * x + d * y + ty for x in (x0, x1) for y in (y0, y1)]
+    box = [min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1]           # the first mzi placement and a margin
+    html = chip_html(gds, "gdsfactory_generic")
+    lines = "const view = mountChipView(root, options);\n  capture(await view.ready);\n"
+    assert html.count(lines) == 1
+    out = _capture(html.replace(lines, _DRIVE.replace("BOX", json.dumps(box))))
+    first, boxed = out["first"], out["box"]
+    drawn = set(first["info"]["layers"])
+    keys = {layer["key"] for layer in header["layers"]} | {
+        layer["key"] for group in header["groups"] for layer in group["layers"]}
+    assert first["info"]["triangles"] == first["built"]["triangles"] == _drawn(header, drawn)
+    assert header["triangles"]["drawn"] - _drawn(header, keys - drawn) == _drawn(header, drawn)
+    assert boxed["info"]["triangles"] == boxed["built"]["triangles"] < first["info"]["triangles"]
+    assert boxed["info"]["layers"] == first["info"]["layers"]               # the box holds the whole placement
+    assert boxed["info"]["clippingPlanes"] == 4 and set(boxed["planes"]) == {4}
+    assert boxed["inside"] and boxed["outside"]                             # the planes keep the box and cut around it
+    for xmin, _, zmin, xmax, _, zmax in boxed["info"]["bbox"].values():   # three z is -y
+        assert box[0] - 1e-3 <= xmin and xmax <= box[2] + 1e-3 and -box[3] - 1e-3 <= zmin and zmax <= -box[1] + 1e-3
+    assert "47/0" not in out["hidden"] and out["shown"] == boxed["info"]["layers"]
+    assert "truncated" in out["truncated"]
 
 
 @needs_chrome
