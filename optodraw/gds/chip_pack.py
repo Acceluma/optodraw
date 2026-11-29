@@ -5,7 +5,9 @@ padded with spaces so that the body starts on a 4-byte boundary, and the body: f
 header names as ``[byte_offset, count, "f32" | "u32"]``. A cell with polygons that the top places two or more times
 is a group: its own polygons in its own frame, and one ``[a, b, c, d, tx, ty]`` placement per copy. A cell placed
 once is flattened into the top-level layers. Every ring keeps the file's polygon order inside its (cell or top
-level, layer) set, so the i-th ring of a layer at one tolerance is the i-th ring of that layer at any other.
+level, layer) set, so the i-th ring of a layer at one tolerance is the i-th ring of that layer at any other. Rings
+are stored counter-clockwise in their cell's frame (the top-level frame for a flattened cell), and no ring repeats
+its first point at its end.
 """
 
 from __future__ import annotations
@@ -31,11 +33,14 @@ DETAIL_TOLERANCE_UM = 0.002
 TRIANGLE_BUDGET = 8_000_000
 
 _OASIS_MAGIC = b"%SEMI-OASIS"
+_DTYPES = {"f32": "<f4", "u32": "<u4"}
 
 Source = Union[str, PathLike, bytes]
 # One (cell or top level, layer) set: every ring's points in order, closing point not repeated, and each ring's
 # point count.
 _Rings = tuple[np.ndarray, np.ndarray]
+# A source set as _prepare leaves it: the counter-clockwise points, the counts, and the rings as closed shapely lines.
+_Source = tuple[np.ndarray, np.ndarray, np.ndarray]
 
 
 def chip_pack(source: Source, *, tolerance_um: float, cell: str | None = None) -> bytes:
@@ -48,7 +53,9 @@ def chip_pack(source: Source, *, tolerance_um: float, cell: str | None = None) -
 def chip_packs(source: Source, *, cell: str | None = None, budget: int = TRIANGLE_BUDGET) -> dict[str, bytes]:
     """The packs a viewer loads: ``"overview"`` at the finest ladder level whose drawn triangles fit ``budget`` (or
     at 1.0 um with ``over_budget`` set when none fits), and ``"detail"`` at 0.002 um when the overview is coarser.
-    The file is read once for every level. Results for a path are cached on its resolved path, mtime and size."""
+    The file is read once for every level. A level is accepted on an upper bound of its drawn triangles (4n - 4 for
+    a ring of n points), so a refused level is never triangulated; the header's ``drawn`` is the exact count.
+    Results for a path are cached on its resolved path, mtime and size."""
     if isinstance(source, (bytes, bytearray)):
         return _chip_packs(source, cell, budget)
     path = Path(source).expanduser().resolve()
@@ -66,7 +73,9 @@ def read_chip_pack(data: bytes) -> dict[str, Any]:
 
     def array(ref: list[Any]) -> np.ndarray:
         offset, count, kind = ref
-        return np.frombuffer(data, dtype="<f4" if kind == "f32" else "<u4", count=count, offset=body + offset)
+        if kind not in _DTYPES:
+            raise ValueError(f"unknown array kind {kind!r} in the chip pack (known: f32, u32)")
+        return np.frombuffer(data, dtype=_DTYPES[kind], count=count, offset=body + offset)
 
     for group in header["groups"]:
         group["placements"] = array(group["placements"])
@@ -133,24 +142,28 @@ def _read_scene(source: Source, cell_name: str | None) -> dict[str, Any]:
             points = polygon.points
             if len(points) >= 3:
                 polygons.setdefault((polygon.layer, polygon.datatype), []).append(points)
-        if not polygons:
+        sets = {}
+        for key, rings in polygons.items():
+            points, counts = _open_rings(np.concatenate(rings), np.array([len(r) for r in rings]))
+            if len(counts):
+                sets[key] = (points, counts)
+        if not sets:
             continue
-        sets = {key: (np.concatenate(rings), np.array([len(r) for r in rings])) for key, rings in polygons.items()}
         if len(world) == 1:
             matrix = world[0]
             for key, (points, counts) in sets.items():
                 flat.setdefault(key, []).append((points @ matrix[:2, :2].T + matrix[:2, 2], counts))
             continue
-        own = np.concatenate([points for points, _ in sets.values()])
         groups.append({
             "cell": cell.name,
-            "bbox": [*own.min(axis=0).tolist(), *own.max(axis=0).tolist()],
+            "bbox": [*np.min([points.min(axis=0) for points, _ in sets.values()], axis=0).tolist(),
+                     *np.max([points.max(axis=0) for points, _ in sets.values()], axis=0).tolist()],
             "placements": world[:, [0, 1, 0, 1, 0, 1], [0, 0, 1, 1, 2, 2]],
             # thinning in the cell frame: a magnified copy magnifies the error too
             "scale": float(np.sqrt(np.abs(np.linalg.det(world[:, :2, :2]))).max()),
-            "layers": sets,
+            "layers": {key: _prepare(*rings) for key, rings in sets.items()},
         })
-    layers = {key: (np.concatenate([p for p, _ in parts]), np.concatenate([c for _, c in parts]))
+    layers = {key: _prepare(np.concatenate([p for p, _ in parts]), np.concatenate([c for _, c in parts]))
               for key, parts in flat.items()}
     bbox = [*box[0], *box[1]] if box is not None else [0.0, 0.0, 0.0, 0.0]
     return {"top": top.name, "bbox": [float(value) for value in bbox], "layers": layers, "groups": groups}
@@ -203,16 +216,49 @@ def _thin_scene(scene: dict[str, Any], tolerance: float) -> dict[str, Any]:
                        for group in scene["groups"]]}
 
 
-def _thin(rings: _Rings, tolerance: float) -> _Rings:
-    """Douglas-Peucker thinning of one ring set in one shapely call. A ring that thins to fewer than 3 points, to
-    more than one piece, or to the opposite turn keeps its source points."""
+def _open_rings(points: np.ndarray, counts: np.ndarray) -> _Rings:
+    """Drop each ring's last point where it repeats the first (gdstk keeps such a point from the file), then every
+    ring left with fewer than 3 points."""
+    ends = np.cumsum(counts) - 1
+    closed = (points[ends] == points[ends - counts + 1]).all(axis=1)
+    if not closed.any():
+        return points, counts
+    keep = np.repeat(counts - closed >= 3, counts)
+    keep[ends[closed]] = False
+    counts = counts - closed
+    return points[keep], counts[counts >= 3]
+
+
+def _prepare(points: np.ndarray, counts: np.ndarray) -> _Source:
+    """A source set as every ladder level thins it: each clockwise ring reversed, and the rings as closed shapely
+    lines made once. A line, not a polygon or a ring: Douglas-Peucker keeps a line's end points, so every thinned
+    point stays within the tolerance. On a polygon, GEOS repairs a self-crossing result into a shell that can lie far
+    off, and it drops a ring's start point without checking the points that point stood for."""
     import shapely
 
-    points, counts = rings
-    source = shapely.linearrings(points, indices=np.repeat(np.arange(len(counts)), counts))
-    thinned = shapely.get_exterior_ring(shapely.simplify(shapely.polygons(source), tolerance, preserve_topology=False))
+    starts = np.cumsum(counts) - counts
+    closed = np.insert(points, starts + counts, points[starts], axis=0)
+    lines = shapely.linestrings(closed, indices=np.repeat(np.arange(len(counts)), counts + 1))
+    clockwise = ~shapely.is_ccw(lines)
+    if clockwise.any():
+        ring = np.repeat(np.arange(len(counts)), counts)
+        index = np.arange(len(points))
+        flip = clockwise[ring]
+        index[flip] = (2 * starts + counts - 1)[ring[flip]] - index[flip]
+        points = points[index]
+        lines[clockwise] = shapely.reverse(lines[clockwise])
+    return points, counts, lines
+
+
+def _thin(source: _Source, tolerance: float) -> _Rings:
+    """Douglas-Peucker thinning of one ring set in one shapely call. A ring that thins to fewer than 3 points, to a
+    line that crosses or touches itself, or to a clockwise line keeps its source points."""
+    import shapely
+
+    points, counts, lines = source
+    thinned = shapely.simplify(lines, tolerance, preserve_topology=False)
     kept = shapely.get_num_coordinates(thinned) - 1
-    good = (kept >= 3) & (shapely.is_ccw(thinned) == shapely.is_ccw(source))
+    good = (kept >= 3) & shapely.is_simple(thinned) & shapely.is_ccw(thinned)
     out_counts = np.where(good, kept, counts)
     from_thinned = np.repeat(good, out_counts)
     out = np.empty((int(out_counts.sum()), 2))
@@ -232,15 +278,15 @@ def _drawn_bound(scene: dict[str, Any], thin: dict[str, Any]) -> int:
                                        for group, sets in zip(scene["groups"], thin["groups"]))
 
 
-def _fill(points: np.ndarray, counts: np.ndarray) -> np.ndarray:
-    """The fill of every ring as one triangle list of points, (3 * triangles, 2), one earcut call per ring."""
+def _triangles(points: np.ndarray, counts: np.ndarray) -> np.ndarray:
+    """The point indices of every ring's fill triangles, 3 per triangle, one earcut call per ring."""
     import mapbox_earcut
 
     ends = counts.astype(np.uint32)
     starts = np.concatenate([[0], np.cumsum(counts)]).tolist()
     pieces = [mapbox_earcut.triangulate_float64(points[a:b], ends[i:i + 1]) + a
               for i, (a, b) in enumerate(zip(starts, starts[1:]))]
-    return points[np.concatenate(pieces)] if pieces else points[:0]
+    return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.uint32)
 
 
 def _pack(scene: dict[str, Any], thin: dict[str, Any], tolerance: float, over_budget: bool, start: float) -> bytes:
@@ -250,21 +296,22 @@ def _pack(scene: dict[str, Any], thin: dict[str, Any], tolerance: float, over_bu
 
     def ref(values: np.ndarray, kind: str) -> list[Any]:
         nonlocal size
-        array = np.ascontiguousarray(values, dtype="<f4" if kind == "f32" else "<u4").ravel()
+        array = np.ascontiguousarray(values, dtype=_DTYPES[kind]).ravel()
         chunks.append(array.tobytes())
         size += array.nbytes
         return [size - array.nbytes, int(array.size), kind]
 
-    def layers(source: dict[tuple[int, int], _Rings], thinned: dict[tuple[int, int], _Rings]) -> tuple[list, int]:
+    def layers(source: dict[tuple[int, int], _Source], thinned: dict[tuple[int, int], _Rings]) -> tuple[list, int]:
         out, stored = [], 0
         for key in sorted(source):
             points, counts = thinned[key]
-            fill = _fill(points, counts)
+            points32 = points.astype(np.float32)
+            fill = points32[_triangles(points, counts)]
             stored += 2 * (len(fill) // 3) + 2 * len(points)
             stats["polygons"] += len(counts)
             stats["points_in"] += len(source[key][0])
             stats["points_out"] += len(points)
-            out.append({"key": f"{key[0]}/{key[1]}", "fill": ref(fill, "f32"), "rings": ref(points, "f32"),
+            out.append({"key": f"{key[0]}/{key[1]}", "fill": ref(fill, "f32"), "rings": ref(points32, "f32"),
                         "starts": ref(np.concatenate([[0], np.cumsum(counts)]), "u32")})
         return out, stored
 

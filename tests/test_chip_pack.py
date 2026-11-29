@@ -15,7 +15,9 @@ from gds_layout_fixtures import array_gds, dense_chip_gds, docs_device_gds, mzi_
 
 
 def test_a_rectangle_packs_to_two_triangles_and_one_ring(tmp_path):
-    head = read_chip_pack(chip_pack(docs_device_gds(tmp_path), tolerance_um=0.002))
+    pack = chip_pack(docs_device_gds(tmp_path), tolerance_um=0.002)
+    head = read_chip_pack(pack)
+    assert (12 + int.from_bytes(pack[8:12], "little")) % 4 == 0
     assert (head["format"], head["version"], head["units"]) == ("optodraw-chip", 1, "um")
     wg = next(l for l in head["layers"] if l["key"] == "1/0")
     assert len(wg["fill"]) == 12 and len(wg["rings"]) == 8 and list(wg["starts"]) == [0, 4]
@@ -37,7 +39,9 @@ def test_nested_mirrored_and_arrayed_placements_land_where_gdstk_puts_them(tmp_p
     lib.new_cell("top").add(gdstk.Reference(mid, (40, 0), rotation=np.pi / 2, magnification=1.5),
                             gdstk.Reference(mid, (0, 30), x_reflection=True))
     lib.write_gds(str(tmp_path / "nested.gds"))
-    (group,) = read_chip_pack(chip_pack(tmp_path / "nested.gds", tolerance_um=0.002))["groups"]
+    head = read_chip_pack(chip_pack(tmp_path / "nested.gds", tolerance_um=0.002))
+    assert head["bbox"] == pytest.approx([*lib["top"].bounding_box()[0], *lib["top"].bounding_box()[1]], abs=1e-6)
+    (group,) = head["groups"]
     ring = np.asarray(group["layers"][0]["rings"], dtype=float).reshape(-1, 2)
     placed = [ring @ np.array([[a, b], [c, d]]) + (tx, ty) for a, b, c, d, tx, ty in group["placements"].reshape(-1, 6)]
     want = [polygon.points for polygon in lib["top"].get_polygons()]
@@ -72,6 +76,29 @@ def test_thinning_keeps_the_outline_within_the_tolerance(tmp_path):
     (tiny,) = thin["layers"]
     assert tiny["key"] == "1/0" and list(tiny["starts"]) == [0, 4]
 
+    # clockwise thin noisy arcs. Seed 23 at 1 um: polygon thinning makes GEOS repair arcs 0 and 1 into shells 4.6 um
+    # off, and drop a ring start point without checking the points it stood for (1.1 um off)
+    rng, arcs = np.random.default_rng(23), []
+    for _ in range(6):
+        t = np.linspace(0, np.pi * rng.uniform(0.5, 1.8), 60)
+        r, w = rng.uniform(1, 6), rng.uniform(0.05, 0.6)
+        outer, inner = (r + w) * np.c_[np.cos(t), np.sin(t)], (r - w) * np.c_[np.cos(t[::-1]), np.sin(t[::-1])]
+        arcs.append(np.round(np.r_[outer, inner] + rng.normal(0, 0.02, (120, 2)), 3)[::-1])
+    lib = gdstk.Library()
+    triangle = gdstk.Polygon([(3, 3), (3.5, 3), (3, 3.5), (3, 3)], layer=2)  # its closing point is written too
+    lib.new_cell("arcs").add(*(gdstk.Polygon(arc, layer=1) for arc in arcs), triangle)
+    lib.write_gds(str(tmp_path / "arcs.gds"), max_points=0)
+    coarse = {l["key"]: l for l in read_chip_pack(chip_pack(tmp_path / "arcs.gds", tolerance_um=1.0))["layers"]}
+    rings, starts = np.asarray(coarse["1/0"]["rings"], dtype=float).reshape(-1, 2), coarse["1/0"]["starts"]
+    assert len(starts) == len(arcs) + 1
+    for i, arc in enumerate(arcs):
+        ring = rings[starts[i]:starts[i + 1]]
+        assert shapely.hausdorff_distance(shapely.LinearRing(ring), shapely.LinearRing(arc)) <= 1.0 + 1e-5
+        outline = shapely.LineString(np.r_[ring, ring[:1]])
+        assert shapely.is_ccw(outline), i                  # never inside out
+        assert shapely.is_simple(outline) or len(ring) == len(arc), i     # or it keeps its source points
+    assert list(coarse["2/0"]["starts"]) == [0, 3]
+
 
 def test_the_overview_level_fits_the_budget(tmp_path):
     small = chip_packs(docs_device_gds(tmp_path))
@@ -87,11 +114,14 @@ def test_oasis_a_missing_cell_and_two_tops(tmp_path):
     placed = placed_gds(tmp_path)
     oas = tmp_path / "placed.oas"
     gdstk.read_gds(str(placed)).write_oas(str(oas))
+    nm = tmp_path / "placed_nm.gds"
+    gdstk.read_gds(str(placed), unit=1e-9).write_gds(str(nm))  # the same chip in nanometre user units
     (want,) = read_chip_pack(chip_pack(placed, tolerance_um=0.002))["groups"]
-    for source in (oas, oas.read_bytes()):
+    for source in (oas, oas.read_bytes(), nm):
         (group,) = read_chip_pack(chip_pack(source, tolerance_um=0.002))["groups"]
         assert group["cell"] == want["cell"] == "L"
         assert np.allclose(group["placements"], want["placements"], atol=1e-6)
+        assert np.allclose(group["layers"][0]["rings"], want["layers"][0]["rings"], atol=1e-6)
 
     lib = gdstk.Library()
     lib.new_cell("top").add(gdstk.rectangle((0, 0), (2, 1), layer=1), gdstk.Reference("ghost"))
