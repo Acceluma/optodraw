@@ -1,0 +1,12 @@
+three.js 0.186.0 (MIT), by the three.js authors: https://github.com/mrdoob/three.js
+
+three 0.186.0 publishes no minified build, so these are the published files of the npm package, unchanged:
+  https://registry.npmjs.org/three/-/three-0.186.0.tgz
+  tarball sha256 61eeff9d7616005c9a481c796f52287d81fbbbc0d55eaca5565322924252c1aa (its sha512 equals the
+  registry's dist.integrity)
+  three.core.js is build/three.core.js, sha256 9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6
+  three.module.js is build/three.module.js, sha256 9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea
+  OrbitControls.js is examples/jsm/controls/OrbitControls.js, sha256
+  3d79d07ecb686b4e5d93232eedab255331c1beef711e13164eaa1f68655a5f2b
+
+LICENSE is three.js's licence (MIT), sha256 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc.

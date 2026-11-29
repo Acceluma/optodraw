@@ -1,5 +1,5 @@
-"""GDS files for the layout view tests: the docs device (straight_pn with its via stack to M3 and PADOPEN), and a
-file with two top cells."""
+"""GDS files for the layout view tests: the docs device (straight_pn with its via stack to M3 and PADOPEN), a file
+with two top cells, and generated chips for the 3D chip view (an MZI mesh, dense tapers, placed and arrayed cells)."""
 
 from __future__ import annotations
 
@@ -34,6 +34,95 @@ def two_tops_gds(folder: Path) -> Path:
     path = Path(folder) / "two_tops.gds"
     lib.write_gds(str(path))
     return path
+
+
+def _write_gds(lib, folder: Path, name: str) -> Path:
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    lib.write_gds(path, max_points=0)  # gdstk fractures polygons above max_points (default 199); 0 keeps each whole
+    return path
+
+
+def mzi_mesh_gds(folder: Path, modes: int = 9, step_nm: float = 4.0) -> Path:
+    """A Clements-style mesh of ``modes * (modes - 1) // 2`` references to one cell ``mzi`` in ``top``. ``mzi`` has two
+    0.5 um wide 1/0 arms (each a hairpin: straight, a 180 degree bend with a point every ``step_nm`` of arc length,
+    straight), two 47/0 heaters and two 49/0 pads. A die outline on 99/0, a layer with no height in the generic
+    stack, is drawn in ``top`` itself."""
+    import gdstk
+    import numpy as np
+
+    r, y = 2.5, 1.0  # bend radius and the height of the arm's first straight
+    theta = np.linspace(-np.pi / 2, np.pi / 2, int(np.ceil(np.pi * r * 1000 / step_nm)) + 1)
+    bend, centre = np.c_[np.cos(theta), np.sin(theta)], np.array([40.0, y + r])
+    arm = np.concatenate([centre + (r + 0.25) * bend, [(0, y + 2 * r + 0.25), (0, y + 2 * r - 0.25)],
+                          centre + (r - 0.25) * bend[::-1], [(0, y + 0.25), (0, y - 0.25)]])
+    lib = gdstk.Library()
+    mzi = lib.new_cell("mzi").add(gdstk.Polygon(arm, layer=1), gdstk.Polygon(arm * (1, -1), layer=1))
+    mzi.add(*(gdstk.rectangle(a, b, layer=layer) for layer, a, b in [
+        (47, (5, 5.5), (50, 6.5)), (47, (5, -6.5), (50, -5.5)), (49, (46, 2), (56, 12)), (49, (46, -12), (56, -2))]))
+    top = lib.new_cell("top")
+    top.add(*(gdstk.Reference(mzi, (60 * k, 15 * (i + 0.5))) for k in range(modes) for i in range(k % 2, modes - 1, 2)))
+    (x0, y0), (x1, y1) = top.bounding_box()
+    top.add(gdstk.rectangle((x0 - 10, y0 - 10), (x1 + 10, y1 + 10), layer=99))
+    return _write_gds(lib, folder, "mzi_mesh.gds")
+
+
+def dense_chip_gds(folder: Path, cells: int = 3, copies: int = 6, tapers_per_cell: int = 4, step_nm: float = 4.2,
+                   tiny: bool = True) -> Path:
+    """A chip of dense outlines: ``cells`` cells in ``top``, each with ``tapers_per_cell`` 8 um tapers on 1/0 (0.5 um to
+    3 um wide) and placed ``copies`` times. All four edges of a taper have a point every ``step_nm`` (4643 points a
+    taper at 4.2 nm) and a sine ripple of 4 nm amplitude and 50 nm period: thinning at 2 nm keeps the ripple (about
+    860 points), thinning at 10 nm removes it (5 points). With ``tiny``, a 3 nm square on 1/0 sits in ``top`` away from
+    the cells."""
+    import gdstk
+    import numpy as np
+
+    def ripple(s):
+        return 0.004 * np.sin(2 * np.pi * s / 0.05)
+
+    def edge(length):
+        return np.linspace(0, length, round(length * 1000 / step_nm) + 1)
+
+    x = edge(8.0)
+    half = 0.25 + 1.25 * x / 8 + ripple(x)
+    right, left = edge(3.0)[1:-1], edge(0.5)[1:-1]
+    taper = np.concatenate([np.c_[x, half], np.c_[8 + ripple(right), 1.5 - right],
+                            np.c_[x[::-1], -half[::-1]], np.c_[-ripple(left), left - 0.25]])
+    lib = gdstk.Library()
+    top = lib.new_cell("top")
+    for c in range(cells):
+        cell = lib.new_cell(f"taper{c}")
+        cell.add(*(gdstk.Polygon(taper + (0, 4 * t), layer=1) for t in range(tapers_per_cell)))
+        top.add(*(gdstk.Reference(cell, (10 * j, 4 * tapers_per_cell * c)) for j in range(copies)))
+    if tiny:
+        top.add(gdstk.rectangle((-5, -5), (-4.997, -4.997), layer=1))
+    return _write_gds(lib, folder, "dense_chip.gds")
+
+
+def placed_gds(folder: Path) -> Path:
+    """Two references in ``top`` to one L-shaped cell ``L`` whose outline has the vertex (10, 4): one at (100, 0) turned
+    90 degrees, one at (0, 50) reflected about the x axis and magnified 2. The vertex lands at (96, 10) and (20, 42)."""
+    import math
+
+    import gdstk
+
+    lib = gdstk.Library()
+    shape = lib.new_cell("L").add(gdstk.Polygon([(0, 0), (10, 0), (10, 4), (4, 4), (4, 12), (0, 12)], layer=1))
+    lib.new_cell("top").add(gdstk.Reference(shape, (100, 0), rotation=math.pi / 2),
+                            gdstk.Reference(shape, (0, 50), magnification=2, x_reflection=True))
+    return _write_gds(lib, folder, "placed.gds")
+
+
+def array_gds(folder: Path, columns: int = 3000, rows: int = 3000) -> Path:
+    """One array reference (AREF) in ``top`` of ``columns`` x ``rows`` copies of a 0.1 um square cell on 1/0, at 1 um
+    pitch."""
+    import gdstk
+
+    lib = gdstk.Library()
+    dot = lib.new_cell("dot").add(gdstk.rectangle((0, 0), (0.1, 0.1), layer=1))
+    lib.new_cell("top").add(gdstk.Reference(dot, columns=columns, rows=rows, spacing=(1, 1)))
+    return _write_gds(lib, folder, "array.gds")
 
 
 def capture_over_http(html: str, folder: Path, timeout: float = 90.0) -> str:
