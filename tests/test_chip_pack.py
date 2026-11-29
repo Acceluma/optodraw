@@ -1,0 +1,109 @@
+"""The chip pack: a GDS or OASIS chip as instanced, thinned, triangulated data for the 3D viewer."""
+
+from __future__ import annotations
+
+import re
+
+import gdstk
+import numpy as np
+import pytest
+import shapely
+
+from optodraw.gds import chip_pack, chip_packs, load_gds_cell, read_chip_pack
+
+from gds_layout_fixtures import array_gds, dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds, two_tops_gds
+
+
+def test_a_rectangle_packs_to_two_triangles_and_one_ring(tmp_path):
+    head = read_chip_pack(chip_pack(docs_device_gds(tmp_path), tolerance_um=0.002))
+    assert (head["format"], head["version"], head["units"]) == ("optodraw-chip", 1, "um")
+    wg = next(l for l in head["layers"] if l["key"] == "1/0")
+    assert len(wg["fill"]) == 12 and len(wg["rings"]) == 8 and list(wg["starts"]) == [0, 4]
+    assert head["bbox"] == pytest.approx([0, -11, 20, 11])
+
+
+def test_placements_map_a_known_point(tmp_path):
+    (group,) = read_chip_pack(chip_pack(placed_gds(tmp_path), tolerance_um=0.002))["groups"]
+    a, b, c, d, tx, ty = np.asarray(group["placements"]).reshape(-1, 6).T
+    tips = sorted(zip(np.round(a * 10 + c * 4 + tx, 4), np.round(b * 10 + d * 4 + ty, 4)))
+    assert tips == [(20.0, 42.0), (96.0, 10.0)]
+
+
+def test_nested_mirrored_and_arrayed_placements_land_where_gdstk_puts_them(tmp_path):
+    lib = gdstk.Library()
+    leaf = lib.new_cell("leaf").add(gdstk.Polygon([(0, 0), (3, 0), (3, 1), (1, 1), (1, 2), (0, 2)], layer=1))
+    mid = lib.new_cell("mid").add(gdstk.Reference(leaf, (5, 1), rotation=0.5, x_reflection=True),
+                                  gdstk.Reference(leaf, (0, 9), columns=2, rows=2, spacing=(7, 4)))
+    lib.new_cell("top").add(gdstk.Reference(mid, (40, 0), rotation=np.pi / 2, magnification=1.5),
+                            gdstk.Reference(mid, (0, 30), x_reflection=True))
+    lib.write_gds(str(tmp_path / "nested.gds"))
+    (group,) = read_chip_pack(chip_pack(tmp_path / "nested.gds", tolerance_um=0.002))["groups"]
+    ring = np.asarray(group["layers"][0]["rings"], dtype=float).reshape(-1, 2)
+    placed = [ring @ np.array([[a, b], [c, d]]) + (tx, ty) for a, b, c, d, tx, ty in group["placements"].reshape(-1, 6)]
+    want = [polygon.points for polygon in lib["top"].get_polygons()]
+    key = lambda points: tuple(np.round(points.mean(axis=0), 3))
+    assert len(placed) == len(want) == 10
+    for got, expected in zip(sorted(placed, key=key), sorted(want, key=key)):
+        assert np.allclose(got, expected, atol=1e-4)
+
+
+def test_a_cell_used_once_is_flat_and_a_cell_used_many_times_is_instanced(tmp_path):
+    head = read_chip_pack(chip_pack(mzi_mesh_gds(tmp_path, modes=4), tolerance_um=0.002))
+    (mzi,) = head["groups"]
+    assert mzi["cell"] == "mzi" and len(mzi["placements"]) == 6 * 6
+    assert "99/0" in {l["key"] for l in head["layers"]}
+
+
+def test_thinning_keeps_the_outline_within_the_tolerance(tmp_path):
+    path = dense_chip_gds(tmp_path, cells=1, copies=2, tapers_per_cell=2)
+    fine, thin = (read_chip_pack(chip_pack(path, tolerance_um=t)) for t in (0.002, 0.01))
+    assert thin["stats"]["points_out"] * 10 <= thin["stats"]["points_in"]
+    (group,) = thin["groups"]
+    (layer,) = group["layers"]
+    assert layer["key"] == "1/0" and len(layer["starts"]) == len(fine["groups"][0]["layers"][0]["starts"])
+    cell = next(c for c in gdstk.read_gds(str(path)).cells if c.name == group["cell"])
+    sources = [polygon.points for polygon in cell.get_polygons(depth=0)]
+    rings, starts = np.asarray(layer["rings"], dtype=float).reshape(-1, 2), layer["starts"]
+    assert len(starts) == len(sources) + 1
+    for i, source in enumerate(sources):
+        ring = rings[starts[i]:starts[i + 1]]
+        # 1e-5: the pack stores float32
+        assert shapely.hausdorff_distance(shapely.LinearRing(ring), shapely.LinearRing(source)) <= 0.01 + 1e-5
+    (tiny,) = thin["layers"]
+    assert tiny["key"] == "1/0" and list(tiny["starts"]) == [0, 4]
+
+
+def test_the_overview_level_fits_the_budget(tmp_path):
+    small = chip_packs(docs_device_gds(tmp_path))
+    assert set(small) == {"overview"} and read_chip_pack(small["overview"])["tolerance_um"] == 0.002
+    packs = chip_packs(dense_chip_gds(tmp_path / "d"), budget=200_000)
+    over = read_chip_pack(packs["overview"])
+    assert over["tolerance_um"] > 0.002 and over["triangles"]["drawn"] <= 200_000 and "detail" in packs
+    array = array_gds(tmp_path / "a", columns=300, rows=300)
+    assert read_chip_pack(chip_packs(array, budget=200_000)["overview"])["over_budget"] is True
+
+
+def test_oasis_a_missing_cell_and_two_tops(tmp_path):
+    placed = placed_gds(tmp_path)
+    oas = tmp_path / "placed.oas"
+    gdstk.read_gds(str(placed)).write_oas(str(oas))
+    (want,) = read_chip_pack(chip_pack(placed, tolerance_um=0.002))["groups"]
+    for source in (oas, oas.read_bytes()):
+        (group,) = read_chip_pack(chip_pack(source, tolerance_um=0.002))["groups"]
+        assert group["cell"] == want["cell"] == "L"
+        assert np.allclose(group["placements"], want["placements"], atol=1e-6)
+
+    lib = gdstk.Library()
+    lib.new_cell("top").add(gdstk.rectangle((0, 0), (2, 1), layer=1), gdstk.Reference("ghost"))
+    ghost = tmp_path / "ghost.gds"
+    lib.write_gds(str(ghost))
+    with pytest.warns(UserWarning, match="ghost"):
+        head = read_chip_pack(chip_pack(ghost, tolerance_um=0.002))
+    assert [l["key"] for l in head["layers"]] == ["1/0"] and head["groups"] == []
+
+    with pytest.raises(ValueError) as error:
+        chip_pack(placed, tolerance_um=0.002, cell="nope")
+    assert {"nope", "L", "top"} <= set(re.findall(r"\w+", str(error.value)))
+
+    two = two_tops_gds(tmp_path)
+    assert read_chip_pack(chip_pack(two, tolerance_um=0.002))["top"] == load_gds_cell(two).name
