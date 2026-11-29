@@ -6,6 +6,14 @@ gds-lens.js is dist/esm/gds-lens.js of the published npm package, unchanged:
   registry's dist.integrity)
   gds-lens.js sha256 56ce13fb77926de4374a1a1dfa617ccfe7d820d946f47f346b5e55fd2c94050c
 
+gds-lens-engine.js and gds-lens-worker.js are dist/inline-wasm/gds-lens-engine.js and
+dist/inline-wasm/gds-lens-worker.js of the same tarball, unchanged. The engine, a newline and the worker make the
+parse worker of the 3D chip view (gds_lens_worker_source in optodraw/renderers/gds_lens.py):
+  gds-lens-engine.js sha256 0c8ba2bcb0e38978cbd24e9de93efa494beb4f07410e6da2ff87d401a06f47a0
+  gds-lens-worker.js sha256 7013b44e55895839f8d749fc81dc6e46dc9432fadd8550aaddf612af2ecbdd38
+An upgrade of GDS Lens runs test_the_parse_worker_contract (tests/test_chip_element.py): the 3D view reads the
+worker's result through fromLensResult in chip3d.js, so the result's fields and layout must stay the same.
+
 LICENCE.md is GDS Lens's licence. THIRD-PARTY-LICENSES.md lists the code it bundles (gdstk and Clipper under
 the Boost Software License 1.0, Qhull under the Qhull licence, earcut.hpp under ISC, zlib under the zlib
 licence, the Emscripten runtime under MIT and NCSA, lil-gui under MIT), with their texts.

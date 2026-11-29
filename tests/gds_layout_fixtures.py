@@ -129,6 +129,15 @@ def capture_over_http(html: str, folder: Path, timeout: float = 90.0) -> str:
     """Serve ``html`` from ``folder`` on 127.0.0.1 and return what the page writes into ``#od-capture``: a page
     opened from file:// cannot start GDS Lens's worker in Chrome, a page from any web origin can."""
 
+    (Path(folder) / "page.html").write_text(html, encoding="utf-8")
+    return serve_and_capture(folder, timeout=timeout)
+
+
+def serve_and_capture(folder: Path, page: str = "page.html", headers: dict[str, str] | None = None,
+                      timeout: float = 90.0) -> str:
+    """Serve ``folder`` on 127.0.0.1, with ``headers`` added to every response, open ``page`` in Chrome and return
+    what it writes into ``#od-capture`` ("" when nothing comes within ``timeout`` seconds)."""
+
     import functools
     import http.server
     import threading
@@ -137,9 +146,13 @@ def capture_over_http(html: str, folder: Path, timeout: float = 90.0) -> str:
     from optodraw.renderers.capture3d import _Pipe, find_chrome
 
     folder = Path(folder)
-    (folder / "page.html").write_text(html, encoding="utf-8")
 
     class Quiet(http.server.SimpleHTTPRequestHandler):
+        def end_headers(self):
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            super().end_headers()
+
         def log_message(self, *args):
             pass
 
@@ -149,7 +162,7 @@ def capture_over_http(html: str, folder: Path, timeout: float = 90.0) -> str:
     try:
         target = pipe.call("Target.createTarget", {"url": "about:blank"})["targetId"]
         session = pipe.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-        pipe.call("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/page.html"}, session)
+        pipe.call("Page.navigate", {"url": f"http://127.0.0.1:{server.server_address[1]}/{page}"}, session)
         deadline, value = time.monotonic() + timeout, ""
         while time.monotonic() < deadline and not value:
             time.sleep(0.25)

@@ -1,5 +1,5 @@
-"""The layout view's engine: GDS Lens 1.7.0 (MIT), its single-file esm build, vendored with its licences; and the
-chip 3D view's three.js 0.186.0 (MIT), vendored with its licence."""
+"""The layout view's engine: GDS Lens 1.7.0 (MIT), its single-file esm build and its parse worker, vendored with its
+licences; and the chip 3D view's three.js 0.186.0 (MIT), vendored with its licence."""
 
 from __future__ import annotations
 
@@ -22,6 +22,15 @@ def test_the_viewer_fetches_nothing():
     src = gds_lens_source()
     assert "gds-lens-engine.wasm" not in src            # the esm build inlines its binary
     assert gds_lens_source() is src                     # read once
+
+
+def test_the_vendored_parse_worker_is_the_pinned_build():
+    from optodraw.renderers.gds_lens import GDS_LENS_WORKER_FILES, gds_lens_path, gds_lens_worker_source
+
+    assert set(GDS_LENS_WORKER_FILES) == {"gds-lens-engine.js", "gds-lens-worker.js"}
+    for name, sha in GDS_LENS_WORKER_FILES.items():
+        assert hashlib.sha256((gds_lens_path().parent / name).read_bytes()).hexdigest() == sha, name
+    assert gds_lens_worker_source() is gds_lens_worker_source()   # read once
 
 
 def test_the_vendored_three_is_the_pinned_build():

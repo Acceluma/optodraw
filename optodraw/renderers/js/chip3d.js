@@ -1,8 +1,8 @@
-// chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) and a layer stack
-// (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, guessStack, guessLayer, coverKeys,
-// triangleCount) are pure; buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the
-// view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after
-// rotateX(-PI / 2).
+// chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) or GDS Lens's parse result, and a
+// layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
+// guessLayer, coverKeys, triangleCount) are pure; buildChip turns chip data into three.js meshes and knows no DOM;
+// mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded
+// polygons after rotateX(-PI / 2).
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -76,6 +76,62 @@ export function readPack(buffer) {
       cell: g.cell, bbox: g.bbox, placements: array(g.placements), layers: layers(g.layers),
     })),
   };
+}
+
+/** GDS Lens's parse result (the `gdsResult` message of its worker) as ChipData; the worker does not thin, so
+ * `tolerance` is null. A layer's `outlineRanges` holds pairs (start, count): ring r is the `count` x, y points of
+ * `outlineVertices` from point `start`, the closing point not repeated. The worker writes the pairs contiguous and
+ * in order, so `rings` is `outlineVertices` itself; pairs in any other layout are copied into ring order. The
+ * worker flattens a light cell into the top-level layers and sends only a heavy cell as a group, whose
+ * `instances` are the placements in ChipData's order. */
+export function fromLensResult(result) {
+  if (result.ok === false || !result.layers) throw new Error(result.error || "GDS Lens sent no layers");
+  const b = result.bbox;
+  return {
+    units: "um", top: result.root || result.topCells?.[0] || "", bbox: [b.minX, b.minY, b.maxX, b.maxY],
+    tolerance: null, overBudget: false, layers: lensLayers(result.layers),
+    groups: (result.instanceGroups ?? []).map((group) => {
+      const layers = lensLayers(group.layers);
+      return { cell: group.cell, bbox: ringBox(layers), placements: group.instances, layers };
+    }),
+  };
+}
+
+// The layers of a GDS Lens layer list that draw something (a text-only layer has no fill and no rings).
+function lensLayers(list) {
+  return list.map(lensLayer).filter((layer) => layer.fill.length || layer.rings.length);
+}
+
+function lensLayer(layer) {
+  const ranges = layer.outlineRanges, points = layer.outlineVertices;
+  const count = ranges.length / 2;
+  const starts = new Uint32Array(count + 1);
+  let inOrder = true;
+  for (let r = 0; r < count; r++) {
+    if (ranges[2 * r] !== starts[r]) inOrder = false;
+    starts[r + 1] = starts[r] + ranges[2 * r + 1];
+  }
+  let rings = points;
+  if (!inOrder || 2 * starts[count] !== points.length) {
+    rings = new Float32Array(2 * starts[count]);
+    for (let r = 0; r < count; r++) {
+      const from = 2 * ranges[2 * r];
+      rings.set(points.subarray(from, from + 2 * ranges[2 * r + 1]), 2 * starts[r]);
+    }
+  }
+  return { key: `${layer.layer}/${layer.datatype}`, fill: layer.fillVertices, rings, starts };
+}
+
+// [x0, y0, x1, y1] of the layers' ring points: a group's own box, in the cell's frame
+function ringBox(layers) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { rings } of layers) {
+    for (let i = 0; i < rings.length; i += 2) {
+      box[0] = Math.min(box[0], rings[i]); box[1] = Math.min(box[1], rings[i + 1]);
+      box[2] = Math.max(box[2], rings[i]); box[3] = Math.max(box[3], rings[i + 1]);
+    }
+  }
+  return box;
 }
 
 /** A stack for `keys` with guessed heights: sorted by layer then datatype, the i-th at zmin 0.3 i, 0.22 thick. */
