@@ -8,5 +8,7 @@ three 0.186.0 publishes no minified build, so these are the published files of t
   three.module.js is build/three.module.js, sha256 9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea
   OrbitControls.js is examples/jsm/controls/OrbitControls.js, sha256
   3d79d07ecb686b4e5d93232eedab255331c1beef711e13164eaa1f68655a5f2b
+  RoomEnvironment.js is examples/jsm/environments/RoomEnvironment.js, sha256
+  55f466192cc84298755a424c5e040345006b2ee1455589b3b54126c2ea4123f4
 
 LICENSE is three.js's licence (MIT), sha256 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc.

@@ -29,7 +29,7 @@ def test_the_vendored_three_is_the_pinned_build():
     from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, THREE_FILES, three_path, three_source
 
     assert THREEJS_VERSION == "0.186.0"
-    assert set(THREE_FILES) == {"three.core.js", "three.module.js", "OrbitControls.js"}
+    assert set(THREE_FILES) == {"three.core.js", "three.module.js", "OrbitControls.js", "RoomEnvironment.js"}
     for name, sha in THREE_FILES.items():
         assert hashlib.sha256(three_path(name).read_bytes()).hexdigest() == sha, name
         assert not re.search(r"""from\s*['"]https?:""", three_source(name)), name
