@@ -185,10 +185,10 @@ def test_the_parse_worker_contract(tmp_path):
     assert fill_only["starts"] == [0] and hand["top"] == "t" and hand["groups"] == []
 
 
-# The page of load_page: BODY (by default a sized container for the view), the capture input and one external module
-# script, nothing inline.
+# The page of load_page: the policy violation recorder, BODY (by default a sized container for the view), the capture
+# input and one external module script, nothing inline.
 _PAGE = """<!doctype html>
-<html><head><meta charset="utf-8"><title>Chip</title></head><body>
+<html><head><meta charset="utf-8"><title>Chip</title><script src="violations.js"></script></head><body>
 BODY
 <input type="hidden" id="od-capture" value="">
 <script type="module" src="capture.js"></script>
@@ -198,10 +198,21 @@ _VIEW_BODY = '<div id="od-chip" style="width: 800px; height: 500px"></div>'
 # a site's strict policy: no inline script or style, scripts and workers only from the page's own origin
 _STRICT_CSP = {"Content-Security-Policy": "default-src 'self'; script-src 'self'; worker-src 'self'"}
 
-# capture.js: SCRIPT runs with `root`, `options` and `capture`; an error is captured as {ok: false, error}.
+# violations.js, a classic script in the head: it runs before any module of the page, so it hears every policy
+# violation, also one in the element's module, which runs before capture.js.
+_VIOLATIONS = """window.odViolations = [];
+document.addEventListener("securitypolicyviolation", (event) => {
+  window.odViolations.push({ directive: event.violatedDirective, blocked: event.blockedURI });
+});
+"""
+
+# capture.js: SCRIPT runs with `root`, `options` and `capture`; an error is captured as {ok: false, error}. Every
+# capture carries the page's policy violations.
 _CAPTURE = """import { mountChipView } from "./chip3d.js";
 
-const capture = (value) => { document.getElementById("od-capture").value = JSON.stringify(value); };
+const capture = (value) => {
+  document.getElementById("od-capture").value = JSON.stringify({ ...value, violations: window.odViolations });
+};
 const root = document.getElementById("od-chip");
 const options = OPTIONS;
 try {
@@ -251,13 +262,15 @@ _OVER_BUDGET = """  const view = mountChipView(root, options);
 
 def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None, stack: Any = None,
               extra: dict[str, bytes] | None = None, packs: int | None = None, body: str | None = None,
-              headers: dict[str, str] | None = None) -> dict:
+              headers: dict[str, str] | None = None, blocked: bool = False) -> dict:
     """The capture of a served page that mounts the copied viewer (copy_viewer_files) on the file ``chip``, given as
     a URL: ``script`` is "normal", "stop" or the text of a script that mounts the view itself. ``extra`` files are
     served beside it, and a ``stack`` as ``stack.json`` too. With ``packs`` (a triangle budget), the chip_packs of
     ``chip`` are served as ``<stem>.odchip`` and, when there is one, ``<stem>.detail.odchip``. With ``body``, the
     page holds that HTML and the element's module (optodraw-chip.js) in place of the view's container, and comes
-    with a strict Content Security Policy. ``headers`` replace the response headers of either page."""
+    with a strict Content Security Policy. ``headers`` replace the response headers of either page. A page served
+    with a policy must record no violation of it, unless ``blocked`` says that the policy blocks something on
+    purpose."""
     site = tmp_path / "site"
     copy_viewer_files(site)
     shutil.copy(chip, site / chip.name)
@@ -275,11 +288,14 @@ def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None
     (site / "page.html").write_text(_PAGE.replace("BODY", page, 1), encoding="utf-8")
     capture = _CAPTURE.replace("SCRIPT", _SCRIPTS.get(script, script), 1).replace("OPTIONS", json.dumps(options), 1)
     (site / "capture.js").write_text(capture, encoding="utf-8")
-    strict = None if body is None else _STRICT_CSP
-    raw = serve_and_capture(site, headers=strict if headers is None else headers)
+    (site / "violations.js").write_text(_VIOLATIONS, encoding="utf-8")
+    served = (None if body is None else _STRICT_CSP) if headers is None else headers
+    raw = serve_and_capture(site, headers=served)
     assert raw, "the page wrote no capture"
     out = json.loads(raw)
     assert "error" not in out, out.get("error")
+    if "Content-Security-Policy" in (served or {}) and not blocked:
+        assert out.get("violations") == [], out.get("violations")
     return out
 
 
@@ -417,7 +433,8 @@ def _rgb(color: str) -> str:
 
 
 # One element: each control pressed through the shadow DOM, the view's info() after each, and the rows and the stage
-# background read on the way.
+# background read on the way; then the user's state (1/0 hidden, a colour picked for 47/0) and a change of theme,
+# which makes a new view that must keep it.
 _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   await el.settled;
   const shadow = el.shadowRoot;
@@ -444,10 +461,21 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   await el.settled;
   const afterScale5 = el.view.info();
   const afterGuess = await press(part("guess", row("99/0")));
+  const noHeightAfter = keys("group-no-height"), background = getComputedStyle(part("stage")).backgroundColor;
+  const canvasToken = getComputedStyle(el).getPropertyValue("--od-canvas").trim();
+  await press(part("show", row("1/0")));
+  const swatch = part("color", row("47/0"));
+  swatch.value = "#123456";
+  swatch.dispatchEvent(new Event("input", { bubbles: true }));
+  const lightView = el.view;
+  el.setAttribute("theme", "dark");
+  await el.settled;
   capture({ first, swatches, stackRows, noHeightBefore, afterHide, afterSolo, afterShowAll, afterScale5,
-            heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter: keys("group-no-height"),
-            background: getComputedStyle(part("stage")).backgroundColor,
-            canvasToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim() });
+            heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter, background, canvasToken,
+            afterTheme: el.view.info(), newView: el.view !== lightView,
+            keptRows: { show10: part("show", row("1/0")).checked, color47: part("color", row("47/0")).value },
+            darkBackground: getComputedStyle(part("stage")).backgroundColor,
+            darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim() });
 """
 
 
@@ -466,6 +494,11 @@ def test_the_element_controls_change_the_view(tmp_path):
     assert out["noHeightBefore"] == ["99/0"] and "99/0" not in first["layers"]
     assert "99/0" in out["afterGuess"]["layers"] and out["noHeightAfter"] == []
     assert out["canvasToken"] == "#f5f7fb" and out["background"] == _rgb(out["canvasToken"])   # the editor's canvas
+    dark = out["afterTheme"]                                            # a new view, with the user's state kept
+    assert out["newView"] and dark["ok"] and "1/0" not in dark["layers"] and "99/0" in dark["layers"]
+    assert dark["colors"]["47/0"] == "#123456" and out["keptRows"] == {"show10": False, "color47": "#123456"}
+    assert dark["bbox"]["47/0"][4] == pytest.approx(5 * first["bbox"]["47/0"][4], abs=1e-3)   # the scale 5 holds
+    assert out["darkToken"] == "#13171c" and out["darkBackground"] == _rgb(out["darkToken"])
 
 
 # Two elements on one page: what each stage holds before and after "Show in 3D" on the second.
@@ -531,17 +564,24 @@ def _box_triangles(pack: dict, box: list[float]) -> int:
 
 
 # One element with an overview and a detail pack: info() of the whole chip, of one copy's area (built from the detail
-# pack), and of the whole chip again after "Whole chip".
+# pack; built() counts the meshes' own triangles), and of the whole chip again after "Whole chip"; then the same area
+# from the overview, the ground area the camera sees there, and "Detail here" on it.
 _DETAIL_HERE = """  const el = document.querySelector("optodraw-chip");
+  const part = (name) => el.shadowRoot.querySelector(`[part~="${name}"]`);
   await el.settled;
   const whole = el.view.info();
   await el.view.showBox(BOX);
-  const box = el.view.info();
-  const button = el.shadowRoot.querySelector('[part~="whole-chip"]');
-  const wholeEnabled = !button.disabled;
-  button.click();
+  const box = el.view.info(), built = el.view.built();
+  const wholeEnabled = !part("whole-chip").disabled;
+  part("whole-chip").click();
   await el.settled;
-  capture({ whole, box, wholeEnabled, back: el.view.info() });
+  const back = el.view.info();
+  await el.view.showBox(BOX, { detail: false });
+  const ground = el.view.groundArea(), hereEnabled = !part("detail-here").disabled;
+  part("detail-here").click();
+  await el.settled;
+  capture({ whole, box, built, wholeEnabled, back, ground, hereEnabled,
+            here: { detail: el.view.info().detail, box: el.view.box } });
 """
 
 
@@ -550,16 +590,33 @@ def test_detail_here_builds_only_the_area(tmp_path):
     gds = dense_chip_gds(tmp_path)
     packs = chip_packs(gds, budget=200_000)
     overview, detail = read_chip_pack(packs["overview"]), read_chip_pack(packs["detail"])
-    placed = _placed_box(detail["groups"][0], 0)
-    box = [placed[0] - 1, placed[1] - 1, placed[2] + 1, placed[3] + 1]   # the first copy of the first cell
+    # the first copy of the highest cell: its centre lies far from y = 0 and from the chip's y centre, so an area
+    # with y mirrored either way misses it
+    placed = _placed_box(max(detail["groups"], key=lambda group: _placed_box(group, 0)[1]), 0)
+    box = [placed[0] - 1, placed[1] - 1, placed[2] + 1, placed[3] + 1]
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    x0, y0, x1, y1 = overview["bbox"]
+    assert abs(cy - (y0 + y1) / 2) > (y1 - y0) / 4 and abs(cy) > (y1 - y0) / 4
     body = '<optodraw-chip src="dense_chip.odchip" detail="dense_chip.detail.odchip"></optodraw-chip>'
     out = load_page(tmp_path, gds, _DETAIL_HERE.replace("BOX", json.dumps(box)), packs=200_000, body=body)
     whole, inside, back = out["whole"], out["box"], out["back"]
     assert whole["ok"] and whole["detail"] is False and whole["tolerance"] == overview["tolerance_um"] > 0.002
     assert inside["ok"] and inside["detail"] is True and inside["tolerance"] == 0.002
-    assert inside["clippingPlanes"] == 4 and inside["triangles"] == _box_triangles(detail, box) > 0
+    # The plan asked for inside["triangles"] < whole["triangles"]; it is not asserted, because the detail level
+    # holds more points per shape, so one area can need more triangles than the whole overview.
+    # built() counts the meshes; the overview would give another count for the same box, so a box built from the
+    # overview chip fails here although info() reads the detail chip.
+    assert inside["clippingPlanes"] == 4
+    built, planned = out["built"]["triangles"], _box_triangles(detail, box)
+    assert built == inside["triangles"] == planned != _box_triangles(overview, box) and planned > 0
     assert out["wholeEnabled"] and back["detail"] is False and back["tolerance"] == whole["tolerance"]
     assert back["clippingPlanes"] == 0
+
+    ground = out["ground"]                                    # the area the camera sees, framed on the box
+    assert ground[0] <= cx <= ground[2] and ground[1] <= cy <= ground[3]
+    assert x0 <= ground[0] < ground[2] <= x1 and y0 <= ground[1] < ground[3] <= y1   # clamped to the chip
+    assert out["hereEnabled"] and out["here"]["detail"] is True
+    assert out["here"]["box"] == pytest.approx(ground, abs=1e-3)           # "Detail here" shows that area
 
 
 _DOCS_PAGE = _ROOT / "docs" / "content" / "guides" / "embed-chip-viewer.md"
@@ -590,7 +647,7 @@ def test_the_viewer_works_under_a_strict_policy(tmp_path):
     assert documented["ok"] and documented["instancedMeshes"] >= 1 and not documented["guessed"]
 
     raw = '<optodraw-chip src="mzi_mesh.gds"></optodraw-chip>'
-    blocked = load_page(tmp_path, gds, _ELEMENT_STATE, body=raw)
+    blocked = load_page(tmp_path, gds, _ELEMENT_STATE, body=raw, blocked=True)
     assert blocked["state"] == "error" and "blocks WebAssembly" in blocked["status"], blocked["status"]
     assert policy.count("script-src 'self';") == 1
     wasm = {"Content-Security-Policy": policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")}

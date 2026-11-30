@@ -89,9 +89,18 @@ def test_a_stack_with_an_oxide_envelope_gives_its_bodies(tmp_path):
         ("substrate", -5.0, 2.0, "silicon"), ("box", -3.0, 3.0, "sio2"), ("cladding", 0.0, 3.0, "sio2")]
     assert [b["name"] for b in bodies] == ["Substrate", "Buried oxide (BOX)", "Cladding"]
     assert {b["source"] for b in bodies} == {"explicit"}
-    assert not stack_json("inp_generic")["bodies"][1]["name"].startswith("Buried oxide")      # an InP buffer film
-    assert all(b["zmin"] == round(b["zmin"], 6) for name in ("bto_generic", "lnoi400")
-               for b in stack_json(name)["bodies"])                                      # no float noise in a height
+    wg = '"1/0": {name: WG, zmin: 0.0, thickness: 0.22, material: silicon}'
+
+    def oxide_bodies(name: str, box: str) -> list[dict]:   # a stack whose oxide: block gives the box ``box``
+        (tmp_path / f"{name}.yaml").write_text(f"name: {name}\nunits: um\noxide:\n  box: {{{box}}}\n"
+                                               f"  tox: {{thickness: 1.0}}\nlayers:\n  {wg}\n")
+        return stack_json(tmp_path / f"{name}.yaml")["bodies"]
+
+    film = oxide_bodies("nitride", "thickness: 2.0, material: silicon_nitride")[1]
+    assert film["key"] == "box" and film["material"] == "silicon_nitride"
+    assert not film["name"].startswith("Buried oxide")                        # a first film that is no oxide
+    noisy = oxide_bodies("noisy", f"thickness: {0.1 + 0.2!r}")                # 0.30000000000000004
+    assert noisy and all(b[k] == round(b[k], 6) for b in noisy for k in ("zmin", "thickness"))   # no float noise
     (tmp_path / "bare.yaml").write_text('name: bare\nunits: um\nlayers:\n  "1/0": {name: WG, zmin: 0.0, '
                                         'thickness: 0.22, material: silicon}\n')
     assert {b["source"] for b in stack_json(tmp_path / "bare.yaml")["bodies"]} == {"derived"}  # no oxide block

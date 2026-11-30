@@ -111,8 +111,26 @@ function make(tag, attrs = {}, ...children) {
   return node;
 }
 
-const pathOf = (url) => new URL(url, document.baseURI).pathname;
+const URL_ATTRIBUTES = ["src", "detail", "gds", "stack"];
+const NOT_STACK = "This file is not an optodraw stack JSON.";
+
+// whether `url` reads as an address against the page's own
+function parses(url) {
+  try {
+    new URL(url, document.baseURI);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const pathOf = (url) => (parses(url) ? new URL(url, document.baseURI).pathname : "");
 const fileName = (url) => pathOf(url).split("/").pop() || url;
+// a parsed file in the Stack JSON's shape (chip_view.py stack_json): an object with a "layers" object, and "bodies"
+// an array or absent
+const isStack = (value) => Boolean(value) && typeof value === "object" && Boolean(value.layers)
+  && typeof value.layers === "object" && !Array.isArray(value.layers)
+  && (value.bodies === undefined || Array.isArray(value.bodies));
 const covers = (area, [x0, y0, x1, y1]) => area[0] <= x0 && area[1] <= y0 && area[2] >= x1 && area[3] >= y1;
 const labelOf = (key, name) => (name && name !== key ? `${name} (${key})` : key);
 const escapeXml = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -187,6 +205,9 @@ export class OptodrawChip extends HTMLElement {
     this.lensLoaded = false;
     this.colors = {}; // per component key, from the last rows: the swatches, and the 2D view's .lyp
     this.names = {};
+    this.picked = new Map(); // key -> css: the colours the user picked for this chip, kept when the view is remade
+    this.guesses = new Set(); // the keys the user gave a guessed height, kept when the view is remade
+    this.invalid = null; // the URL attribute that does not read as an address, or null
     this.loads = 0; // the count of reloads: a fetch or an import of an older one starts nothing
     this.connected = false;
     this.narrow = null;
@@ -251,7 +272,10 @@ export class OptodrawChip extends HTMLElement {
     c.area.addEventListener("click", () => this.track(this.areaIn3d()));
     c.layers.addEventListener("click", () => this.setPanel(!this.panelOpen));
     c.showAll.addEventListener("click", () => this.showAll());
-    c.show3d.addEventListener("click", () => this.track(this.takeLive().then((view) => view && this.mounted)));
+    c.show3d.addEventListener("click", () => this.track(this.takeLive().then((view) => {
+      if (view) c.mode3d.focus(); // the pressed button is gone: focus goes to the 3D button over the new view
+      return view && this.mounted;
+    })));
     this.slider.addEventListener("input", () => this.setAttribute("height-scale", this.slider.value));
     this.panel.addEventListener("keydown", (event) => { // Escape closes the drawer
       if (event.key !== "Escape" || !this.narrow || !this.panelOpen) return;
@@ -313,6 +337,7 @@ export class OptodrawChip extends HTMLElement {
 
   // the raw GDS or OASIS file for 2D: the gds attribute, or src when it names no chip pack
   rawFile() {
+    if (this.invalid) return null;
     const gds = this.getAttribute("gds"), src = this.getAttribute("src");
     return gds || (src && !PACK.test(pathOf(src)) ? src : null);
   }
@@ -341,6 +366,17 @@ export class OptodrawChip extends HTMLElement {
     this.stack = null;
     this.failed = false;
     this.detailBytes = null;
+    this.picked = new Map();
+    this.guesses = new Set();
+    this.invalid = URL_ATTRIBUTES.find((name) => this.hasAttribute(name) && !parses(this.getAttribute(name))) || null;
+    if (this.invalid) {
+      this.failed = true; // no view and no "Show in 3D"
+      this.say(`This address is not valid: ${this.invalid}`, "error");
+      this.render();
+      this.stackReady = Promise.resolve(false);
+      this.track(null);
+      return;
+    }
     const src = this.hasAttribute("src");
     this.say(src ? "" : "No chip: give the src attribute a chip pack or a GDS file");
     if (src && (!live || live === this)) live = this; // the first connected element with a source is live
@@ -353,22 +389,29 @@ export class OptodrawChip extends HTMLElement {
     }));
   }
 
-  // the Stack JSON of the stack attribute into this.stack; false when the fetch failed (the status says why)
+  // the Stack JSON of the stack attribute into this.stack; false when the fetch failed or the file is no Stack JSON
+  // (the status says which), or when a newer reload came first
   async fetchStack(load) {
     const url = this.getAttribute("stack");
     if (!url) return true;
+    let stack = null, problem = null;
     try {
-      const stack = await (await fetched(url)).json();
-      if (load === this.loads) this.stack = stack;
-      return true;
+      const response = await fetched(url);
+      stack = await response.json().catch(() => null); // a file that is no JSON is no Stack JSON either
+      if (!isStack(stack)) problem = NOT_STACK;
     } catch (err) {
-      if (load !== this.loads) return false;
+      problem = `Could not load the stack ${fileName(url)}: ${messageOf(err)}`;
+    }
+    if (load !== this.loads) return false;
+    if (problem) {
       this.failed = true;
       if (live === this) live = null;
-      this.say(`Could not load the stack ${fileName(url)}: ${messageOf(err)}`, "error");
+      this.say(problem, "error");
       this.render();
       return false;
     }
+    this.stack = stack;
+    return true;
   }
 
   // the view in the stage, from the loaded `chip` (a rebuild) or from the src attribute; the promise resolves
@@ -394,21 +437,44 @@ export class OptodrawChip extends HTMLElement {
     }, (err) => { if (this.view === view) this.say(messageOf(err), "error"); });
   }
 
-  // theme, look or budget changed: the live view is made again from the chip it loaded, with no new fetch; the
-  // height scale holds, while shown layers, solo, colours and the area start again
+  // theme, look or budget changed: the live view is made again from the chip it loaded, with no new fetch, and the
+  // user's state comes back: hidden layers and bodies, solo, the area and its detail, guessed heights and picked
+  // colours (the mount sets the height scale)
   remount() {
     const old = this.view;
     if (!old) return;
-    const chip = old.chip; // null while it still loads: the new view loads the file again
+    const chip = old.chip; // null while it still loads: the new view loads the file again, and nothing is kept
+    const kept = chip && { keys: [...old.keys, ...old.stack.bodies.map((body) => body.key)],
+                           hidden: new Set(old.hidden), solo: old.solo, box: old.box, detail: old.info().detail };
     old.dispose();
     this.view = null;
     this.mounted = this.mount(chip);
-    this.track(this.mounted);
+    this.track(Promise.all([this.mounted, kept && this.restore(kept)]));
   }
 
-  // this element takes the page's live view, after its stack is in; the view, or null when the stack failed
+  // The kept state on the new view, through its own controls: they act on a view that loads or builds, and
+  // the rows built at "ready" show it. Resolves when the view is idle again.
+  restore({ keys, hidden, solo, box, detail }) {
+    const view = this.view;
+    if (view.dead) return null;
+    let job = null;
+    for (const key of this.guesses) job = view.guess(key);
+    for (const key of keys) if (view.hidden.has(key) !== hidden.has(key)) job = view.setHidden(key, hidden.has(key));
+    if (solo !== null) job = view.setSolo(solo);
+    for (const [key, css] of this.picked) view.setColor(key, css);
+    if (box) job = view.showBox(box, { detail });
+    return job;
+  }
+
+  // this element takes the page's live view, after its current stack is in (a stack attribute changed during the
+  // wait is waited for too); the view, or null when the stack failed
   async takeLive() {
-    if (!(await this.stackReady) || !this.connected) return null;
+    let load, ok;
+    do {
+      load = this.loads;
+      ok = await this.stackReady;
+    } while (load !== this.loads);
+    if (!ok || !this.connected) return null;
     if (!this.view) {
       if (live && live !== this) live.release();
       this.mode = "3d";
@@ -436,7 +502,8 @@ export class OptodrawChip extends HTMLElement {
     const empty = state === "ready" && !view.keys.length; // the view's "This file holds no shapes."
     this.say(SAID_STATES.has(state) || empty ? message : "", state);
     this.emit("statechange", { state, message });
-    this.updateControls();
+    // after the view's own step: it sends "ready" before it frames the camera, which "Detail here" reads
+    queueMicrotask(() => this.updateControls());
   }
 
   // ---- the controls ----
@@ -459,11 +526,14 @@ export class OptodrawChip extends HTMLElement {
   // waits for the live view
   async show2d() {
     const raw = this.rawFile();
-    if (!raw || this.mode === "2d") return;
+    if (!raw || (this.mode === "2d" && this.lensReady)) return; // a press in 2D after a failed load tries again
     this.mode = "2d";
     if (this.view && [...elements].some((other) => other !== this && other.waits())) this.release();
     this.render();
-    this.lensReady ??= this.makeLens(raw);
+    if (!this.lensReady) {
+      const made = (this.lensReady = this.makeLens(raw));
+      made.catch(() => { if (this.lensReady === made) this.dropLens(); }); // the next press of 2D tries again
+    }
     const lens = await this.lensReady;
     const lyp = lypText(this.colors, this.names);
     if (lens && lens === this.lens && lyp) await lens.setLyp("optodraw.lyp", lyp);
@@ -628,6 +698,7 @@ export class OptodrawChip extends HTMLElement {
     color.value = this.colors[key];
     color.addEventListener("input", () => {
       this.colors[key] = color.value;
+      this.picked.set(key, color.value);
       this.view.setColor(key, color.value);
     });
     const solo = make("button", { type: "button", part: "solo", "aria-label": `Solo ${label}`,
@@ -640,7 +711,18 @@ export class OptodrawChip extends HTMLElement {
   guessRow(key, name) {
     const guess = make("button", { type: "button", part: "guess",
                                    "aria-label": `Guess height of ${labelOf(key, name)}` }, "Guess height");
-    guess.addEventListener("click", () => this.track(this.view.guess(key).then(() => this.renderPanel())));
+    guess.addEventListener("click", () => {
+      const view = this.view;
+      this.guesses.add(key);
+      this.track(view.guess(key).then(() => {
+        if (this.view !== view) return;
+        this.renderPanel();
+        // the pressed button went with the old rows: focus the row of this key, now a layer with a height
+        const row = [...this.panel.querySelectorAll('[part~="row"]')].find((node) => node.dataset.key === key);
+        const control = row && (row.querySelector('[part~="show"]') || row.querySelector('[part~="guess"]'));
+        if (control) control.focus();
+      }));
+    });
     return make("li", { part: "row", "data-key": key }, ...this.rowText(key, name), guess);
   }
 
