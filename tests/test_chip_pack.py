@@ -100,6 +100,39 @@ def test_thinning_keeps_the_outline_within_the_tolerance(tmp_path):
     assert list(coarse["2/0"]["starts"]) == [0, 3]
 
 
+def test_a_coarser_level_never_holds_more_points(tmp_path):
+    """At 1 um the two walls of a 0.5 um waveguide cross, so that thinning is refused. The outline then takes the
+    finest thinning that holds, not all its source points: each level of the ladder is at most as heavy as the one
+    before it."""
+    angle = np.radians(np.linspace(0, 330, 1500))                         # a 0.5 um waveguide bent through 330 degrees
+    turn = np.c_[np.cos(angle), np.sin(angle)]
+    lib = gdstk.Library()
+    lib.new_cell("top").add(gdstk.Polygon(np.r_[10.25 * turn, 9.75 * turn[::-1]], layer=1))
+    lib.write_gds(str(tmp_path / "bend.gds"), max_points=0)
+    points = [read_chip_pack(chip_pack(tmp_path / "bend.gds", tolerance_um=t))["stats"]["points_out"]
+              for t in (0.002, 0.01, 0.05, 0.2, 1.0)]
+    assert points == sorted(points, reverse=True) and points[-1] * 5 <= points[0] < 3000
+
+
+def test_a_ring_stored_as_one_outline_with_a_seam_thins_too(tmp_path):
+    """A shape with a hole is stored in GDS as one outline that touches itself along a seam (a ring resonator, a
+    spiral). Such outlines hold most of the points of a real chip, so they must thin like any other."""
+    angle = np.linspace(0, 2 * np.pi, 2001)
+    outer = 20.0 * np.c_[np.cos(angle), np.sin(angle)]
+    inner = 19.5 * np.c_[np.cos(angle[::-1]), np.sin(angle[::-1])]
+    lib = gdstk.Library()
+    lib.new_cell("top").add(gdstk.Polygon(np.r_[outer, inner], layer=1))
+    lib.write_gds(str(tmp_path / "ring.gds"), max_points=0)
+    (source,) = (polygon.points for polygon in gdstk.read_gds(str(tmp_path / "ring.gds")).cells[0].polygons)
+    assert not shapely.is_simple(shapely.LinearRing(source))               # the seam: the outline touches itself
+    (layer,) = read_chip_pack(chip_pack(tmp_path / "ring.gds", tolerance_um=0.05))["layers"]
+    ring = np.asarray(layer["rings"], dtype=float).reshape(-1, 2)
+    assert len(ring) * 10 <= len(source)
+    assert shapely.hausdorff_distance(shapely.LinearRing(ring), shapely.LinearRing(source)) <= 0.05 + 1e-5
+    area = lambda points: abs(shapely.Polygon(points).buffer(0).area)
+    assert len(layer["fill"]) > 0 and area(ring) == pytest.approx(area(source), rel=0.05)   # still a ring, not a disc
+
+
 def test_the_overview_level_fits_the_budget(tmp_path):
     small = chip_packs(docs_device_gds(tmp_path))
     assert set(small) == {"overview"} and read_chip_pack(small["overview"])["tolerance_um"] == 0.002

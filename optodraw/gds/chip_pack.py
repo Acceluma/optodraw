@@ -33,14 +33,16 @@ DETAIL_TOLERANCE_UM = 0.002
 TRIANGLE_BUDGET = 8_000_000
 
 _OASIS_MAGIC = b"%SEMI-OASIS"
+_THIN_TRIES = 5        # a refused thinning is tried again at a fifth of the tolerance: 1.0 um ends at 0.0016 um
 _DTYPES = {"f32": "<f4", "u32": "<u4"}
 
 Source = Union[str, PathLike, bytes]
 # One (cell or top level, layer) set: every ring's points in order, closing point not repeated, and each ring's
 # point count.
 _Rings = tuple[np.ndarray, np.ndarray]
-# A source set as _prepare leaves it: the counter-clockwise points, the counts, and the rings as closed shapely lines.
-_Source = tuple[np.ndarray, np.ndarray, np.ndarray]
+# A source set as _prepare leaves it: the counter-clockwise points, the counts, the rings as closed shapely lines,
+# and for each ring if it is simple (a ring with a seam is not).
+_Source = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
 
 def chip_pack(source: Source, *, tolerance_um: float, cell: str | None = None) -> bytes:
@@ -247,24 +249,32 @@ def _prepare(points: np.ndarray, counts: np.ndarray) -> _Source:
         index[flip] = (2 * starts + counts - 1)[ring[flip]] - index[flip]
         points = points[index]
         lines[clockwise] = shapely.reverse(lines[clockwise])
-    return points, counts, lines
+    return points, counts, lines, shapely.is_simple(lines)
 
 
 def _thin(source: _Source, tolerance: float) -> _Rings:
-    """Douglas-Peucker thinning of one ring set in one shapely call. A ring that thins to fewer than 3 points, to a
-    line that crosses or touches itself, or to a clockwise line keeps its source points."""
+    """Douglas-Peucker thinning of one ring set, each try one shapely call. A thinned ring is refused when it has
+    fewer than 3 points, when it is clockwise, or when thinning made it cross or touch itself; a refused ring is
+    tried again at a fifth of the tolerance, up to four times, and then keeps its source points. So a coarser level
+    never holds more points than a finer one. A ring whose source already touches itself thins like any other: a
+    shape with a hole (a ring resonator, a spiral) is stored as one outline with a seam, and such outlines hold most
+    of the points of a real chip."""
     import shapely
 
-    points, counts, lines = source
-    thinned = shapely.simplify(lines, tolerance, preserve_topology=False)
-    kept = shapely.get_num_coordinates(thinned) - 1
-    good = (kept >= 3) & shapely.is_simple(thinned) & shapely.is_ccw(thinned)
-    out_counts = np.where(good, kept, counts)
-    from_thinned = np.repeat(good, out_counts)
-    out = np.empty((int(out_counts.sum()), 2))
-    out[from_thinned] = np.delete(shapely.get_coordinates(thinned[good]), np.cumsum(kept[good] + 1) - 1, axis=0)
-    out[~from_thinned] = points[np.repeat(~good, counts)]
-    return out, out_counts
+    _, _, lines, simple = source
+    chosen = lines.copy()
+    pending = np.arange(len(lines))
+    for _ in range(_THIN_TRIES):
+        if not len(pending):
+            break
+        thinned = shapely.simplify(lines[pending], tolerance, preserve_topology=False)
+        good = ((shapely.get_num_coordinates(thinned) > 3) & shapely.is_ccw(thinned)
+                & (shapely.is_simple(thinned) | ~simple[pending]))
+        chosen[pending[good]] = thinned[good]
+        pending = pending[~good]
+        tolerance /= 5
+    counts = shapely.get_num_coordinates(chosen) - 1          # a closed line repeats its first point at its end
+    return np.delete(shapely.get_coordinates(chosen), np.cumsum(counts + 1) - 1, axis=0), counts
 
 
 def _drawn_bound(scene: dict[str, Any], thin: dict[str, Any]) -> int:
