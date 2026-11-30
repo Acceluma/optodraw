@@ -6,6 +6,33 @@ All notable changes to Optodraw are documented here.
 
 ### Added
 
+- A GDS chip in 3D at once. `chip_html(gds, stack)` writes a one-file 3D page of a chip, with a layer list, a Stop
+  button and two views: Colours (each layer and body in its own flat colour, the default) and Materials.
+  `chip_packs`, `chip_pack`, `read_chip_pack`, `stack_json`, `copy_viewer_files` and the commands
+  `python -m optodraw.gds.chip_view pack` and `copy` prepare a chip for a web site, and the `<optodraw-chip>`
+  element shows it there. A chip over the triangle limit shows its outline, and "Detail here" builds one area at
+  full detail. The guide "Embed the chip viewer" has the steps.
+- The editor's 3D view and `render_threejs` draw a GDS part through the same engine: a 24-mode test mesh went from
+  a 73 MB page to 0.3 MB. The View menu has "Chip view"; `ThreeJsRenderer(scene, chip_look="materials")` sets it.
+- A real optical table: `OpticalTable(holes="metric" | "imperial")` has tapped holes in 3D, `table.hole(col, row)`
+  and `table.nearest_hole(point)` name them, `scene.add(part, on=(table, col, row))` puts a part's post on a hole,
+  and the editor snaps posts to holes.
+- Real hardware in 3D: mirrors, lenses and plate beam splitters sit in CAD replicas of KM-class and LMR-class
+  mounts with catalogue glass, on posts in post holders, sized from the vendors' drawings. `Lens(form="bi" |
+  "plano")` chooses the glass.
+- `look=` on every part: your own CAD file (GLB, STL, or STEP with the `cad` extra) as the part's 3D look. The
+  editor has "Import 3D look".
+- Vendor parts by part number (the `Catalog*` families): lenses, lens tubes, adapters, filters, wave plates,
+  polarizers, splitters, mirrors and mirror mounts, cage plates and cubes, photodiodes, LEDs, collimators, cameras,
+  clamps and sleeves, with sizes from the drawings. Each size can be set by hand as `<size>_mm`.
+- Cage parts for 30 mm and 60 mm systems (`CageCube`, `CageRods`, `CageRightAngleMirror`, `CageWavePlate`) and a
+  `MotorizedMirror`.
+- Every part takes a height `z` and the turns `rotation_x` and `rotation_y` out of the table plane, in Python and
+  in the saved scene. Its CAD mount, glass and post follow.
+- Tables take round `through_holes`.
+- The editor's 3D view: Shift-click selects several parts and the move handle moves them together; undo and
+  redo; copy, paste and duplicate; Delete; A, S and D centre parts on the first one; Esc lets go; X, Y and Z turn
+  a part. The palette shows the free-space parts in groups.
 - `FiberArray` has fibre ports `f1` to `fN` at the ends of its fibres, so a fibre route can end on the array, as
   the fibres of a switch or a laser do on a packaged chip.
 - `FiberSwitch(outputs=N, state=k)`: a 1 x N fibre switch, drawn as a box whose switch arm points at output `state`
@@ -24,8 +51,17 @@ All notable changes to Optodraw are documented here.
 - `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
   and labels as `export_figure` frames it, with the labels at that size in the document's font.
 
+### Changed
+
+- The 3D view draws only when something changes, so a large bench leaves the computer quiet.
+- A GDS part in the 3D view shows in the Colours view by default. `chip_look="materials"` or the View menu gives
+  the lit materials.
+- A table has its real thickness, and a breadboard is 12.7 mm thick.
+
 ### Fixed
 
+- A chip on a bench with a table under it stands on its die, and the die's carrier stands on the table top. The
+  carrier stood inside the table and the chip floated above the die by the table's thickness.
 - `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a
   document that inputs the library once can hold several figures.
 - A label above its part sits one text height past the top of the part, in SVG, PDF, PNG and TikZ. It sat at
