@@ -337,8 +337,10 @@ def main(argv: list[str] | None = None) -> int:
     """The command ``python -m optodraw.gds.chip_view`` that prepares a web site for the viewer. ``copy FOLDER``
     writes the viewer's files (:func:`copy_viewer_files`). ``pack CHIP`` writes the chip packs of :func:`chip_packs`
     as ``<stem>.odchip`` and ``<stem>.detail.odchip``, and with ``--stack`` its Stack JSON (:func:`stack_json`) as
-    ``<stem>.stack.json``, into ``-o DIR`` or the chip's own folder. Each prints the files it wrote with their sizes.
-    Returns 0, or 2 when no command is given or the chip, its cell or the stack does not load."""
+    ``<stem>.stack.json``, into ``-o DIR`` or the chip's own folder; it removes an older ``<stem>.detail.odchip``
+    there when the new packs have no detail level. Each prints the files it wrote with their sizes. Returns 0, or 2
+    (with one line on stderr) when no command is given, the folder is a file, or the chip, its cell or the stack does
+    not load; a ``--budget`` below 1 is an argument error."""
 
     parser = argparse.ArgumentParser(prog="python -m optodraw.gds.chip_view",
                                      description="Prepare a web site for the optodraw chip viewer.")
@@ -358,17 +360,25 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
     if args.command == "copy":
+        if Path(args.folder).is_file():
+            return _fail(f"{args.folder} is a file, not a folder")
         sizes = {path.name: path.stat().st_size for path in copy_viewer_files(args.folder)}
         for name, size in sizes.items():
             print(f"{name}: {size / 1000:,.1f} kB")
         print(f"total: {sum(sizes.values()) / 1000:,.1f} kB in {len(sizes)} files")
         return 0
 
+    if args.budget < 1:
+        pack.error("--budget must be 1 or more")
     chip = Path(args.chip)
+    out = Path(args.out) if args.out else chip.parent
+    if out.is_file():                                                 # these checks come before the long read
+        return _fail(f"-o: {out} is a file, not a folder")
     try:
-        stack = None if args.stack is None else stack_json(args.stack)   # first: a bad stack fails before the read
-    except (FileNotFoundError, ValueError) as err:
-        return _fail(f"the stack {args.stack} does not load: {err}")
+        stack = None if args.stack is None else stack_json(args.stack)
+    except Exception as err:      # any cause (no such stack, bad YAML, a broken .lyp or .lyt, an unreadable file)
+        first = (str(err) or type(err).__name__).splitlines()[0]
+        return _fail(f"--stack: could not load {args.stack}: {first}")
     start = time.perf_counter()
     try:
         packs = chip_packs(chip, cell=args.cell, budget=args.budget)
@@ -377,7 +387,6 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as err:                                         # the file has no cell of that name
         return _fail(str(err))
     seconds = time.perf_counter() - start
-    out = Path(args.out) if args.out else chip.parent
     out.mkdir(parents=True, exist_ok=True)
     for kind, data in packs.items():
         path = out / f"{chip.stem}{'' if kind == 'overview' else '.' + kind}.odchip"
@@ -386,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
         over = ", over the budget" if header["over_budget"] else ""
         print(f"{path.name}: {len(data) / 1000:,.1f} kB, tolerance {header['tolerance_um']:g} um, "
               f"{header['triangles']['drawn']:,} triangles drawn{over}")
+    stale = out / f"{chip.stem}.detail.odchip"
+    if "detail" not in packs and stale.is_file():
+        stale.unlink()                         # else "Detail here" would build an older chip's geometry
+        print(f"{stale.name}: removed, the new packs have no detail level")
     if stack is not None:
         path = out / f"{chip.stem}.stack.json"
         path.write_text(json.dumps(stack, separators=(",", ":")), encoding="utf-8")

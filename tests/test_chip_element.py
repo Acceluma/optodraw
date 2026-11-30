@@ -410,14 +410,18 @@ def _chip_view(*args: str) -> subprocess.CompletedProcess:
                           cwd=_ROOT)
 
 
-def test_the_commands_write_the_viewer_and_the_packs(tmp_path):
+def test_the_commands_write_the_viewer_and_the_packs(tmp_path, capsys):
     site = tmp_path / "site"
     copied = _chip_view("copy", str(site))
     assert copied.returncode == 0, copied.stderr
     assert (site / "optodraw-chip.js").is_file() and _bare_imports(site) == []
-    packed = _chip_view("pack", str(mzi_mesh_gds(tmp_path, modes=4)), "-o", str(site), "--stack", "gdsfactory_generic")
+    stale = site / "mzi_mesh.detail.odchip"
+    stale.write_bytes(b"the detail pack of an older chip")
+    gds = mzi_mesh_gds(tmp_path, modes=4)
+    packed = _chip_view("pack", str(gds), "-o", str(site), "--stack", "gdsfactory_generic")
     assert packed.returncode == 0, packed.stderr
     assert sorted(path.name for path in site.glob("mzi_mesh.*")) == ["mzi_mesh.odchip", "mzi_mesh.stack.json"]
+    assert not stale.exists() and "mzi_mesh.detail.odchip: removed" in packed.stdout   # the new packs have no detail
     assert read_chip_pack((site / "mzi_mesh.odchip").read_bytes())["groups"]
     stack = json.loads((site / "mzi_mesh.stack.json").read_text(encoding="utf-8"))
     assert stack["heights"] == "stack" and stack["bodies"]
@@ -425,6 +429,11 @@ def test_the_commands_write_the_viewer_and_the_packs(tmp_path):
     missing = _chip_view("pack", str(tmp_path / "no_such_chip.gds"))
     assert missing.returncode == 2 and "Traceback" not in missing.stderr
     assert len(missing.stderr.splitlines()) == 1, missing.stderr       # one line: no runpy warning either
+    (tmp_path / "bad.yaml").write_text("layers: {1/0: [\n", encoding="utf-8")   # a YAML syntax error
+    capsys.readouterr()
+    assert main(["pack", str(gds), "--stack", str(tmp_path / "bad.yaml")]) == 2
+    error = capsys.readouterr().err
+    assert len(error.splitlines()) == 1 and "Traceback" not in error and "--stack: could not load" in error, error
 
 
 def _rgb(color: str) -> str:
@@ -622,11 +631,28 @@ def test_detail_here_builds_only_the_area(tmp_path):
 _DOCS_PAGE = _ROOT / "docs" / "content" / "guides" / "embed-chip-viewer.md"
 
 
-def _documented_markup() -> str:
-    """The first html code block of the docs page "Embed the chip viewer", its paths made the test site's names."""
-    block = re.search(r"^```html\n(.*?)^```", _DOCS_PAGE.read_text(encoding="utf-8"), flags=re.S | re.M).group(1)
-    assert block.count("/static/optodraw-chip/") == 1 and block.count("/static/chips/chip.") == 4
-    return block.replace("/static/optodraw-chip/", "").replace("/static/chips/chip.", "mzi_mesh.")
+# capture.js of the documented site. It imports nothing: it waits (30 s at most) for the element that the docs
+# block's own script tag defines, then captures the view's info(), the HTTP status of each URL the block names, and
+# the page's failed loads.
+_DOCUMENTED = """const capture = (value) => {
+  document.getElementById("od-capture").value = JSON.stringify({ ...value, violations: window.odViolations });
+};
+try {
+  const defined = await Promise.race([customElements.whenDefined("optodraw-chip").then(() => true),
+                                      new Promise((resolve) => setTimeout(resolve, 30000, false))]);
+  if (!defined) throw new Error("no <optodraw-chip> was defined: the documented script tag did not run");
+  const el = document.querySelector("optodraw-chip");
+  await el.settled;
+  const urls = [document.querySelector("script[src*='optodraw-chip']").getAttribute("src"),
+                ...["src", "detail", "gds", "stack"].map((name) => el.getAttribute(name))];
+  const statuses = {};
+  for (const url of urls) statuses[url] = (await fetch(url, { method: "HEAD" })).status;
+  const failed = performance.getEntriesByType("resource").filter((e) => e.responseStatus >= 400).map((e) => e.name);
+  capture({ ...el.view.info(), statuses, failed });
+} catch (error) {
+  capture({ ok: false, error: String((error && error.stack) || error) });
+}
+"""
 
 
 # One element, once it is idle: its view's info() and the element's status text.
@@ -639,13 +665,34 @@ _ELEMENT_STATE = """  const el = document.querySelector("optodraw-chip");
 @needs_chrome
 def test_the_viewer_works_under_a_strict_policy(tmp_path):
     policy = _STRICT_CSP["Content-Security-Policy"]
-    assert f"Content-Security-Policy: {policy}\n" in _DOCS_PAGE.read_text(encoding="utf-8")   # the documented one
-    gds = mzi_mesh_gds(tmp_path, modes=9)
-    assert main(["pack", str(gds), "-o", str(tmp_path / "site"), "--stack", "gdsfactory_generic"]) == 0
-    # the docs page's script tag and load_page's own name one module, which the browser runs once
-    documented = load_page(tmp_path, gds, _ELEMENT_STATE, body=_documented_markup())
-    assert documented["ok"] and documented["instancedMeshes"] >= 1 and not documented["guessed"]
+    docs = _DOCS_PAGE.read_text(encoding="utf-8")
+    assert f"Content-Security-Policy: {policy}\n" in docs                      # the documented policy
+    # The site as the docs page lays it out, and its html block, unchanged, as the page's body.
+    site = tmp_path / "docs-site"
+    chips = site / "static" / "chips"
+    copy_viewer_files(site / "static" / "optodraw-chip")
+    chips.mkdir(parents=True)
+    shutil.copy(dense_chip_gds(tmp_path), chips / "chip.gds")
+    # a budget under the detail level's count, so that the overview is coarser and the pack writes a detail pack
+    assert main(["pack", str(chips / "chip.gds"), "-o", str(chips), "--stack", "gdsfactory_generic",
+                 "--budget", "200000"]) == 0
+    assert sorted(path.name for path in chips.iterdir()) == [
+        "chip.detail.odchip", "chip.gds", "chip.odchip", "chip.stack.json"]
+    block = re.search(r"^```html\n(.*?)^```", docs, flags=re.S | re.M).group(1)
+    (site / "page.html").write_text(_PAGE.replace("BODY", block, 1), encoding="utf-8")
+    (site / "capture.js").write_text(_DOCUMENTED, encoding="utf-8")
+    (site / "violations.js").write_text(_VIOLATIONS, encoding="utf-8")
+    captured = serve_and_capture(site, headers=_STRICT_CSP)
+    assert captured, "the page wrote no capture"
+    documented = json.loads(captured)
+    assert "error" not in documented, documented.get("error")
+    assert documented["ok"] and documented["state"] == "ready" and documented["instancedMeshes"] >= 1
+    assert not documented["guessed"] and documented["violations"] == []
+    # the browser asks for a favicon by itself; every file the page names must load
+    assert [url for url in documented["failed"] if not url.endswith("/favicon.ico")] == []
+    assert len(documented["statuses"]) == 5 and set(documented["statuses"].values()) == {200}, documented["statuses"]
 
+    gds = mzi_mesh_gds(tmp_path, modes=9)
     raw = '<optodraw-chip src="mzi_mesh.gds"></optodraw-chip>'
     blocked = load_page(tmp_path, gds, _ELEMENT_STATE, body=raw, blocked=True)
     assert blocked["state"] == "error" and "blocks WebAssembly" in blocked["status"], blocked["status"]
