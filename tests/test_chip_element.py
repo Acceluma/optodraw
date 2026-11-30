@@ -1,6 +1,8 @@
 """A raw GDS in the browser's 3D chip view: GDS Lens's parse worker reads the file, and fromLensResult (chip3d.js)
 turns its result into the same chip data a chip pack gives. The copied viewer (copy_viewer_files) loads a raw file
-through the worker on a plain web page, Stop ends the read, and a chip over the triangle budget waits for an area."""
+through the worker on a plain web page, Stop ends the read, and a chip over the triangle budget waits for an area.
+The <optodraw-chip> element's controls change the view, only one element holds a live view, and "Detail here"
+builds the area from the detail pack."""
 
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ import numpy as np
 import pytest
 
 from optodraw.gds import copy_viewer_files
-from optodraw.gds.chip_pack import chip_pack, read_chip_pack
+from optodraw.gds.chip_pack import TRIANGLE_BUDGET, chip_pack, chip_packs, read_chip_pack
 from optodraw.gds.chip_view import _import_map, stack_json
 from optodraw.renderers.capture3d import find_chrome
 from optodraw.renderers.gds_lens import gds_lens_path, gds_lens_worker_source
@@ -180,14 +182,18 @@ def test_the_parse_worker_contract(tmp_path):
     assert fill_only["starts"] == [0] and hand["top"] == "t" and hand["groups"] == []
 
 
-# The page of load_page: a sized container, the capture input and one external module script, nothing inline.
+# The page of load_page: BODY (by default a sized container for the view), the capture input and one external module
+# script, nothing inline.
 _PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Chip</title></head><body>
-<div id="od-chip" style="width: 800px; height: 500px"></div>
+BODY
 <input type="hidden" id="od-capture" value="">
 <script type="module" src="capture.js"></script>
 </body></html>
 """
+_VIEW_BODY = '<div id="od-chip" style="width: 800px; height: 500px"></div>'
+# a site's strict policy: no inline script or style, scripts and workers only from the page's own origin
+_STRICT_CSP = {"Content-Security-Policy": "default-src 'self'; script-src 'self'; worker-src 'self'"}
 
 # capture.js: SCRIPT runs with `root`, `options` and `capture`; an error is captured as {ok: false, error}.
 _CAPTURE = """import { mountChipView } from "./chip3d.js";
@@ -241,22 +247,31 @@ _OVER_BUDGET = """  const view = mountChipView(root, options);
 
 
 def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None, stack: Any = None,
-              extra: dict[str, bytes] | None = None) -> dict:
+              extra: dict[str, bytes] | None = None, packs: int | None = None, body: str | None = None) -> dict:
     """The capture of a served page that mounts the copied viewer (copy_viewer_files) on the file ``chip``, given as
     a URL: ``script`` is "normal", "stop" or the text of a script that mounts the view itself. ``extra`` files are
-    served beside it."""
+    served beside it, and a ``stack`` as ``stack.json`` too. With ``packs`` (a triangle budget), the chip_packs of
+    ``chip`` are served as ``<stem>.odchip`` and, when there is one, ``<stem>.detail.odchip``. With ``body``, the
+    page holds that HTML and the element's module (optodraw-chip.js) in place of the view's container, and comes
+    with a strict Content Security Policy."""
     site = tmp_path / "site"
     copy_viewer_files(site)
     shutil.copy(chip, site / chip.name)
     for name, data in (extra or {}).items():
         (site / name).write_bytes(data)
+    if packs is not None:
+        for kind, data in chip_packs(chip, budget=packs).items():
+            (site / f"{chip.stem}{'' if kind == 'overview' else '.' + kind}.odchip").write_bytes(data)
     options = {"source": chip.name, "stack": stack_json(stack)}
+    if stack is not None:
+        (site / "stack.json").write_text(json.dumps(options["stack"]), encoding="utf-8")
     if budget is not None:
         options["budget"] = budget
-    (site / "page.html").write_text(_PAGE, encoding="utf-8")
+    page = _VIEW_BODY if body is None else f'{body}\n<script type="module" src="optodraw-chip.js"></script>'
+    (site / "page.html").write_text(_PAGE.replace("BODY", page, 1), encoding="utf-8")
     capture = _CAPTURE.replace("SCRIPT", _SCRIPTS.get(script, script), 1).replace("OPTIONS", json.dumps(options), 1)
     (site / "capture.js").write_text(capture, encoding="utf-8")
-    raw = serve_and_capture(site)
+    raw = serve_and_capture(site, headers=None if body is None else _STRICT_CSP)
     assert raw, "the page wrote no capture"
     out = json.loads(raw)
     assert "error" not in out, out.get("error")
@@ -344,9 +359,9 @@ def test_over_budget_builds_nothing(tmp_path):
 def test_the_copied_viewer_has_only_relative_imports(tmp_path):
     paths = copy_viewer_files(tmp_path / "site")
     assert [path.name for path in paths] == [
-        "chip3d.js", "three.module.js", "three.core.js", "OrbitControls.js", "RoomEnvironment.js", "gds-lens.js",
-        "gds-lens-parse-worker.js", "LICENSE-three.txt", "LICENSE-gds-lens.md", "THIRD-PARTY-LICENSES-gds-lens.md",
-        "NOTICE.txt"]
+        "chip3d.js", "optodraw-chip.js", "three.module.js", "three.core.js", "OrbitControls.js", "RoomEnvironment.js",
+        "gds-lens.js", "gds-lens-host.js", "gds-lens-parse-worker.js", "LICENSE-three.txt", "LICENSE-gds-lens.md",
+        "THIRD-PARTY-LICENSES-gds-lens.md", "NOTICE.txt"]
     assert all(path.is_file() for path in paths)
     bare = re.compile(r"from\s*[\"']three|import\s*[\"']three")
     for path in (tmp_path / "site").glob("*.js"):
@@ -359,3 +374,154 @@ def test_the_copied_viewer_has_only_relative_imports(tmp_path):
     first = [path.read_bytes() for path in paths]
     assert copy_viewer_files(tmp_path / "site") == paths
     assert [path.read_bytes() for path in paths] == first
+
+
+def _rgb(color: str) -> str:
+    """A "#rrggbb" colour as getComputedStyle writes it."""
+    return "rgb({}, {}, {})".format(*bytes.fromhex(color[1:]))
+
+
+# One element: each control pressed through the shadow DOM, the view's info() after each, and the rows and the stage
+# background read on the way.
+_CONTROLS = """  const el = document.querySelector("optodraw-chip");
+  await el.settled;
+  const shadow = el.shadowRoot;
+  const part = (name, from = shadow) => from.querySelector(`[part~="${name}"]`);
+  const row = (key) => shadow.querySelector(`[part~="row"][data-key="${key}"]`);
+  const keys = (group) => [...part(group).querySelectorAll('[part~="row"]')].map((r) => r.dataset.key);
+  const press = async (control) => {
+    control.click();
+    await el.settled;
+    return el.view.info();
+  };
+  const first = el.view.info();
+  const swatches = {};
+  for (const swatch of shadow.querySelectorAll('[part~="color"]')) {
+    swatches[swatch.closest('[part~="row"]').dataset.key] = swatch.value;
+  }
+  const stackRows = keys("group-stack"), noHeightBefore = keys("group-no-height");
+  const afterHide = await press(part("show", row("1/0")));
+  const afterSolo = await press(part("solo", row("47/0")));
+  const afterShowAll = await press(part("show-all"));
+  const slider = part("height-scale");
+  slider.value = "5";
+  slider.dispatchEvent(new Event("input", { bubbles: true }));
+  await el.settled;
+  const afterScale5 = el.view.info();
+  const afterGuess = await press(part("guess", row("99/0")));
+  capture({ first, swatches, stackRows, noHeightBefore, afterHide, afterSolo, afterShowAll, afterScale5,
+            heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter: keys("group-no-height"),
+            background: getComputedStyle(part("stage")).backgroundColor,
+            canvasToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim() });
+"""
+
+
+@needs_chrome
+def test_the_element_controls_change_the_view(tmp_path):
+    body = '<optodraw-chip src="mzi_mesh.odchip" stack="stack.json" theme="light"></optodraw-chip>'
+    out = load_page(tmp_path, mzi_mesh_gds(tmp_path, modes=4), _CONTROLS, stack="gdsfactory_generic",
+                    packs=TRIANGLE_BUDGET, body=body)
+    first = out["first"]
+    assert first["ok"] and out["swatches"] == first["colors"]           # a swatch per layer and body, in its colour
+    assert out["stackRows"] == ["substrate", "box", "cladding"] == first["bodies"]
+    assert "1/0" in first["layers"] and "1/0" not in out["afterHide"]["layers"]
+    assert out["afterSolo"]["layers"] == ["47/0"] and out["afterSolo"]["bodies"] == []   # solo hides the bodies too
+    assert out["afterShowAll"]["layers"] == first["layers"] and out["afterShowAll"]["bodies"] == first["bodies"]
+    assert out["afterScale5"]["bbox"]["1/0"][4] == pytest.approx(1.1, abs=1e-3) and out["heightScale"] == "5"
+    assert out["noHeightBefore"] == ["99/0"] and "99/0" not in first["layers"]
+    assert "99/0" in out["afterGuess"]["layers"] and out["noHeightAfter"] == []
+    assert out["canvasToken"] == "#f5f7fb" and out["background"] == _rgb(out["canvasToken"])   # the editor's canvas
+
+
+# Two elements on one page: what each stage holds before and after "Show in 3D" on the second.
+_ONE_LIVE_VIEW = """  const [first, second] = document.querySelectorAll("optodraw-chip");
+  await Promise.all([first.settled, second.settled]);
+  const holds = (el) => {
+    const stage = el.shadowRoot.querySelector('[part~="stage"]');
+    const button = stage.querySelector('[part~="show-3d"]');
+    return [stage.querySelector("canvas") && "canvas", button && button.checkVisibility() && "button"]
+      .filter(Boolean).join("+") || "nothing";
+  };
+  const before = { first: holds(first), second: holds(second) };
+  const gl = first.shadowRoot.querySelector('[part~="stage"] canvas').getContext("webgl2");
+  second.shadowRoot.querySelector('[part~="show-3d"]').click();
+  await second.settled;
+  capture({ before, after: { first: holds(first), second: holds(second) }, firstContextLost: gl.isContextLost(),
+            firstViewGone: first.view === null, secondState: second.view && second.view.state });
+"""
+
+
+@needs_chrome
+def test_only_one_element_holds_a_live_view(tmp_path):
+    chip = '<optodraw-chip src="mzi_mesh.odchip"></optodraw-chip>\n'
+    out = load_page(tmp_path, mzi_mesh_gds(tmp_path, modes=4), _ONE_LIVE_VIEW, packs=TRIANGLE_BUDGET, body=2 * chip)
+    assert out["before"] == {"first": "canvas", "second": "button"}
+    assert out["after"] == {"first": "button", "second": "canvas"}
+    assert out["firstContextLost"] and out["firstViewGone"] and out["secondState"] == "ready"
+
+
+def _placed_box(group: dict, i: int) -> list[float]:
+    """The box [x0, y0, x1, y1] of the cell bbox of ``group`` under its placement ``i``, summed as the view's
+    placementKept sums it (the range of a x + c y + tx is the sum of the two terms' ranges)."""
+    a, b, c, d, tx, ty = map(float, group["placements"][6 * i:6 * i + 6])
+    x0, y0, x1, y1 = group["bbox"]
+    return [min(a * x0, a * x1) + min(c * y0, c * y1) + tx, min(b * x0, b * x1) + min(d * y0, d * y1) + ty,
+            max(a * x0, a * x1) + max(c * y0, c * y1) + tx, max(b * x0, b * x1) + max(d * y0, d * y1) + ty]
+
+
+def _meets(box: list[float], xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """The view's spanMeets over the last axis: the bounding box of those points meets ``box``, edges included."""
+    return (xs.min(-1) <= box[2]) & (xs.max(-1) >= box[0]) & (ys.min(-1) <= box[3]) & (ys.max(-1) >= box[1])
+
+
+def _box_triangles(pack: dict, box: list[float]) -> int:
+    """The view's triangleCount of ``pack`` in ``box`` with every layer drawn: 2 per top-level fill triangle and
+    2 per wall edge whose bounding box meets the box, and a cell's 2 f + 2 n once per placement whose placed bbox
+    meets it."""
+    total = 0
+    for layer in pack["layers"]:
+        fill = layer["fill"].astype(float).reshape(-1, 3, 2)
+        points = layer["rings"].astype(float).reshape(-1, 2)
+        starts = layer["starts"].astype(int)
+        ends = [np.r_[np.arange(s + 1, e), s] for s, e in zip(starts[:-1], starts[1:]) if e > s]
+        a = np.arange(starts[-1])                                       # each edge runs from point a to point b
+        b = np.concatenate(ends) if ends else np.zeros(0, dtype=int)
+        edges = _meets(box, np.c_[points[a, 0], points[b, 0]], np.c_[points[a, 1], points[b, 1]])
+        total += 2 * int(_meets(box, fill[..., 0], fill[..., 1]).sum()) + 2 * int(edges.sum())
+    for group in pack["groups"]:
+        placed = np.array([_placed_box(group, i) for i in range(len(group["placements"]) // 6)])
+        kept = int(_meets(box, placed[:, [0, 2]], placed[:, [1, 3]]).sum())
+        total += kept * _count(group["layers"])
+    return total
+
+
+# One element with an overview and a detail pack: info() of the whole chip, of one copy's area (built from the detail
+# pack), and of the whole chip again after "Whole chip".
+_DETAIL_HERE = """  const el = document.querySelector("optodraw-chip");
+  await el.settled;
+  const whole = el.view.info();
+  await el.view.showBox(BOX);
+  const box = el.view.info();
+  const button = el.shadowRoot.querySelector('[part~="whole-chip"]');
+  const wholeEnabled = !button.disabled;
+  button.click();
+  await el.settled;
+  capture({ whole, box, wholeEnabled, back: el.view.info() });
+"""
+
+
+@needs_chrome
+def test_detail_here_builds_only_the_area(tmp_path):
+    gds = dense_chip_gds(tmp_path)
+    packs = chip_packs(gds, budget=200_000)
+    overview, detail = read_chip_pack(packs["overview"]), read_chip_pack(packs["detail"])
+    placed = _placed_box(detail["groups"][0], 0)
+    box = [placed[0] - 1, placed[1] - 1, placed[2] + 1, placed[3] + 1]   # the first copy of the first cell
+    body = '<optodraw-chip src="dense_chip.odchip" detail="dense_chip.detail.odchip"></optodraw-chip>'
+    out = load_page(tmp_path, gds, _DETAIL_HERE.replace("BOX", json.dumps(box)), packs=200_000, body=body)
+    whole, inside, back = out["whole"], out["box"], out["back"]
+    assert whole["ok"] and whole["detail"] is False and whole["tolerance"] == overview["tolerance_um"] > 0.002
+    assert inside["ok"] and inside["detail"] is True and inside["tolerance"] == 0.002
+    assert inside["clippingPlanes"] == 4 and inside["triangles"] == _box_triangles(detail, box) > 0
+    assert out["wholeEnabled"] and back["detail"] is False and back["tolerance"] == whole["tolerance"]
+    assert back["clippingPlanes"] == 0

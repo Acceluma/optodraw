@@ -3,7 +3,8 @@ every stack source optodraw accepts. :func:`chip_html` is the viewer in one HTML
 (renderers/js), the chip packs and the stack, with nothing fetched. It writes the view's ``info()`` into a hidden
 ``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure), for headless
 checks. :func:`copy_viewer_files` writes the viewer as plain static files for any web site, where it also reads a
-raw GDS or OASIS file through GDS Lens's parse worker."""
+raw GDS or OASIS file through GDS Lens's parse worker, and where one tag, ``<optodraw-chip>``, shows a chip with its
+controls."""
 
 from __future__ import annotations
 
@@ -28,7 +29,13 @@ from optodraw.gds.styles import (
 )
 from optodraw import __version__
 from optodraw.materials import material_catalog
-from optodraw.renderers.gds_lens import GDS_LENS_VERSION, gds_lens_path, gds_lens_source, gds_lens_worker_source
+from optodraw.renderers.gds_lens import (
+    GDS_LENS_VERSION,
+    gds_lens_host_source,
+    gds_lens_path,
+    gds_lens_source,
+    gds_lens_worker_source,
+)
 from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_path, three_source
 
 _MATERIAL_KEYS = ("color", "metalness", "roughness", "opacity", "transmission", "ior")
@@ -37,6 +44,7 @@ _BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
 _LOOKS = ("distinct", "materials")
 _DETAIL_EMBED_BYTES = 30_000_000
 _CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
+_ELEMENT = Path(__file__).parents[1] / "renderers" / "js" / "optodraw-chip.js"
 
 # The bare import specifiers of the copied viewer files and their relative paths in the copy's flat folder.
 _BARE_IMPORTS = {
@@ -55,7 +63,10 @@ gds-lens-worker.js.
 
 In three files the import specifiers are made relative: in chip3d.js, OrbitControls.js and RoomEnvironment.js,
 "three" and the three/addons paths become "./three.module.js", "./OrbitControls.js" and "./RoomEnvironment.js", so
-a page loads them from this folder without an import map. The other files are unchanged copies.
+a page loads them from this folder without an import map. optodraw-chip.js is the <optodraw-chip> element (a page
+loads it with <script type="module" src="optodraw-chip.js"></script>) and gds-lens-host.js is optodraw's GDS Lens
+host, which the element loads before gds-lens.js for its 2D view; both are optodraw's own, as chip3d.js is. The other
+files are unchanged copies.
 """
 
 # The start script. The two lines `const view = mountChipView(root, options);` and `capture(await view.ready);`
@@ -268,9 +279,11 @@ def _relative_imports(name: str, text: str) -> str:
 
 def copy_viewer_files(folder: str | PathLike) -> list[Path]:
     """The chip viewer as plain static files in ``folder`` (made when missing), for any web site: ``chip3d.js``, the
-    three.js modules, ``gds-lens.js``, GDS Lens's parse worker as ``gds-lens-parse-worker.js``, the licences and a
-    ``NOTICE.txt``. The bare imports of ``chip3d.js`` and the three.js addons are made relative, so a page needs no
-    import map: ``import { mountChipView } from "./chip3d.js"``. A second call writes the same files. Returns the
+    element ``optodraw-chip.js``, the three.js modules, ``gds-lens.js``, optodraw's GDS Lens host as
+    ``gds-lens-host.js``, GDS Lens's parse worker as ``gds-lens-parse-worker.js``, the licences and a ``NOTICE.txt``.
+    The bare imports of ``chip3d.js`` and the three.js addons are made relative, so a page needs no import map:
+    ``import { mountChipView } from "./chip3d.js"``, or one tag, ``<optodraw-chip src="chip.odchip">``, after
+    ``<script type="module" src="optodraw-chip.js"></script>``. A second call writes the same files. Returns the
     written paths."""
 
     from optodraw.renderers.threejs_renderer import THREEJS_VERSION  # here: the renderer's imports reach this package
@@ -278,9 +291,11 @@ def copy_viewer_files(folder: str | PathLike) -> list[Path]:
     lens = gds_lens_path().parent
     texts = {
         "chip3d.js": _CHIP3D.read_text(encoding="utf-8"),
+        "optodraw-chip.js": _ELEMENT.read_text(encoding="utf-8"),
         **{name: three_source(name) for name in ("three.module.js", "three.core.js", "OrbitControls.js",
                                                  "RoomEnvironment.js")},
         "gds-lens.js": gds_lens_source(),
+        "gds-lens-host.js": gds_lens_host_source(),
         "gds-lens-parse-worker.js": gds_lens_worker_source(),
         "LICENSE-three.txt": (three_path("three.module.js").parent / "LICENSE").read_text(encoding="utf-8"),
         "LICENSE-gds-lens.md": (lens / "LICENCE.md").read_text(encoding="utf-8"),

@@ -682,6 +682,37 @@ function frameBox(camera, box, direction, share) {
   return { target, distance };
 }
 
+const HORIZON = 1e9; // um: a corner ray past the horizon sees the ground this far off along its heading
+
+// The box [x0, y0, x1, y1] in chip microns of the ground (the world plane y = 0) that `camera` (its matrices
+// current) sees, clamped to `bbox`: the box of the points where the four corner rays of its frustum meet the plane;
+// a ray past the horizon counts as reaching it far off along its heading. Null when no corner ray meets the plane,
+// or when the box misses `bbox`.
+function groundBox(camera, [x0, y0, x1, y1]) {
+  const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const xs = [], ys = [];
+  let meets = false;
+  for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const ray = new THREE.Vector3(u, v, 0.5).unproject(camera).sub(eye);
+    const t = -eye.y / ray.y;
+    let point = null;
+    if (t > 0 && Number.isFinite(t)) {
+      point = eye.clone().addScaledVector(ray, t);
+      meets = true;
+    } else if (ray.x || ray.z) {
+      point = eye.clone().addScaledVector(new THREE.Vector3(ray.x, 0, ray.z).normalize(), HORIZON);
+    }
+    if (point) {
+      xs.push(point.x);
+      ys.push(-point.z);
+    }
+  }
+  if (!meets) return null;
+  const box = [Math.max(x0, Math.min(...xs)), Math.max(y0, Math.min(...ys)),
+               Math.min(x1, Math.max(...xs)), Math.min(y1, Math.max(...ys))];
+  return box[0] < box[2] && box[1] < box[3] ? box : null;
+}
+
 // ---- the view ------------------------------------------------------------------------------------------------
 
 const BUSY = new Set(["loading", "building"]);
@@ -708,8 +739,10 @@ class ChipView extends EventTarget {
     this.asked = new Map(); // key -> css: the colours setColor got while the chip loaded
     this.state = "loading";
     this.chip = null;
+    this.shownChip = null; // the chip the build, the gate and info() read: the overview, or the detail chip in a box
     this.detailSource = detail; // ChipData, a pack's bytes, or a function that gives one (or a Promise of one)
     this.detailPromise = null;
+    this.boxRequest = 0; // the last showBox call: a detail chip that arrives late must not undo a newer call
     this.stack = null;
     this.keys = [];
     this.box = null;
@@ -745,25 +778,29 @@ class ChipView extends EventTarget {
   }
 
   makeDom(container, look) {
+    // styles through the CSSOM's properties, which a Content Security Policy without 'unsafe-inline' allows
     this.root = document.createElement("div");
-    this.root.style.cssText = `position:relative;width:100%;height:100%;overflow:hidden;background:${look.background}`;
+    Object.assign(this.root.style, { position: "relative", width: "100%", height: "100%", overflow: "hidden",
+                                     background: look.background });
     this.bar = document.createElement("div");
     this.bar.setAttribute("role", "progressbar");
     this.bar.setAttribute("aria-label", "Building the chip");
     this.bar.setAttribute("aria-valuemin", "0");
     this.bar.setAttribute("aria-valuemax", "100");
-    this.bar.style.cssText = "position:absolute;left:0;top:0;height:3px;width:0;background:#2f5cff";
+    Object.assign(this.bar.style, { position: "absolute", left: "0", top: "0", height: "3px", width: "0",
+                                    background: "#2f5cff" });
     this.stopButton = document.createElement("button");
     this.stopButton.id = "od-stop";
     this.stopButton.type = "button";
     this.stopButton.textContent = "Stop";
-    this.stopButton.style.cssText = `position:absolute;right:12px;top:12px;padding:5px 12px;font:500 12px ${FONT};`
-      + `color:${look.ink};background:${look.panel};border:1px solid ${look.line};border-radius:7px;cursor:pointer`;
+    Object.assign(this.stopButton.style, { position: "absolute", right: "12px", top: "12px", padding: "5px 12px",
+                                           font: `500 12px ${FONT}`, color: look.ink, background: look.panel,
+                                           border: `1px solid ${look.line}`, borderRadius: "7px", cursor: "pointer" });
     this.stopButton.addEventListener("click", () => this.stop());
     this.status = document.createElement("div");
     this.status.setAttribute("role", "status");
-    this.status.style.cssText = `position:absolute;left:12px;bottom:10px;font:12px ${FONT};color:${look.text};`
-      + "pointer-events:none";
+    Object.assign(this.status.style, { position: "absolute", left: "12px", bottom: "10px", font: `12px ${FONT}`,
+                                       color: look.text, pointerEvents: "none" });
     container.appendChild(this.root);
   }
 
@@ -779,7 +816,7 @@ class ChipView extends EventTarget {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.localClippingEnabled = true; // the box's planes
     const canvas = this.renderer.domElement;
-    canvas.style.cssText = "display:block;width:100%;height:100%";
+    Object.assign(canvas.style, { display: "block", width: "100%", height: "100%" });
     this.root.append(canvas, this.bar, this.stopButton, this.status);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(look.background);
@@ -855,7 +892,7 @@ class ChipView extends EventTarget {
       for (const key of this.guesses) this.guessHeight(key);
       for (const [key, css] of this.asked) this.paint(key, css); // after the preview's colours: the caller's win
       // set in the same step as the build (or the gate) below: until then refresh() only waits
-      this.chip = data;
+      this.chip = this.shownChip = data;
     } catch (err) {
       this.fail(err);
       return;
@@ -914,7 +951,7 @@ class ChipView extends EventTarget {
     this.setState("building");
     let group;
     try {
-      group = await buildChip(this.chip, this.stack, { hidden, box: this.box, look: this.look,
+      group = await buildChip(this.shownChip, this.stack, { hidden, box: this.box, look: this.look,
                                                        signal: controller.signal,
                                                        onProgress: (done, total) => this.progress(done, total) });
     } catch (err) {
@@ -961,8 +998,8 @@ class ChipView extends EventTarget {
   gate() {
     const built = this.builtKeys();
     const hidden = new Set(this.keys.filter((key) => !this.shown(key) || (this.stopped.has(key) && !built.has(key))));
-    const need = triangleCount(this.chip, this.stack, { hidden, box: this.box });
-    if (need <= this.budget && (this.box || !this.chip.overBudget)) return false;
+    const need = triangleCount(this.shownChip, this.stack, { hidden, box: this.box });
+    if (need <= this.budget && (this.box || !this.shownChip.overBudget)) return false;
     const limit = grouped(this.budget), area = "Use 2D and 3D of this area.";
     this.setState("over-budget", need > this.budget
       ? `This chip needs ${grouped(need)} triangles; the limit is ${limit}. ${area}`
@@ -1061,13 +1098,13 @@ class ChipView extends EventTarget {
     if (!this.chip) return 0;
     const built = this.builtKeys();
     const hidden = new Set(this.keys.filter((key) => !(built.has(key) && this.shown(key))));
-    return triangleCount(this.chip, this.stack, { hidden, box: this.box });
+    return triangleCount(this.shownChip, this.stack, { hidden, box: this.box });
   }
 
   // the planned count of the layers that are shown, built or not
   plannedTriangles() {
     const hidden = new Set(this.keys.filter((key) => !this.shown(key)));
-    return triangleCount(this.chip, this.stack, { hidden, box: this.box });
+    return triangleCount(this.shownChip, this.stack, { hidden, box: this.box });
   }
 
   /** The triangles and meshes of the shown layers, counted from the meshes' own geometry. */
@@ -1199,16 +1236,56 @@ class ChipView extends EventTarget {
     if (this.chip) this.draw();
   }
 
-  showBox(box) {
+  // The area `box` (null: the whole chip). With `detail` and a detail source, the box is built from the detail chip,
+  // which is read first (after the overview, whose layers it must hold); the view keeps showing what it has until
+  // then. A later showBox call, or dispose(), drops a detail chip that comes after it.
+  showBox(box, { detail = true } = {}) {
+    const request = ++this.boxRequest;
+    if (!box || !detail || this.detailSource === null) return this.applyBox(box, null);
+    const job = Promise.all([this.detailChip(), this.chip ? null : this.job])
+      .then(([chip]) => {
+        // not returned: when it builds nothing, applyBox's idle() waits for this.job, which is this promise
+        if (request === this.boxRequest && !this.dead && this.chip) this.applyBox(box, chip && this.sameLayers(chip));
+      })
+      .catch((err) => {
+        if (request !== this.boxRequest || this.dead) return;
+        if (this.controller) this.controller.abort(); // a build that ended later would hide the error under "ready"
+        this.fail(err);
+      });
+    this.job = job; // idle() waits for it, then for the build it starts
+    return job.then(() => this.idle());
+  }
+
+  // the box and the chip it is built from (null: the overview), set in one step with the build or the gate
+  applyBox(box, detail) {
     if (this.controller) this.controller.abort();
     this.controller = null;
     this.building = new Set();
     disposeMeshes(this.layerMeshes());
     this.stopped = new Set(); // a new area is a new request: an earlier Stop does not hold its layers back
     this.box = box ? [...box] : null;
+    this.shownChip = detail || this.chip;
     for (const mesh of this.bodyMeshes()) mesh.material.clippingPlanes = this.box && boxPlanes(this.box);
     this.fitted = false; // the next build, or refresh, frames the box or the whole chip again
     return this.refresh();
+  }
+
+  // `chip` when it holds the overview's layer keys: the stack, the controls and Stop work by those keys
+  sameLayers(chip) {
+    const keys = sortKeys(chipKeys(chip));
+    if (keys.join() !== this.keys.join()) {
+      throw new Error(`the detail pack holds the layers ${keys.join(", ") || "none"}, the chip `
+                      + `${this.keys.join(", ") || "none"}: make both packs from one file`);
+    }
+    return chip;
+  }
+
+  /** The part of the chip's plane (height 0) that the camera sees now, [x0, y0, x1, y1] in chip microns clamped to
+   * the chip's bbox; null when the view sees none of it, or before the chip has loaded. */
+  groundArea() {
+    if (!this.chip) return null;
+    this.camera.updateMatrixWorld();
+    return groundBox(this.camera, this.chip.bbox);
   }
 
   guess(key) {
@@ -1256,8 +1333,9 @@ class ChipView extends EventTarget {
       guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
       drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
-      tolerance: this.chip ? this.chip.tolerance : null,
-      overBudget: this.state === "over-budget" || Boolean(this.chip && this.chip.overBudget),
+      tolerance: this.shownChip ? this.shownChip.tolerance : null,
+      detail: Boolean(this.shownChip && this.shownChip !== this.chip),
+      overBudget: this.state === "over-budget" || Boolean(this.shownChip && this.shownChip.overBudget),
       ms: { ...this.ms }, bbox, sides: meshes.map((mesh) => mesh.material.side), fill: this.fill(),
       clippingPlanes: meshes.length ? (meshes[0].material.clippingPlanes || []).length : 0,
     };
