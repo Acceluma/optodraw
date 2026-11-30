@@ -104,17 +104,21 @@ def test_thinning_keeps_the_outline_within_the_tolerance(tmp_path):
 
 
 def test_a_coarser_level_never_holds_more_points(tmp_path):
-    """At 1 um the two walls of a 0.5 um waveguide cross, so that thinning is refused. The outline then takes the
-    finest thinning that holds, not all its source points: each level of the ladder is at most as heavy as the one
-    before it."""
-    angle = np.radians(np.linspace(0, 330, 1500))                         # a 0.5 um waveguide bent through 330 degrees
+    """The two walls of a bent waveguide cross when the tolerance passes about its width: at 1 um for 0.5 um, at
+    0.2 um for 0.12 um. That thinning is refused, and the outline takes what the next finer level of the ladder
+    gives it, not its source points and not a level between: each level is at most as heavy as the one before.
+    The last case is a cell drawn at twice its size and placed at half, so the ladder counts in the cell's lengths."""
+    angle = np.radians(np.linspace(0, 330, 1500))                         # a bend through 330 degrees, radius 10 um
     turn = np.c_[np.cos(angle), np.sin(angle)]
-    lib = gdstk.Library()
-    lib.new_cell("top").add(gdstk.Polygon(np.r_[10.25 * turn, 9.75 * turn[::-1]], layer=1))
-    lib.write_gds(str(tmp_path / "bend.gds"), max_points=0)
-    points = [read_chip_pack(chip_pack(tmp_path / "bend.gds", tolerance_um=t))["stats"]["points_out"]
-              for t in (0.002, 0.01, 0.05, 0.2, 1.0)]
-    assert points == sorted(points, reverse=True) and points[-1] * 5 <= points[0] < 3000
+    for width, placed_at in ((0.5, 1), (0.12, 1), (0.08, 0.5)):
+        outer, inner = (10 + width / 2) / placed_at, (10 - width / 2) / placed_at
+        lib = gdstk.Library()
+        bend = lib.new_cell("bend").add(gdstk.Polygon(np.r_[outer * turn, inner * turn[::-1]], layer=1))
+        lib.new_cell("top").add(*(gdstk.Reference(bend, (x, 0), magnification=placed_at) for x in (0, 40)))
+        lib.write_gds(str(tmp_path / "bend.gds"), max_points=0)
+        points = [read_chip_pack(chip_pack(tmp_path / "bend.gds", tolerance_um=t, cell="top"))["stats"]["points_out"]
+                  for t in (0.002, 0.01, 0.05, 0.2, 1.0)]
+        assert points == sorted(points, reverse=True) and points[-1] * 4 <= points[0] < 3000, (width, points)
 
 
 def test_a_ring_stored_as_one_outline_with_a_seam_thins_too(tmp_path):
@@ -137,6 +141,10 @@ def test_a_ring_stored_as_one_outline_with_a_seam_thins_too(tmp_path):
         return abs(shapely.Polygon(points).buffer(0).area)
 
     assert len(layer["fill"]) > 0 and area(ring) == pytest.approx(area(source), rel=0.05)   # still a ring, not a disc
+    (coarse,) = read_chip_pack(chip_pack(tmp_path / "ring.gds", tolerance_um=1.0))["layers"]
+    far = np.asarray(coarse["rings"], dtype=float).reshape(-1, 2)      # past the ring's width its walls may cross,
+    assert len(coarse["fill"]) > 0                                     # but every point stays within the tolerance
+    assert shapely.hausdorff_distance(shapely.LinearRing(far), shapely.LinearRing(source)) <= 1.0 + 1e-5
 
 
 def test_the_overview_level_fits_the_budget(tmp_path):

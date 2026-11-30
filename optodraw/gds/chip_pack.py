@@ -33,7 +33,6 @@ DETAIL_TOLERANCE_UM = 0.002
 TRIANGLE_BUDGET = 8_000_000
 
 _OASIS_MAGIC = b"%SEMI-OASIS"
-_THIN_TRIES = 5        # a refused thinning is tried again at a fifth of the tolerance: 1.0 um ends at 0.0016 um
 _DTYPES = {"f32": "<f4", "u32": "<u4"}
 
 Source = Union[str, PathLike, bytes]
@@ -214,7 +213,8 @@ def _local_placements(reference: Any) -> np.ndarray:
 
 def _thin_scene(scene: dict[str, Any], tolerance: float) -> dict[str, Any]:
     return {"layers": {key: _thin(rings, tolerance) for key, rings in scene["layers"].items()},
-            "groups": [{key: _thin(rings, tolerance / group["scale"]) for key, rings in group["layers"].items()}
+            "groups": [{key: _thin(rings, tolerance / group["scale"], 1 / group["scale"])
+                        for key, rings in group["layers"].items()}
                        for group in scene["groups"]]}
 
 
@@ -252,27 +252,32 @@ def _prepare(points: np.ndarray, counts: np.ndarray) -> _Source:
     return points, counts, lines, shapely.is_simple(lines)
 
 
-def _thin(source: _Source, tolerance: float) -> _Rings:
-    """Douglas-Peucker thinning of one ring set, each try one shapely call. A thinned ring is refused when it has
-    fewer than 3 points, when it is clockwise, or when thinning made it cross or touch itself; a refused ring is
-    tried again at a fifth of the tolerance, up to four times, and then keeps its source points. So a coarser level
-    never holds more points than a finer one. A ring whose source already touches itself thins like any other: a
-    shape with a hole (a ring resonator, a spiral) is stored as one outline with a seam, and such outlines hold most
-    of the points of a real chip."""
+def _thin(source: _Source, tolerance: float, unit: float = 1.0) -> _Rings:
+    """Douglas-Peucker thinning of one ring set, each try one shapely call; ``unit`` is the ring set's length for
+    1 um (a cell placed at twice its size has 0.5). A thinned ring is refused when it has fewer than 3 points, when
+    it is clockwise, or when thinning made it cross or touch itself. A refused ring is tried again at each finer
+    level of the ladder, then at a fifth of the finest, and then keeps its source points. A ring so gets exactly
+    what a finer level gives it, and Douglas-Peucker results nest, so a coarser level of the ladder never holds more
+    points than a finer one.
+
+    A ring whose source already touches itself is never refused for that: a shape with a hole (a ring resonator, a
+    spiral) is stored as one outline with a seam, and such outlines hold most of the points of a real chip. Its
+    points stay within the tolerance, but past about half the width of the shape its two walls can cross, and the
+    fill then overlaps or gaps there by up to the tolerance."""
     import shapely
 
     _, _, lines, simple = source
+    levels = [tolerance, *(level * unit for level in reversed(TOLERANCES_UM) if level * unit < tolerance * (1 - 1e-9))]
     chosen = lines.copy()
     pending = np.arange(len(lines))
-    for _ in range(_THIN_TRIES):
+    for level in (*levels, levels[-1] / 5):
         if not len(pending):
             break
-        thinned = shapely.simplify(lines[pending], tolerance, preserve_topology=False)
+        thinned = shapely.simplify(lines[pending], level, preserve_topology=False)
         good = ((shapely.get_num_coordinates(thinned) > 3) & shapely.is_ccw(thinned)
                 & (shapely.is_simple(thinned) | ~simple[pending]))
         chosen[pending[good]] = thinned[good]
         pending = pending[~good]
-        tolerance /= 5
     counts = shapely.get_num_coordinates(chosen) - 1          # a closed line repeats its first point at its end
     return np.delete(shapely.get_coordinates(chosen), np.cumsum(counts + 1) - 1, axis=0), counts
 
