@@ -3,7 +3,9 @@ in 3D in one file (chip3d.js, three.js, the packs and the stack)."""
 
 from __future__ import annotations
 
+import itertools
 import json
+import math
 import re
 from pathlib import Path
 
@@ -13,12 +15,12 @@ import optodraw
 from optodraw.gds.chip_pack import chip_packs, read_chip_pack
 from optodraw.gds.chip_view import chip_html, stack_json
 from optodraw.gds.lyp import stack_to_lyp
-from optodraw.gds.parsers import BUNDLED_STACKS, load_layer_stack
+from optodraw.gds.parsers import BUNDLED_STACKS, LayerStackSpec, load_layer_stack
 from optodraw.gds.styles import GDS_LAYER_PALETTE
 from optodraw.materials import material_catalog
 from optodraw.renderers.capture3d import find_chrome, run_page
 
-from gds_layout_fixtures import mzi_mesh_gds, placed_gds
+from gds_layout_fixtures import docs_device_gds, mzi_mesh_gds, placed_gds
 
 needs_chrome = pytest.mark.skipif(not find_chrome(required=False), reason="needs Chrome, Chromium or Edge")
 
@@ -80,8 +82,42 @@ def test_a_layer_without_height_stays_null_and_materials_come_from_the_catalogue
         k: cat[k] for k in ("opacity", "transmission", "ior") if k in cat}
 
 
+def test_a_stack_with_an_oxide_envelope_gives_its_bodies(tmp_path):
+    out = stack_json("gdsfactory_generic")
+    bodies = out["bodies"]
+    assert [(b["key"], b["zmin"], b["thickness"], b["material"]) for b in bodies] == [
+        ("substrate", -5.0, 2.0, "silicon"), ("box", -3.0, 3.0, "sio2"), ("cladding", 0.0, 3.0, "sio2")]
+    assert [b["name"] for b in bodies] == ["Substrate", "Buried oxide (BOX)", "Cladding"]
+    cat = material_catalog()
+    assert [b["color"] for b in bodies] == [cat["silicon"]["color"], cat["sio2"]["color"], cat["sio2"]["color"]]
+    assert "sio2" in out["materials"]                                    # no layer of the stack is oxide
+    assert stack_json({"1/0": {"zmin": 0.0, "thickness": 0.22}})["bodies"] == []
+    (tmp_path / "s.lyp").write_text(stack_to_lyp(load_layer_stack("gdsfactory_generic").styles))
+    assert stack_json(tmp_path / "s.lyp")["bodies"] == []
+    hand = LayerStackSpec(styles={(1, 0): {"zmin": 0.0, "thickness": 0.22}})   # only the default envelope
+    assert hand.oxide_source == "default" and stack_json(hand)["bodies"] == []
+
+
 def _capture(html: str) -> dict:
     return json.loads(run_page(html, width=640, height=400, element="od-capture"))
+
+
+def _oklab(css: str) -> tuple[float, float, float]:
+    """OKLab of a ``#rrggbb`` colour from the published matrices: the test's own, not the viewer's code."""
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+              for c in (int(css[i:i + 2], 16) / 255 for i in (1, 3, 5))]
+    m1 = ((0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566),
+          (0.0883024619, 0.2817188376, 0.6299787005))
+    m2 = ((0.2104542553, 0.7936177850, -0.0040720468), (1.9779984951, -2.4285922050, 0.4505937099),
+          (0.0259040371, 0.7827717662, -0.8086757660))
+    lms = [sum(w * c for w, c in zip(row, linear)) ** (1 / 3) for row in m1]
+    return tuple(sum(w * c for w, c in zip(row, lms)) for row in m2)
+
+
+def _color_distance(a: str, b: str) -> float:
+    """The preview's distance: OKLab with the lightness difference weighted 0.3."""
+    (la, aa, ba), (lb, ab, bb) = _oklab(a), _oklab(b)
+    return math.hypot(0.3 * (la - lb), aa - ab, ba - bb)
 
 
 def test_the_chip_page_is_one_file_and_fetches_nothing(tmp_path):
@@ -116,6 +152,32 @@ def test_with_no_stack_every_layer_draws_at_a_guessed_height(tmp_path):
     out = _capture(chip_html(mzi_mesh_gds(tmp_path, modes=4)))
     assert out["guessed"] and out["noHeight"] == [] and "99/0" in out["layers"] and out["cover"] == ["99/0"]
     assert out["bbox"]["99/0"][4] <= out["bbox"]["1/0"][1] + 1e-6        # the die rectangle lies below the rest
+    assert out["bodies"] == [] and set(out["colors"]) == set(out["layers"])
+    assert min(_color_distance(a, b) for a, b in itertools.combinations(out["colors"].values(), 2)) >= 0.08 - 1e-6
+
+
+@needs_chrome
+def test_the_preview_gives_every_component_its_own_colour(tmp_path):
+    gds = docs_device_gds(tmp_path)
+    out = _capture(chip_html(gds, "gdsfactory_generic"))
+    assert out["ok"] and out["look"] == "distinct" and out["bodies"] == ["substrate", "box", "cladding"]
+    colors = out["colors"]
+    assert set(colors) == set(out["layers"]) | set(out["bodies"])
+    assert min(_color_distance(a, b) for a, b in itertools.combinations(colors.values(), 2)) >= 0.08 - 1e-6
+    assert colors["1/0"].lower() == "#ff9d9d"                 # a stack colour that is distinct stays
+    assert colors["41/0"].lower() == "#7f8c8d"                # M1 keeps its grey: the layers choose before the bodies
+    assert _color_distance(colors["cladding"], colors["1/0"]) >= 0.15   # the big see-through body is off its hue
+    assert out["bodyBox"]["cladding"][1] == pytest.approx(0.0) and out["bodyBox"]["cladding"][4] == pytest.approx(3.0)
+    assert out["bodyBox"]["box"][1] == pytest.approx(-3.0) and out["bodyBox"]["substrate"][1] == pytest.approx(-5.0)
+    assert out["triangles"] == _drawn(read_chip_pack(chip_packs(gds)["overview"]), set(out["layers"]))  # no bodies
+    # the same page in the materials look: the stack's own colours, the bodies still drawn, the same count
+    stack = stack_json("gdsfactory_generic")
+    own = {key: layer["color"] for key, layer in stack["layers"].items()}
+    own |= {body["key"]: body["color"] for body in stack["bodies"]}
+    materials = _capture(chip_html(gds, "gdsfactory_generic", look="materials"))
+    assert materials["ok"] and materials["look"] == "materials" and materials["bodies"] == out["bodies"]
+    assert materials["colors"] == {key: own[key].lower() for key in colors}
+    assert materials["triangles"] == out["triangles"]
 
 
 @needs_chrome

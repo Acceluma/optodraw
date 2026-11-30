@@ -231,9 +231,12 @@ _SCRIPTS = {
 }
 
 _OVER_BUDGET = """  const view = mountChipView(root, options);
+  let message = null;
+  view.addEventListener("state", ({ detail }) => { message = detail.message; });
   const first = await view.ready;
+  const firstMessage = message;
   await view.showBox(BOX);
-  capture({ first, after: { state: view.state, meshes: view.info().meshes } });
+  capture({ first, message: firstMessage, after: { state: view.state, meshes: view.info().meshes } });
 """
 
 
@@ -262,6 +265,7 @@ def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None
 
 # the chip, then two more views on a file that is no layout and on a layout with no shapes
 _RAW_AND_ODD_FILES = """  const view = mountChipView(root, options);
+  view.setColor("1/0", "#ff0000");
   const out = await view.ready;
   const more = (source) => {
     const box = document.body.appendChild(document.createElement("div"));
@@ -275,7 +279,7 @@ _RAW_AND_ODD_FILES = """  const view = mountChipView(root, options);
   const badError = await bad.ready.then(() => "", (err) => String((err && err.message) || err));
   const emptyInfo = await empty.ready;
   capture({ ...out, badError, badState: bad.state, emptyState: empty.state, emptyMeshes: emptyInfo.meshes,
-            emptyMessage: emptySeen.message });
+            emptyMessage: emptySeen.message, color: view.info().colors["1/0"] });
 """
 
 
@@ -291,6 +295,7 @@ def test_a_raw_gds_loads_through_the_worker(tmp_path):
     assert out["ok"] and out["instancedMeshes"] >= 1 and out["tolerance"] is None and out["guessed"]   # a heavy cell
     assert out["badState"] == "error" and "GDS Lens could not read this file" in out["badError"]
     assert (out["emptyState"], out["emptyMeshes"], out["emptyMessage"]) == ("ready", 0, "This file holds no shapes.")
+    assert out["color"] == "#ff0000"                                   # a colour set while the file loads holds
 
 
 @needs_chrome
@@ -331,6 +336,8 @@ def test_over_budget_builds_nothing(tmp_path):
     first, after = out["first"], out["after"]
     assert first["overBudget"] and first["ok"] is False and first["state"] == "over-budget" and first["meshes"] == 0
     assert "stopped" not in first                                            # waiting for an area is not a Stop
+    assert re.match(rf"^This chip needs [\d,]+ triangles; the limit is {budget:,}\. Use 2D and 3D of this area\.$",
+                    out["message"])
     assert after["state"] == "ready" and after["meshes"] >= 1
 
 

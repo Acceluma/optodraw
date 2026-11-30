@@ -1,8 +1,9 @@
 // chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) or GDS Lens's parse result, and a
 // layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
-// guessLayer, coverKeys, triangleCount) are pure; loadChip reads a pack or a raw GDS/OASIS file (through GDS Lens's
-// parse worker); buildChip turns chip data into three.js meshes and knows no DOM; mountChipView is the view in a
-// page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded polygons after rotateX(-PI / 2).
+// guessLayer, coverKeys, triangleCount, oklab, colorDistance, distinctColors) are pure; loadChip reads a pack or a
+// raw GDS/OASIS file (through GDS Lens's parse worker); buildChip turns chip data into three.js meshes and knows no
+// DOM; mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded
+// polygons after rotateX(-PI / 2).
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -14,6 +15,17 @@ const GUESS_STEP = 0.3;
 const GUESS_THICKNESS = 0.22;
 const COVER_SHARE = 0.5; // a layer whose fill covers more of the chip's box than this is a cover layer
 const COVER_OPACITY = 0.35;
+// The preview look ("distinct"): matte materials, a colour per layer and body at least MIN_DISTANCE apart by
+// colorDistance, and the stack's bodies see-through (a film after the first, box2 and on, as the box).
+const MATTE_ROUGHNESS = 0.75;
+const MIN_DISTANCE = 0.08;
+const LIGHTNESS_WEIGHT = 0.3; // two colours of one hue that differ only in lightness count as close
+const BODY_OPACITY = { substrate: 0.3, box: 0.16, cladding: 0.1 };
+// 16 colours round the hue circle, light and dark in turn, at least 0.1 apart by colorDistance and at least 0.1
+// from white and from either page background, none a grey
+export const DISTINCT_PALETTE = ["#ff95bf", "#9f253a", "#ff8a60", "#755035", "#fab52a", "#858000", "#9adf70",
+                                 "#00804a", "#00eac5", "#056a7a", "#00d4ff", "#0055af", "#9fbaff", "#655585",
+                                 "#d495ff", "#8a2a7a"];
 const ISOMETRIC = new THREE.Vector3(0.75, 0.62, 1.0).normalize(); // the 3D page's isometric camera
 const FILL_SHARE = 0.85; // the start view: the chip's projected box fills this share of the canvas's limiting axis
 // The 3D page's light: the key, fill and rim lights of its "studio" preset (threejs_renderer.py
@@ -162,6 +174,52 @@ export function guessLayer(stack, key) {
   return { ...stack, layers: { ...stack.layers, [key]: { ...old, zmin, thickness: GUESS_THICKNESS, guessed: true } } };
 }
 
+/** The OKLab [L, a, b] of a CSS colour (anything THREE.Color reads), from its linear sRGB components with the
+ * published OKLab matrices. */
+export function oklab(css) {
+  const { r, g, b } = new THREE.Color(css); // linear sRGB: THREE.Color holds the working colour space
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+          1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+
+const labDistance = (p, q) => Math.hypot(LIGHTNESS_WEIGHT * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]);
+const hexColor = (color) => `#${new THREE.Color(color).getHexString()}`; // a CSS colour or a THREE.Color
+
+/** The preview's distance of two CSS colours: OKLab with the lightness difference weighted 0.3,
+ * sqrt((0.3 dL)^2 + da^2 + db^2), so two colours of one hue count as close and two greys always collide. */
+export function colorDistance(a, b) {
+  return labDistance(oklab(a), oklab(b));
+}
+
+/** One "#rrggbb" per entry of `entries` ([{color: css or null}], in draw order). An entry keeps its colour when it
+ * lies at least `minDistance` (colorDistance) from every colour given before it; else it takes the colour of
+ * DISTINCT_PALETTE farthest from those (the largest distance to the nearest of them). With more entries than the
+ * palette can keep apart, that pick lies nearer than `minDistance`: the rule then gives colours as far apart as it
+ * can. */
+export function distinctColors(entries, { minDistance = MIN_DISTANCE } = {}) {
+  const given = []; // [css, OKLab] pairs
+  const nearest = (lab) => Math.min(...given.map(([, other]) => labDistance(lab, other)));
+  for (const { color } of entries) {
+    const own = color ? [hexColor(color), oklab(color)] : null;
+    if (own && nearest(own[1]) >= minDistance) {
+      given.push(own);
+      continue;
+    }
+    let best = null;
+    for (const css of DISTINCT_PALETTE) {
+      const lab = oklab(css);
+      const distance = nearest(lab);
+      if (!best || distance > best.distance) best = { pick: [css, lab], distance };
+    }
+    given.push(best.pick);
+  }
+  return given.map(([css]) => css);
+}
+
 /** The layer keys whose fill (every placement counted) covers more than half of the chip's box: a die or
  * floorplan rectangle, which would hide the chip if a guess put it on top. */
 export function coverKeys(chip) {
@@ -236,6 +294,17 @@ function resolveStack(chip, stack) {
     if (cover.includes(key)) layers[key].opacity = Math.min(own.opacity ?? 1, COVER_OPACITY);
   });
   return { stack: { ...(stack || guessStack([])), layers }, noHeight: [], guessed: true, cover };
+}
+
+// The stack in the preview's colours: distinctColors over the chip's layers with a height in key order, hidden ones
+// too (so that hiding a layer changes no other colour), then over the bodies, bottom first. The layers come first,
+// so each keeps its stack colour where the rule allows; a body takes what is left.
+function distinctStack(stack, keys) {
+  const drawn = keys.filter((key) => hasHeight(stack.layers[key]));
+  const colors = distinctColors([...drawn.map((key) => stack.layers[key]), ...stack.bodies]);
+  const layers = { ...stack.layers };
+  drawn.forEach((key, i) => { layers[key] = { ...layers[key], color: colors[i] }; });
+  return { ...stack, layers, bodies: stack.bodies.map((body, i) => ({ ...body, color: colors[drawn.length + i] })) };
 }
 
 // ---- loading -------------------------------------------------------------------------------------------------
@@ -445,13 +514,16 @@ function layerGeometry(layer, z0, z1, box) {
   return geometry;
 }
 
-function layerMaterial(spec, materials, planes) {
+// The material of a layer or a body: in the "distinct" look matte, so that its colour reads as given; in the
+// "materials" look with the catalogue's metalness and roughness of its preset.
+function layerMaterial(spec, materials, planes, look) {
   const preset = (spec.material && materials[spec.material]) || {};
   const opacity = spec.opacity ?? 1;
+  const matte = look === "distinct";
   return new THREE.MeshStandardMaterial({
     color: spec.color || preset.color || GDS_PALETTE[0],
-    metalness: preset.metalness ?? 0.1,
-    roughness: preset.roughness ?? 0.6,
+    metalness: matte ? 0 : preset.metalness ?? 0.1,
+    roughness: matte ? MATTE_ROUGHNESS : preset.roughness ?? 0.6,
     opacity,
     transparent: opacity < 1,
     depthWrite: opacity >= 1, // a see-through layer must not hide the layers behind it
@@ -490,6 +562,21 @@ function entryMesh(layer, cell, spec, box, material) {
   return geometry && placedMesh(geometry, material(), cell, box, copies);
 }
 
+// The stack's bodies as see-through boxes over the chip's bbox, each with userData {key, body: true}. The bodies
+// under the layers draw before the see-through layers, bottom first, and the cladding after them: so a see-through
+// layer shows over the buried oxide and under the cladding when the chip is seen from above.
+function makeBodies(stack, [x0, y0, x1, y1], { look, planes }) {
+  return stack.bodies.map((body, i) => {
+    const geometry = new THREE.BoxGeometry(x1 - x0, body.thickness, y1 - y0)
+      .translate((x0 + x1) / 2, body.zmin + body.thickness / 2, -(y0 + y1) / 2);
+    const spec = { ...body, opacity: BODY_OPACITY[body.key] ?? BODY_OPACITY.box };
+    const mesh = new THREE.Mesh(geometry, layerMaterial(spec, stack.materials || {}, planes, look));
+    mesh.renderOrder = body.key === "cladding" ? 1 : i - stack.bodies.length;
+    mesh.userData = { key: body.key, body: true };
+    return mesh;
+  });
+}
+
 function disposeMeshes(meshes) {
   for (const mesh of meshes) {
     mesh.removeFromParent();
@@ -501,9 +588,12 @@ function disposeMeshes(meshes) {
 
 /** The chip's layers with a height in `stack` and not in `hidden`, as a Group of meshes, each with
  * userData.key; one material per layer key. It yields to the page between layer entries; when `signal` is
- * aborted it disposes what it built and throws an AbortError. `zScale` is the group's height scale. */
+ * aborted it disposes what it built and throws an AbortError. `zScale` is the group's height scale. `look`
+ * "distinct" makes every material matte in the stack's colours (the view first gives the stack distinct ones,
+ * through distinctColors); "materials" takes the catalogue's look of each layer's preset. */
 export async function buildChip(chip, stack, {
-  zScale = 1, hidden = new Set(), box = null, materials = stack.materials || {}, signal = null, onProgress = null,
+  zScale = 1, hidden = new Set(), box = null, materials = stack.materials || {}, look = "distinct", signal = null,
+  onProgress = null,
 } = {}) {
   const group = new THREE.Group();
   group.scale.set(1, zScale, 1);
@@ -517,7 +607,7 @@ export async function buildChip(chip, stack, {
       const { layer, cell } = todo[i];
       const spec = stack.layers[layer.key];
       const material = () => {
-        if (!byKey.has(layer.key)) byKey.set(layer.key, layerMaterial(spec, materials, planes));
+        if (!byKey.has(layer.key)) byKey.set(layer.key, layerMaterial(spec, materials, planes, look));
         return byKey.get(layer.key);
       };
       const mesh = entryMesh(layer, cell, spec, box, material);
@@ -557,6 +647,8 @@ function projectedBox(camera, points) {
   }
   return [x0, y0, x1, y1];
 }
+
+const boxList = (box) => [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z];
 
 // the larger of the projected box's width and height as shares of the canvas's width and height
 const projectedFill = ([x0, y0, x1, y1]) => Math.max((x1 - x0) / 2, (y1 - y0) / 2);
@@ -599,16 +691,21 @@ const NO_SHAPES = "This file holds no shapes.";
 // after each layer entry of a build, and (detail {phase, done, total}) from the parse worker while a file loads.
 class ChipView extends EventTarget {
   constructor(container, { source = null, chip = null, detail = null, stack = null, theme = "dark",
-                           budget = TRIANGLE_BUDGET, workerUrl } = {}) {
+                           budget = TRIANGLE_BUDGET, workerUrl, look = "distinct" } = {}) {
     super();
-    const look = THEMES[theme];
-    if (!look) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
+    const page = THEMES[theme];
+    if (!page) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
+    if (look !== "distinct" && look !== "materials") {
+      throw new Error(`unknown look ${look}: use "distinct" or "materials"`);
+    }
+    this.look = look;
     this.started = performance.now();
     this.ms = { load: null, build: null, first: null };
     this.budget = budget; // the gate: a build that would show more triangles waits for an area
     this.loader = null; // the running load's AbortController
     this.guesses = new Set(); // the keys guess() named while the chip loaded
     this.unhidden = new Set(); // the keys setHidden showed while the chip loaded: the stack's visible false yields
+    this.asked = new Map(); // key -> css: the colours setColor got while the chip loaded
     this.state = "loading";
     this.chip = null;
     this.detailSource = detail; // ChipData, a pack's bytes, or a function that gives one (or a Promise of one)
@@ -631,9 +728,9 @@ class ChipView extends EventTarget {
     this.settled = false;
     this.dead = false;
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
-    this.makeDom(container, look);
+    this.makeDom(container, page);
     try {
-      this.makeScene(look);
+      this.makeScene(page);
     } catch (err) {
       if (this.renderer) this.renderer.dispose();
       this.root.remove();
@@ -695,14 +792,17 @@ class ChipView extends EventTarget {
       this.scene.add(light, light.target);
       return light;
     });
-    // the 3D page's room map, made as that page makes it
-    const room = new RoomEnvironment();
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.environment = pmrem.fromScene(room, 0.04);
-    pmrem.dispose();
-    room.dispose();
-    this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = look.env;
+    // the 3D page's room map, made as that page makes it; the preview has none, so its colours read as given (a
+    // material's envMapIntensity does not reach scene.environment: the renderer sets scene.environmentIntensity)
+    if (this.look === "materials") {
+      const room = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.environment = pmrem.fromScene(room, 0.04);
+      pmrem.dispose();
+      room.dispose();
+      this.scene.environment = this.environment.texture;
+      this.scene.environmentIntensity = look.env;
+    }
     this.chipGroup = new THREE.Group();
     this.scene.add(this.chipGroup);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1000);
@@ -742,7 +842,8 @@ class ChipView extends EventTarget {
       this.ms.load = performance.now() - since;
       this.keys = sortKeys(chipKeys(data));
       const resolved = resolveStack(data, stack);
-      this.stack = resolved.stack;
+      this.stack = { ...resolved.stack, bodies: resolved.stack.bodies ?? [] }; // an older Stack JSON has no bodies
+      if (this.look === "distinct") this.stack = distinctStack(this.stack, this.keys);
       this.noHeight = resolved.noHeight;
       this.guessed = resolved.guessed;
       this.cover = resolved.cover;
@@ -752,6 +853,7 @@ class ChipView extends EventTarget {
         if (layer && layer.visible === false && !this.unhidden.has(key)) this.hidden.add(key);
       }
       for (const key of this.guesses) this.guessHeight(key);
+      for (const [key, css] of this.asked) this.paint(key, css); // after the preview's colours: the caller's win
       // set in the same step as the build (or the gate) below: until then refresh() only waits
       this.chip = data;
     } catch (err) {
@@ -776,8 +878,16 @@ class ChipView extends EventTarget {
     return this.solo !== null ? key === this.solo : !this.hidden.has(key);
   }
 
+  layerMeshes() {
+    return this.chipGroup.children.filter((mesh) => !mesh.userData.body);
+  }
+
+  bodyMeshes() { // bottom first
+    return this.chipGroup.children.filter((mesh) => mesh.userData.body);
+  }
+
   builtKeys() {
-    return new Set(this.chipGroup.children.map((mesh) => mesh.userData.key));
+    return new Set(this.layerMeshes().map((mesh) => mesh.userData.key));
   }
 
   missing() {
@@ -796,6 +906,7 @@ class ChipView extends EventTarget {
     this.controller = null;
     this.building = new Set();
     if (this.gate()) return;
+    this.addBodies();
     const controller = (this.controller = new AbortController());
     this.building = new Set(this.missing());
     const hidden = new Set(this.keys.filter((key) => !this.building.has(key)));
@@ -803,7 +914,8 @@ class ChipView extends EventTarget {
     this.setState("building");
     let group;
     try {
-      group = await buildChip(this.chip, this.stack, { hidden, box: this.box, signal: controller.signal,
+      group = await buildChip(this.chip, this.stack, { hidden, box: this.box, look: this.look,
+                                                       signal: controller.signal,
                                                        onProgress: (done, total) => this.progress(done, total) });
     } catch (err) {
       if (err.name !== "AbortError") this.fail(err);
@@ -821,6 +933,17 @@ class ChipView extends EventTarget {
     this.building = new Set();
     if (this.ms.build === null) this.ms.build = performance.now() - start;
     this.showReady();
+  }
+
+  // The stack's bodies, made with the first build that passes the gate (a chip with no shapes has none). They are
+  // not counted, and Stop and a new box keep them: showBox sets their clipping planes.
+  addBodies() {
+    if (!this.keys.length || this.bodyMeshes().length) return;
+    const planes = this.box && boxPlanes(this.box);
+    for (const mesh of makeBodies(this.stack, this.chip.bbox, { look: this.look, planes })) {
+      mesh.visible = this.shown(mesh.userData.key);
+      this.chipGroup.add(mesh);
+    }
   }
 
   // "ready": the state, then the frame (the start view on the first one), then `ready` settles
@@ -950,7 +1073,7 @@ class ChipView extends EventTarget {
   /** The triangles and meshes of the shown layers, counted from the meshes' own geometry. */
   built() {
     let triangles = 0, meshes = 0;
-    for (const mesh of this.chipGroup.children) {
+    for (const mesh of this.layerMeshes()) {
       if (!this.shown(mesh.userData.key)) continue;
       triangles += (mesh.geometry.attributes.position.count / 3) * (mesh.isInstancedMesh ? mesh.count : 1);
       meshes++;
@@ -996,13 +1119,15 @@ class ChipView extends EventTarget {
     this.settle();
   }
 
-  // The world box of the shown layers (with the height scale), cut to the box's columns when a box is shown, or
+  // The world box of the shown layers (with the height scale), or of the shown bodies when no layer is drawn (a
+  // thick substrate would push the devices out of the centre), cut to the box's columns when a box is shown, or
   // the pack's bbox at height 0 when nothing is drawn.
   worldBox() {
     this.chipGroup.updateMatrixWorld(true);
     const box = new THREE.Box3();
-    for (const mesh of this.chipGroup.children) {
-      if (this.shown(mesh.userData.key)) box.union(new THREE.Box3().setFromObject(mesh));
+    for (const meshes of [this.layerMeshes(), this.bodyMeshes()]) {
+      for (const mesh of meshes) if (this.shown(mesh.userData.key)) box.union(new THREE.Box3().setFromObject(mesh));
+      if (!box.isEmpty()) break;
     }
     if (box.isEmpty()) {
       const [x0, y0, x1, y1] = this.chip.bbox;
@@ -1053,10 +1178,20 @@ class ChipView extends EventTarget {
   }
 
   setColor(key, css) {
-    if (this.stack && this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
+    if (!this.chip) {
+      this.asked.set(key, css); // still loading: start() gives it to the stack
+      return;
+    }
+    this.paint(key, css);
     for (const mesh of this.chipGroup.children) if (mesh.userData.key === key) mesh.material.color.set(css);
     this.draw();
     this.showStatus();
+  }
+
+  // `css` as the stack's colour of the layer or the body `key`, when the stack holds one
+  paint(key, css) {
+    if (this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
+    this.stack.bodies = this.stack.bodies.map((body) => (body.key === key ? { ...body, color: css } : body));
   }
 
   setZScale(s) {
@@ -1068,9 +1203,10 @@ class ChipView extends EventTarget {
     if (this.controller) this.controller.abort();
     this.controller = null;
     this.building = new Set();
-    disposeMeshes([...this.chipGroup.children]);
+    disposeMeshes(this.layerMeshes());
     this.stopped = new Set(); // a new area is a new request: an earlier Stop does not hold its layers back
     this.box = box ? [...box] : null;
+    for (const mesh of this.bodyMeshes()) mesh.material.clippingPlanes = this.box && boxPlanes(this.box);
     this.fitted = false; // the next build, or refresh, frames the box or the whole chip again
     return this.refresh();
   }
@@ -1086,7 +1222,11 @@ class ChipView extends EventTarget {
     if (!this.noHeight.includes(key)) return false;
     // above the highest placed layer that this chip holds, not above the stack's other layers
     const own = Object.fromEntries(this.keys.filter((k) => this.stack.layers[k]).map((k) => [k, this.stack.layers[k]]));
-    const layer = guessLayer({ ...this.stack, layers: own }, key).layers[key];
+    let layer = guessLayer({ ...this.stack, layers: own }, key).layers[key];
+    if (this.look === "distinct") { // a colour apart from the ones in use, which keep theirs
+      const used = [...Object.values(own).filter(hasHeight), ...this.stack.bodies];
+      layer = { ...layer, color: distinctColors([...used, layer]).pop() };
+    }
     this.stack = { ...this.stack, layers: { ...this.stack.layers, [key]: layer } };
     this.noHeight = this.noHeight.filter((k) => k !== key);
     this.guessed = true;
@@ -1095,7 +1235,7 @@ class ChipView extends EventTarget {
   }
 
   info() {
-    const meshes = this.chipGroup.children;
+    const meshes = this.layerMeshes();
     const shown = meshes.filter((mesh) => this.shown(mesh.userData.key));
     this.chipGroup.updateMatrixWorld(true);
     const boxes = {};
@@ -1105,9 +1245,14 @@ class ChipView extends EventTarget {
       boxes[key] = boxes[key] ? boxes[key].union(box) : box;
     }
     const bbox = {};
-    for (const [key, b] of Object.entries(boxes)) bbox[key] = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
+    for (const [key, b] of Object.entries(boxes)) bbox[key] = boxList(b);
+    const bodies = this.bodyMeshes().filter((mesh) => this.shown(mesh.userData.key));
+    const bodyBox = {}, colors = {};
+    for (const mesh of bodies) bodyBox[mesh.userData.key] = boxList(new THREE.Box3().setFromObject(mesh));
+    for (const mesh of [...shown, ...bodies]) colors[mesh.userData.key] = hexColor(mesh.material.color);
     return {
       ok: this.state === "ready", state: this.state, layers: sortKeys(Object.keys(boxes)), noHeight: [...this.noHeight],
+      look: this.look, colors, bodies: bodies.map((mesh) => mesh.userData.key), bodyBox,
       guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
       drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
@@ -1139,7 +1284,7 @@ class ChipView extends EventTarget {
     this.resizer.disconnect();
     this.controls.dispose();
     disposeMeshes([...this.chipGroup.children]);
-    this.environment.dispose();
+    if (this.environment) this.environment.dispose(); // the "materials" look's room map
     this.renderer.dispose();
     this.renderer.forceContextLoss(); // free the context now: a page holds only a few
     this.root.remove();
@@ -1149,8 +1294,10 @@ class ChipView extends EventTarget {
 /** The chip view in `container`: `source` (anything loadChip reads, with `workerUrl` for a raw file) or `chip`
  * (ChipData or a pack's bytes), drawn with `stack` (Stack JSON, or null for guessed heights); `detail` is ChipData,
  * a pack's bytes, or a function that gives one (or a Promise of one), read on first use. A build that would show
- * more than `budget` triangles waits in "over-budget" for an area (showBox). Its `ready` resolves with info()
- * after the first frame with the chip, or with ok false after a Stop or in "over-budget". */
+ * more than `budget` triangles waits in "over-budget" for an area (showBox). `look` is "distinct", the preview
+ * (every layer and body matte, each in a colour of its own, see distinctColors), or "materials" (the stack's
+ * colours and the catalogue's materials); both draw the stack's bodies. Its `ready` resolves with info() after the
+ * first frame with the chip, or with ok false after a Stop or in "over-budget". */
 export function mountChipView(container, options) {
   return new ChipView(container, options);
 }

@@ -17,7 +17,7 @@ from typing import Any
 
 from optodraw.gds.chip_pack import TRIANGLE_BUDGET, Source, chip_packs
 from optodraw.gds.layout_view import LayoutPreview
-from optodraw.gds.parsers import LayerStackSpec, load_layer_stack, parse_klayout_lyp
+from optodraw.gds.parsers import LayerStackSpec, load_layer_stack, parse_klayout_lyp, stack_wafer
 from optodraw.gds.styles import (
     GDS_LAYER_PALETTE,
     coerce_scalar,
@@ -34,6 +34,7 @@ from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_path, thr
 _MATERIAL_KEYS = ("color", "metalness", "roughness", "opacity", "transmission", "ior")
 # the page behind the view: the 3D page's dark world and the editor's canvas (chip3d.js THEMES)
 _BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
+_LOOKS = ("distinct", "materials")
 _DETAIL_EMBED_BYTES = 30_000_000
 _CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
 
@@ -91,7 +92,7 @@ try {
   const root = document.getElementById("od-chip");
   const detail = document.getElementById("od-chip-detail") ? () => pack("od-chip-detail") : null;
   const options = { chip: await pack("od-chip-overview"), detail, stack: data.stack, theme: data.theme,
-                    budget: data.budget };
+                    budget: data.budget, look: data.look };
   const view = mountChipView(root, options);
   capture(await view.ready);
 } catch (err) {
@@ -102,10 +103,11 @@ try {
 
 def stack_json(stack: Any = None) -> dict[str, Any] | None:
     """The layer stack as the JSON-safe dict the chip viewer reads: per ``"L/D"`` key the layer's name, ``zmin`` and
-    ``thickness`` in um (None when the stack gives none), material preset, colour, opacity and visibility, and the
-    catalogue look of each preset the layers use. ``stack`` is a bundled stack name, a stack file (.yaml, .yml,
-    .json, .lyt, or a .lyp, whose heights the browser guesses), a :class:`LayerStackSpec`, a mapping of layer
-    styles, or a gdsfactory ``LayerStack``. None gives None."""
+    ``thickness`` in um (None when the stack gives none), material preset, colour, opacity and visibility; the
+    ``bodies`` under and over the layers, bottom first (see :func:`_bodies`); and the catalogue look of each preset
+    the layers and bodies use. ``stack`` is a bundled stack name, a stack file (.yaml, .yml, .json, .lyt, or a .lyp,
+    whose heights the browser guesses), a :class:`LayerStackSpec`, a mapping of layer styles, or a gdsfactory
+    ``LayerStack``. Only a :class:`LayerStackSpec` (from a name or a file too) has bodies. None gives None."""
 
     if stack is None:
         return None
@@ -147,9 +149,39 @@ def stack_json(stack: Any = None) -> dict[str, Any] | None:
             "visible": style.get("visible") is not False,
         }
     catalog = material_catalog()
-    used = sorted({entry["material"] for entry in layers.values()} & catalog.keys())
+    bodies = _bodies(stack, catalog) if isinstance(stack, LayerStackSpec) else []
+    used = sorted({entry["material"] for entry in [*layers.values(), *bodies]} & catalog.keys())
     materials = {preset: {k: catalog[preset][k] for k in _MATERIAL_KEYS if k in catalog[preset]} for preset in used}
-    return {"name": name, "units": "um", "heights": heights, "layers": layers, "materials": materials}
+    return {"name": name, "units": "um", "heights": heights, "layers": layers, "bodies": bodies,
+            "materials": materials}
+
+
+def _bodies(spec: LayerStackSpec, catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The wafer of ``spec`` (:func:`stack_wafer`, the one the cross-section reads) as the viewer's bodies, bottom
+    first: the substrate (key ``substrate``), each film (``box``, ``box2``, ...; the first is the buried oxide) and
+    the fill over the highest film (``cladding``), each with its ``zmin`` and ``thickness`` in um, material preset
+    and that preset's catalogue colour (None when it has none). A body that is not thicker than 0 is left out, and a
+    stack whose oxide envelope is only the default has none."""
+
+    if spec.oxide_source == "default":
+        return []
+    wafer = stack_wafer(spec)
+    top = max((film.zmin + film.thickness for film in wafer.films),
+              default=wafer.substrate.zmin + wafer.substrate.thickness)
+    parts = [("substrate", "Substrate", wafer.substrate.name, wafer.substrate.material, wafer.substrate.zmin,
+              wafer.substrate.thickness)]
+    parts += [("box" if i == 0 else f"box{i + 1}", "Buried oxide" if i == 0 else "Film", film.name, film.material,
+               film.zmin, film.thickness) for i, film in enumerate(wafer.films)]
+    parts.append(("cladding", "Cladding", "", wafer.fill.material, top, wafer.fill.top - top))
+    bodies = []
+    for key, label, own, material, zmin, thickness in parts:
+        preset = material_preset_from_name(material)
+        bodies.append({
+            "key": key, "name": f"{label} ({own})" if own and own.lower() != label.lower() else label,
+            "zmin": float(zmin), "thickness": float(thickness), "material": preset,
+            "color": catalog.get(preset, {}).get("color") if preset else None,
+        })
+    return [body for body in bodies if body["thickness"] > 0]
 
 
 def _base64(data: bytes) -> str:
@@ -185,21 +217,24 @@ def _import_map() -> str:
 
 def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
               filename: str | PathLike | None = None, detail: bool | None = None, budget: int = TRIANGLE_BUDGET,
-              theme: str = "dark") -> str:
+              theme: str = "dark", look: str = "distinct") -> str:
     """A one-file page that shows the GDS or OASIS chip ``source`` (a path or its bytes) in 3D, with nothing fetched.
 
     ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``cell`` draws that cell as
     the top. ``budget`` is the triangle budget of the overview pack. The detail pack, made when the overview is
     coarser than 0.002 um, is embedded when ``detail`` is True, left out when False, and embedded when it is at
-    most 30 MB when None. ``theme`` is ``"dark"`` or ``"light"``. The page is returned, and written to
-    ``filename`` when one is given."""
+    most 30 MB when None. ``theme`` is ``"dark"`` or ``"light"``. ``look`` is ``"distinct"``, the preview, where
+    every layer and body is matte in a colour of its own, or ``"materials"``, the stack's colours and the
+    catalogue's materials. The page is returned, and written to ``filename`` when one is given."""
 
     if theme not in _BACKGROUNDS:
         raise ValueError(f"theme must be one of: {', '.join(_BACKGROUNDS)}")
+    if look not in _LOOKS:
+        raise ValueError(f"look must be one of: {', '.join(_LOOKS)}")
     packs = chip_packs(source, cell=cell, budget=budget)
     wanted = detail if detail is not None else len(packs.get("detail", b"")) <= _DETAIL_EMBED_BYTES
     names = ("overview", "detail") if wanted and "detail" in packs else ("overview",)
-    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget})
+    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget, "look": look})
     # a pack block holds plain base64 text (no "<" in it); the start script reads it, then removes the block
     blocks = "".join(f'<script type="text/plain" id="od-chip-{name}">{_base64(packs[name])}</script>\n'
                      for name in names)
@@ -252,12 +287,13 @@ def copy_viewer_files(folder: str | PathLike) -> list[Path]:
         "THIRD-PARTY-LICENSES-gds-lens.md": (lens / "THIRD-PARTY-LICENSES.md").read_text(encoding="utf-8"),
         "NOTICE.txt": _NOTICE.format(optodraw=__version__, three=THREEJS_VERSION, lens=GDS_LENS_VERSION),
     }
+    texts = {name: _relative_imports(name, text) for name, text in texts.items()}   # a failed check writes no file
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for name, text in texts.items():
         path = folder / name
-        path.write_text(_relative_imports(name, text), encoding="utf-8", newline="")  # newline="": LF on every OS
+        path.write_text(text, encoding="utf-8", newline="")  # newline="": LF on every OS
         paths.append(path)
     return paths
 
