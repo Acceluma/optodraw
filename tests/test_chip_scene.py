@@ -7,6 +7,7 @@ import base64
 import json
 import re
 import warnings
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from optodraw import GDSModel, Scene
 from optodraw.gds.chip_pack import chip_packs, read_chip_pack
 from optodraw.gds.chip_view import stack_json
 from optodraw.renderers.capture3d import find_chrome, run_page
+from optodraw.renderers.interactive_scene import export_interactive_html
 from optodraw.renderers.threejs_renderer import ThreeJsRenderer
 
 from gds_layout_fixtures import docs_device_gds, mzi_mesh_gds
@@ -47,11 +49,51 @@ def _part(path, **kwargs) -> GDSModel:
         return GDSModel(str(path), **kwargs)
 
 
-def test_a_gds_part_is_one_chip_record_and_its_file_is_embedded_once(tmp_path):
+def editable_page(*parts: GDSModel) -> str:
+    """The editor's 3D page (the editor bridge and the rebuild entry) of a scene with these parts."""
+    scene = Scene(title="chips", width=400, height=200, platform="free_space")
+    for part in parts:
+        scene.add(part)
+    return ThreeJsRenderer(scene, editable=True).render()
+
+
+def page_script(html: str, body: str) -> Any:
+    """What ``body`` returns, through JSON: the body of an async function run at the end of the page's module, after
+    its first build, so it sees the page's own names (odChipList, renderer, odContent, ...). It also has
+    ``frames(n)``, which waits n frames, and ``until(test)``, which waits until test() is true."""
+    script = (
+        "\n(async () => {\n"
+        "  const out = document.body.appendChild(Object.assign(document.createElement('textarea'), "
+        "{ id: 'od-test', hidden: true }));\n"
+        "  const frames = async (n) => {\n"
+        "    for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));\n"
+        "  };\n"
+        "  const until = async (test) => {\n"
+        "    for (let i = 0; i < 600 && !test(); i++) await new Promise((r) => setTimeout(r, 50));\n"
+        "    if (!test()) throw new Error('timed out');\n"
+        "  };\n"
+        "  try { out.value = JSON.stringify(await (async () => {\n" + body + "\n  })()); }\n"
+        "  catch (error) { out.value = 'error: ' + ((error && error.stack) || error); }\n"
+        "})();\n")
+    end = html.rindex("</script>")                        # the end of the page's module
+    value = run_page(html[:end] + script + html[end:], width=640, height=400, element="od-test", timeout=120)
+    assert value and not value.startswith("error:"), value or "the script wrote nothing"
+    return json.loads(value)
+
+
+def test_a_gds_part_is_one_chip_record_and_its_file_is_embedded_once(tmp_path, monkeypatch):
     gds = mzi_mesh_gds(tmp_path, modes=4)
     scene = Scene(title="chips", width=400, height=200, platform="free_space")
     scene.add(_part(gds, center=(-100, 0)))
     scene.add(_part(gds, center=(100, 0)))
+
+    slow = []                                           # a call a caller's own except clause hides is counted too
+
+    def geometry_3d(self):
+        slow.append(self)
+        raise AssertionError("geometry_3d is on the page's path: seconds of Python on a large chip")
+
+    monkeypatch.setattr(GDSModel, "geometry_3d", geometry_3d)
     renderer = ThreeJsRenderer(scene, strict=True)      # strict: a shape the page does not draw in full raises
     data = renderer._collect_scene_data()
     records = [r for r in walk(data) if r.get("shape") == "chip"]
@@ -68,6 +110,7 @@ def test_a_gds_part_is_one_chip_record_and_its_file_is_embedded_once(tmp_path):
     assert layers["47/0"]["visible"] is False and layers["1/0"]["visible"] is True
     assert (layers["47/0"]["zmin"], layers["47/0"]["thickness"]) == pytest.approx((1.1, 0.75))   # keeps its height
     assert layers["99/0"]["zmin"] is None and layers["99/0"]["thickness"] is None                # no height
+    assert 'id="od-chips"' in export_interactive_html(scene) and not slow                      # the sidebar page too
 
 
 def test_a_part_whose_pack_fails_keeps_its_polygons(tmp_path, monkeypatch):
@@ -117,3 +160,143 @@ def test_the_chip_record_draws_at_the_stack_heights_in_the_part_frame(tmp_path):
     rings = next(layer["rings"] for layer in header["layers"] if layer["key"] == "1/0").reshape(-1, 2)
     (x0, y0), (x1, y1) = whole.file_to_local(*rings.min(axis=0)), whole.file_to_local(*rings.max(axis=0))
     assert [first["layers"]["1/0"][i] for i in (0, 1, 3, 4)] == pytest.approx([x0, y0, x1, y1], abs=1e-3)
+
+
+@needs_chrome
+def test_an_edit_rebuilds_only_the_changed_chip_and_refits(tmp_path):
+    gds = mzi_mesh_gds(tmp_path, modes=4)
+    html = editable_page(_part(gds, center=(-100, 0), label="one"), _part(gds, center=(100, 0), label="two"))
+    seen = page_script(html, r"""
+      const [one, two] = odChipList.map((entry) => entry.holder);
+      const sid = odExpandSceneData(sceneData).find((item) => item.label === 'two').sid;
+      const info = () => document.getElementById('od-chip-info').value;
+      const part = () => JSON.parse(info()).find((p) => p.part === sid);
+      const edit = (change) => {          // the scene's items, with this change to part two's 1/0 layer
+        const items = JSON.parse(JSON.stringify(odExpandSceneData(sceneData)));
+        Object.assign(items.find((item) => item.label === 'two').geometry.stack.layers['1/0'], change);
+        return items;
+      };
+      const drawn = (change) => odDistinctStack(edit(change).find((item) => item.label === 'two').geometry.stack)
+        .layers['1/0'].color;
+      const geometries = async () => { await frames(3); return renderer.info.memory.geometries; };
+      const markers = () => [one.children[0].userData.marker, two.children[0].userData.marker];
+      const base = await geometries();
+      one.children[0].userData.marker = 'one';           // on each chip group: a new chip has none
+      two.children[0].userData.marker = 'two';
+
+      __odRebuild(sceneData);
+      const same = { markers: markers(), geometries: await geometries() };
+
+      let before = info();
+      __odRebuild(edit({ color: '#2040ff' }));
+      const colour = { changed: info() !== before, markers: markers(), drawn: part().colors['1/0'],
+                       want: drawn({ color: '#2040ff' }) };
+
+      before = info();
+      __odRebuild(edit({ thickness: 8 }));
+      const onScreen = two.children.length === 1 && two.children[0].userData.marker === 'two';
+      await until(() => info() !== before);
+      const box = new THREE.Box3().setFromObject(odContent.children.find((anchor) => anchor.children.includes(two)));
+      const tall = { onScreen, markers: markers(), top: part().layers['1/0'][5],
+                     boxed: window.__odChipBox.containsBox(box), geometries: await geometries() };
+
+      before = info();
+      __odRebuild(edit({ thickness: 6, color: '#ff3020' }));
+      __odRebuild(edit({ thickness: 4, color: '#20c040' }));
+      await until(() => info() !== before);
+      const twice = { drawn: part().colors['1/0'], want: drawn({ color: '#20c040' }),
+                      first: drawn({ color: '#ff3020' }), top: part().layers['1/0'][5], groups: two.children.length,
+                      geometries: await geometries() };
+      return { base, same, colour, tall, twice };""")
+    base = seen["base"]
+    assert seen["same"] == {"markers": ["one", "two"], "geometries": base}          # the same items build no chip
+    colour = seen["colour"]       # a colour: the same meshes take new materials at once
+    assert colour["changed"] and colour["markers"] == ["one", "two"] and colour["drawn"] == colour["want"]
+    tall = seen["tall"]           # a height: a new chip, the old one drawn until it is in, then the scene round it
+    assert tall["onScreen"] and tall["markers"] == ["one", None]
+    assert tall["top"] == pytest.approx(8.0, abs=1e-4) and tall["boxed"] and tall["geometries"] == base
+    twice = seen["twice"]         # two edits in a row: the last is drawn, and nothing of the first stays
+    assert twice["drawn"] == twice["want"] != twice["first"] and twice["top"] == pytest.approx(4.0, abs=1e-4)
+    assert twice["groups"] == 1 and twice["geometries"] == base
+
+
+@needs_chrome
+def test_the_chip_frame_matches_the_polygons_for_scale_offset_and_rotation(tmp_path, monkeypatch):
+    import gdstk
+
+    lib = gdstk.Library()
+    cell = lib.new_cell("TOP")    # the cell's box is 90..130 by 40..60: its centre is not on y = 0
+    cell.add(gdstk.rectangle((100, 50), (130, 60), layer=1), gdstk.rectangle((90, 40), (95, 45), layer=2))
+    lib.write_gds(str(tmp_path / "frames.gds"))
+    scene = Scene(title="frames", width=400, height=200, platform="free_space")
+    # a GDS part with a negative scale reads no polygons (it draws its fallback box), so the scales here are positive
+    scene.add(_part(tmp_path / "frames.gds", center=(-60, 20), scale=2, angle=90))
+    scene.add(_part(tmp_path / "frames.gds", center=(60, -20), scale=1.5, z_exaggeration=3))
+    value = run_page(ThreeJsRenderer(scene).render(), width=640, height=400, element="od-chip-info", timeout=120)
+    chips = {part["part"]: part["world"] for part in json.loads(value)}
+
+    monkeypatch.setattr(GDSModel, "chip_record_3d", lambda self: None)      # the page draws the polygons
+    polygons = page_script(ThreeJsRenderer(scene).render(), r"""
+      const boxes = {};
+      for (const anchor of odContent.children.filter((child) => child.userData.odSid)) {
+        const box = new THREE.Box3().setFromObject(anchor);
+        boxes[anchor.userData.odSid] = [...box.min.toArray(), ...box.max.toArray()];
+      }
+      return boxes;""")
+    assert set(chips) == set(polygons) == {"gdsmodel1", "gdsmodel2"}
+    for part, box in chips.items():
+        assert box == pytest.approx(polygons[part], abs=1e-3), part
+
+
+@needs_chrome
+def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
+    scene = Scene(title="looks", width=400, height=200, platform="free_space")
+    scene.add(_part(mzi_mesh_gds(tmp_path, modes=4)))
+    seen = page_script(ThreeJsRenderer(scene).render(), r"""
+      const holder = odChipList[0].holder;
+      const look = () => JSON.parse(document.getElementById('od-chip-info').value)[0].look;
+      const meshes = () => { const out = []; holder.traverse((o) => { if (o.isMesh) out.push(o); }); return out; };
+      const ids = () => meshes().map((m) => m.geometry.uuid).sort().join();
+      const instanced = () => meshes().filter((m) => m.isInstancedMesh).length;
+      const geometries = async () => { await frames(3); return renderer.info.memory.geometries; };
+      const vertices = (m) => (m.isInstancedMesh ? m.count : 1) * m.geometry.attributes.position.count;
+      const perKey = (list) => {          // each layer's vertices, every copy counted
+        const sum = {};
+        for (const m of list) sum[m.userData.key] = (sum[m.userData.key] || 0) + vertices(m);
+        return sum;
+      };
+      const base = await geometries(), first = ids(), copies = instanced();
+
+      await odChipsLook('materials');
+      const materials = { look: look(), lit: meshes().every((m) => m.material.isMeshStandardMaterial),
+                          same: ids() === first, geometries: await geometries() };
+      odChipsLook(null);
+      const preview = { look: look(), groups: holder.children.length,
+                        unlit: meshes().every((m) => m.material.isMeshBasicMaterial), same: ids() === first,
+                        geometries: await geometries() };
+
+      const want = perKey(meshes());
+      const undo = odChipsFlatten();
+      const flat = meshes();
+      const attributes = (m) => m.geometry.attributes.position && m.geometry.attributes.color
+                                && m.geometry.attributes.normal.array instanceof Float32Array;
+      const flattened = { instanced: instanced(), want, got: perKey(flat), attributes: flat.every(attributes) };
+      await frames(2);
+      undo();
+      const back = { instanced: instanced(), same: ids() === first, geometries: await geometries() };
+      // the editor's selection highlight on an unlit chip material: the colour changes, and comes back
+      const picked = meshes()[0], hex = () => picked.material.color.getHexString();
+      const plain = hex();
+      odHighlightMaterial(picked, true);
+      const lit = hex();
+      odHighlightMaterial(picked, false);
+      const highlight = { changed: lit !== plain, restored: hex() === plain };
+      return { base, copies, materials, preview, flattened, back, highlight };""")
+    base = seen["base"]
+    assert seen["copies"] > 0                                          # the mesh's cell is drawn by instances
+    assert seen["materials"] == {"look": "materials", "lit": True, "same": True, "geometries": base}   # no rebuild
+    assert seen["preview"] == {"look": "distinct", "groups": 1, "unlit": True, "same": True, "geometries": base}
+    flattened = seen["flattened"]
+    assert flattened["instanced"] == 0 and flattened["attributes"] and flattened["got"] == flattened["want"]
+    assert seen["back"] == {"instanced": seen["copies"], "same": True, "geometries": base}
+    assert seen["highlight"] == {"changed": True, "restored": True}

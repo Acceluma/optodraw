@@ -718,6 +718,21 @@ export async function buildChip(chip, stack, {
   return group;
 }
 
+/** Each layer mesh of `group` (a buildChip group) takes the material of `look` for `stack`, made as buildChip makes
+ * it: one material per layer key, shared by that key's meshes, with the clipping planes the group was built with.
+ * The materials it replaces are disposed. Both looks draw the same geometry, so nothing is built again. A body
+ * keeps its material. */
+export function relook(group, stack, { look = "distinct", materials = stack.materials || {} } = {}) {
+  const byKey = new Map();
+  group.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.userData.body) return;
+    const key = mesh.userData.key, old = mesh.material;
+    if (!byKey.has(key)) byKey.set(key, layerMaterial(stack.layers[key], materials, old.clippingPlanes, look));
+    mesh.material = byKey.get(key);
+    old.dispose();
+  });
+}
+
 // ---- the camera ----------------------------------------------------------------------------------------------
 
 function boxCorners(box) {

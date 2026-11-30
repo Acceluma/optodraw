@@ -470,18 +470,18 @@ let selectedComponentId = null;
 {dimension_block}
 {authoring_block}
 
+// each material's own emissive, kept per material: meshes share materials (a GDS part's layer key, a look switch
+// gives the same meshes new ones), and a second mesh must not keep the highlight as its own
+const originalEmissives = new WeakMap();
 function clearSelectionHighlight() {{
   for (const id of Object.keys(componentHighlightSets)) {{
     for (const obj of componentHighlightSets[id]) {{
       obj.traverse((child) => {{
-        if (!child.isMesh || !child.material) return;
-        if (child.userData.__origEmissive !== undefined) {{
-          if (child.material.emissive) child.material.emissive.copy(child.userData.__origEmissive);
-          if (child.userData.__origEmissiveIntensity !== undefined) {{
-            child.material.emissiveIntensity = child.userData.__origEmissiveIntensity;
-          }}
-          child.material.needsUpdate = true;
-        }}
+        if (!child.isMesh || !originalEmissives.has(child.material)) return;
+        const original = originalEmissives.get(child.material);
+        child.material.emissive.copy(original.color);
+        child.material.emissiveIntensity = original.intensity;
+        child.material.needsUpdate = true;
       }});
     }}
   }}
@@ -494,16 +494,13 @@ function applySelectionHighlight(componentId) {{
   if (!targets) return;
   for (const obj of targets) {{
     obj.traverse((child) => {{
-      if (!child.isMesh || !child.material) return;
-      if (child.userData.__origEmissive === undefined && child.material.emissive) {{
-        child.userData.__origEmissive = child.material.emissive.clone();
-        child.userData.__origEmissiveIntensity = child.material.emissiveIntensity ?? 1;
+      if (!child.isMesh || !child.material || !child.material.emissive) return;
+      if (!originalEmissives.has(child.material)) {{
+        originalEmissives.set(child.material, {{ color: child.material.emissive.clone(), intensity: child.material.emissiveIntensity ?? 1 }});
       }}
-      if (child.material.emissive) {{
-        child.material.emissive.set('#2563eb');
-        child.material.emissiveIntensity = 1.4;
-        child.material.needsUpdate = true;
-      }}
+      child.material.emissive.set('#2563eb');
+      child.material.emissiveIntensity = 1.4;
+      child.material.needsUpdate = true;
     }});
   }}
 }}

@@ -594,9 +594,12 @@ class GDSModel(Component):
         for index, ((spec, _), record) in enumerate(zip(items, self.layer_records())):
             style = self._resolve_layer_style(spec, index, len(items))
             bare = record["key"] in unassigned
+            thickness = None if bare else record["thickness"]
+            if thickness == 0:   # the old page drew it 0.22 tall at any height scale: `geo.height || 0.22`
+                thickness = 0.22 / self.z_exaggeration
             styles[spec] = {
                 "name": record["name"], "visible": record["visible"],
-                "thickness": None if bare else record["thickness"], "z_offset": None if bare else record["z"],
+                "thickness": thickness, "z_offset": None if bare else record["z"],
                 "fill": style.get("color", record["color"]), "opacity": style.get("opacity"),
                 "material_preset": style.get("material_preset", record["material"]),
             }
