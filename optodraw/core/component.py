@@ -24,8 +24,8 @@ LINK_TYPES = frozenset(
 ANNOTATION_TYPES = frozenset({"Note", "Callout", "Bracket", "DashedLink", "SectionMark", "Region", "Glyph", "Inset",
                               "ZoomLink", "CutLink"})
 
-# Links plus scenery: what "the parts in this scene" excludes.
-NON_PART_TYPES = LINK_TYPES | ANNOTATION_TYPES | {"Grid", "Group"}
+# Links plus scenery: what "the parts in this scene" excludes. An assembly is a group: its inner parts are the parts.
+NON_PART_TYPES = LINK_TYPES | ANNOTATION_TYPES | {"Grid", "Group", "Assembly"}
 
 
 @dataclass
@@ -452,3 +452,24 @@ class Group(Component):
         d = super().to_dict()
         d["children"] = [c.to_dict() for c in self.children]
         return d
+
+
+def port_owner(part: Component | None, port: str) -> tuple[Component | None, str]:
+    """The part that carries the port ``port`` of ``part``, and the port's name on it. A port that an assembly shows
+    is a port of one of its inner parts (through each nested assembly); any other part carries its own ports."""
+
+    from optodraw.assembly import Assembly
+
+    while isinstance(part, Assembly) and port in part.definition.ports:
+        inner, port = part.definition.ports[port]
+        part = part._inner[inner]
+    return part, port
+
+
+def selected_as(node: Component) -> Component:
+    """What a click on ``node`` selects in a view: the outermost assembly that holds it, or that owns it (an inner
+    beam or route of an assembly); else the node itself."""
+
+    from optodraw.assembly import _outermost_use
+
+    return _outermost_use(getattr(node, "owner", None) or node, None) or node

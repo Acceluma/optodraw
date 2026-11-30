@@ -119,6 +119,7 @@ class Shape(Component):
             held += [toward(corner, before), corner, toward(corner, after)]
         held.append(path[-1])
         points = [[x / MM_PER_UNIT, z / MM_PER_UNIT, -y / MM_PER_UNIT] for x, y, z in held]
-        # 16 rings a step keep a bend round
+        # 16 rings a step keep a bend round; base_y: the path's heights count from y = 0, which the views stand on the
+        # table top, as every other shape's bottom
         return {"shape": "tube_path", "points": points, "radius": size[0] / 2.0,
-                "segments": max(32, 16 * (len(points) - 1)), "material": material}
+                "segments": max(32, 16 * (len(points) - 1)), "material": material, "base_y": 0.0}

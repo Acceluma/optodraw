@@ -645,11 +645,11 @@ def _hash_scene_spec(spec: dict[str, Any]) -> str:
 
 
 def _component_list(scene: Scene) -> list[dict[str, Any]]:
-    """Flat list of (type, label, id, position) for each non-Group component."""
+    """Flat list of (type, label, id, position) for each component that is not a group (an assembly is one)."""
 
     components: list[dict[str, Any]] = []
     for node in scene.walk():
-        if node.component_type == "Group":
+        if node.component_type in ("Group", "Assembly"):
             continue
         position = node.world_transform.position
         components.append(
@@ -812,7 +812,7 @@ def build_caption(
     routes_summary: list[str] = []
     for node in scene.walk():
         component_type = getattr(node, "component_type", "")
-        if component_type in {"Group", "Beam", "FocusingBeam", "Grid"}:
+        if component_type in {"Group", "Assembly", "Beam", "FocusingBeam", "Grid"}:
             continue
         if component_type in {"Route", "WaveguideRoute", "FiberRoute"}:
             if include_routes and len(routes_summary) < max_components:

@@ -62,6 +62,7 @@ _SKIP_SCENE_TYPES = frozenset(
         "WaveguideRoute",
         "FiberRoute",
         "Group",
+        "Assembly",
         "Grid",
         "Block",
     }

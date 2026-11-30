@@ -6,18 +6,25 @@ from __future__ import annotations
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
 
-from optodraw import Assembly, Beam, Group, Laser, Lens, Mirror, Scene, Shape, check_part_3d
+from optodraw import (Assembly, Beam, CageCube, CageRightAngleMirror, CageRods, Group, Laser, Lens, Mirror,
+                      OpticalTable, Scene, Shape, check_part_3d)
 from optodraw.app.palette_groups import palette_place
 from optodraw.assembly import AssemblyDefinition
 from optodraw.catalog import component_catalog, describe_component
+from optodraw.components.optics.cage import CUBE_HALF
 from optodraw.core.component import LINK_TYPES
+from optodraw.core.raytrace import trace_branched
 from optodraw.layout import estimate_component_bounds
+from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+from optodraw.renderers.vector3d_scene import scene_solids
 from optodraw.renderers.vector3d_solids import tree_box
 from optodraw.schema import scene_from_spec
+from optodraw.symbols.schematic import build_schematic
 
 # Each kind: its arguments, its plan box (x0, y0, x1, y1) and its 3D box in the viewer's frame (x, y up, z = -y of
 # the plan), both in view units.
@@ -234,3 +241,164 @@ def test_a_scene_from_before_has_no_assemblies_key():
     saved = json.loads(json.dumps(scene.to_spec()))
     assert "assemblies" not in saved
     assert json.loads(json.dumps(scene_from_spec(saved).to_spec())) == saved
+
+
+def test_a_click_on_an_inner_part_selects_the_assembly():
+    # mutant: make selected_as return the node itself: each inner part carries its own id ("source/lens") in 3D and
+    # in 2D, and a click selects that one part
+    scene = Scene(width=200, height=200)
+    use = scene.add(Assembly(_bench(), name="source", center=(100, 50), label="source"))
+    fold = scene.add(Mirror(center=(100, 120), angle=-90, label="fold"))
+    scene.add(Beam((use, "lens.out"), (fold, "io")))
+    loaded = scene_from_spec(json.loads(json.dumps(scene.to_spec())))
+    use, fold = (next(node for node in loaded.root.children if node.label == label) for label in ("source", "fold"))
+    ids = {id(node): node._id for node in loaded.walk() if node._id}       # as the editor's component_id_map
+    assert use._id and fold._id
+
+    items = ThreeJsRenderer(loaded, editable=True, component_ids=ids)._collect_scene_data()
+    held = [item for item in items if item.get("componentId") == use._id]
+    assert sorted(item["type"] for item in held) == ["beam", "mesh", "mesh", "mesh", "pivot"]   # its parts and beam
+    parts = [item for item in held if item["type"] == "mesh"]
+    assert sorted(item["label"] for item in parts) == ["laser", "lens", "mirror"]
+    assert all(item["sid"] for item in parts) and len({item["sid"] for item in parts}) == 3     # each its own sid
+    assert all(item["inner"] for item in parts) and any(item.get("stack") for item in parts)  # the CAD stacks too
+    pivot = next(item for item in held if item["type"] == "pivot")
+    assert pivot["position"] == pytest.approx([100.0, 0.0, -50.0])     # the gizmo takes the assembly, not a part
+    alone = next(item for item in items if item.get("label") == "fold")
+    assert alone["componentId"] == fold._id and "inner" not in alone
+
+    svg = loaded.render_svg(editable=True, component_ids=ids).as_svg()
+    tagged = re.findall(r'data-component-id="([^"]*)"', svg)
+    assert tagged.count(use._id) == 1 and fold._id in tagged
+    assert not [tag for tag in tagged if tag.startswith(f"{use._id}/")]
+    group = next(node for node in ET.fromstring(svg.encode("utf-8")).iter() if node.get("data-component-id") == use._id)
+    assert {"laser", "lens", "mirror"} <= {node.text for node in group.iter() if node.tag.endswith("text")}
+
+
+def _fold() -> Scene:
+    """A made-up fold: a mirror that turns light running along x up the plan, into a lens 20 units on."""
+
+    fold = Scene(title="fold")
+    mirror = fold.add(Mirror(center=(0, 0), angle=-45, label="mirror"))
+    lens = fold.add(Lens(center=(0, 20), angle=90, label="lens"))
+    fold.add(Beam((mirror, "io"), (lens, "in")))
+    return fold
+
+
+def test_light_goes_through_an_assembly():
+    # mutant: in _free_space_optics_from_scene walk scene.root.children, not scene.walk(): the ray misses the inner
+    # mirror and lens and runs straight on along x
+    scene = Scene(width=200, height=120)
+    laser = scene.add(Laser(center=(0, 0), label="laser"))
+    use = scene.add(Assembly(_fold(), name="fold", ports={"in": ("mirror", "io"), "out": ("lens", "out")},
+                             center=(40, 0)))
+    scene.add(Beam((laser, "out"), (use, "in")))
+
+    (ray,) = trace_branched(scene, (laser, "out"), mode="physical")
+    start = laser.world_port("out").center.as_2d()
+    assert np.array([point.as_2d() for point in ray.points]) == pytest.approx(
+        np.array([start, (40.0, 0.0), (40.0, 20.0), (40.0, 40.0)]))           # off the mirror, through the lens
+    out = use.world_port("out")
+    assert out.center.x == pytest.approx(40.0) and 20.0 < out.center.y < 40.0      # on the last leg
+    assert ray.direction_deg % 360.0 == pytest.approx(out.orientation_deg % 360.0)   # and it leaves by that port
+
+    renderer = ThreeJsRenderer(scene)               # the light player reads which part each beam joins
+    items = renderer._collect_scene_data()
+    mirror = renderer._sids[id(_inner(use, "mirror"))]
+    assert [renderer._sids[id(laser)], mirror] in [item["anchorSids"] for item in items if item["type"] == "beam"]
+
+    schematic = build_schematic(scene)              # the 1D view: the inner chain, not the assembly as a box
+    names = [item.component.label for item in schematic.items]
+    assert sorted(names) == ["laser", "lens", "mirror"]
+    assert {frozenset((names[link.start], names[link.end])) for link in schematic.links} == {
+        frozenset(("laser", "mirror")), frozenset(("mirror", "lens"))}
+
+
+def test_a_tilted_assembly_draws_no_inner_posts():
+    # mutant: drop the _in_tilted_assembly test in ThreeJsRenderer._walk: each optic of the tilted use stands on a
+    # post of its own
+    scene = Scene(width=300, height=200)
+    flat = scene.add(Assembly(_bench(), name="source", center=(0, 0)))
+    tilted = scene.add(Assembly(flat.definition, center=(100, 0), rotation_y=-30))
+    renderer = ThreeJsRenderer(scene)
+    items = {item["sid"]: item for item in renderer._collect_scene_data() if item.get("sid")}
+
+    def optic(use: Assembly, label: str) -> dict:
+        return items[renderer._sids[id(_inner(use, label))]]
+
+    for label in ("lens", "mirror"):
+        upright, turned = optic(flat, label), optic(tilted, label)
+        assert upright["baseMount"] == "post" and any(part["model"].startswith("post_") for part in upright["stack"])
+        assert turned["baseMount"] == "none" and not any(part["model"].startswith("post_") for part in turned["stack"])
+        assert turned["tilted"] and turned["stack"][0]["rotation"] == pytest.approx(turned["rotation"])  # mount turns
+
+
+def _tower() -> Scene:
+    """A made-up cage tower, built along x: a cage cube, 12 units of rods into it and a right-angle cage mirror on
+    them. A use turned by ``rotation_y=-90`` stands it up."""
+
+    tower = Scene(title="tower")
+    tower.add(CageCube(center=(0, 0), label="cube"))
+    tower.add(CageRods(center=(CUBE_HALF + 6.0, 0), length=12.0, end_plates=False, label="rods"))
+    tower.add(CageRightAngleMirror(center=(2 * CUBE_HALF + 12.0, 0), label="fold"))
+    return tower
+
+
+def test_an_assembly_has_no_two_looks_on_one_plane_of_its_own():
+    """The check of test_coplanar_colours.py on the parts of a standing tower together: a face that one inner part
+    shares with another flickers as a face inside one part does, and the check of each part alone does not see it."""
+
+    # mutant: in kcb1 (cage.py) make the rod bores size.rod_r wide, not 1.08 times: each rod shares its facets with
+    # the bore of the mirror it runs into
+    pytest.importorskip("shapely")
+    pytest.importorskip("PIL")                      # viewer_flat reads its images with Pillow
+    import viewer_flat
+
+    scene = Scene(width=200, height=200)
+    scene.add(Assembly(_tower(), name="tower", rotation_y=-90))
+    built = scene_solids(scene)
+    solids = built.solids
+
+    def look(solid) -> str:
+        return f"{solid.look.preset or '?'} {solid.look.color} {solid.look.opacity:.2f}"
+
+    pairs = sorted({f"{look(solids[a])} / {look(solids[b])}" for a, b in viewer_flat.coplanar(built, range(len(solids)))
+                    if solids[a].look.color.lower() != solids[b].look.color.lower()
+                    or abs(solids[a].look.opacity - solids[b].look.opacity) > 1e-6})
+    assert not pairs, f"two looks on one plane, which the viewer z-fights: {pairs}"
+
+
+def test_a_route_to_a_shown_port_is_as_short_as_to_the_bare_part():
+    # mutant: in route_ports give _obstacle_boxes start_component and end_component again: the inner lens the route
+    # ends on stands in its way, and the route steps round it
+    holder = Scene(title="holder")
+    holder.add(Lens(center=(0, 0), label="lens"))
+    holder.add(Mirror(center=(0, 40), label="mirror"))
+    routes = []
+    for wrapped in (True, False):
+        scene = Scene(width=200, height=120)
+        laser = scene.add(Laser(center=(-60, 0), label="laser"))
+        if wrapped:
+            end = (scene.add(Assembly(holder, name="holder")), "lens.in")
+        else:
+            end = (scene.add(Lens(center=(0, 0), label="lens")), "in")
+            scene.add(Mirror(center=(0, 40), label="mirror"))
+        route = scene.route((laser, "out"), end, kind="fiber")
+        routes.append(np.array([point.as_tuple() for point in route.points]))
+    inside, bare = routes
+    assert np.allclose(bare[:, 1], 0.0)                     # the bare lens: one straight run along the axis
+    assert inside.shape == bare.shape and np.allclose(inside, bare)
+
+
+def test_a_tube_counts_its_heights_from_the_table_top():
+    # mutant: drop "base_y" from the tube in Shape.geometry_3d: on the table the tube stays where it was, 4 units low
+    lowest = []
+    for table in (False, True):
+        scene = Scene(width=300, height=300)
+        if table:
+            scene.add(OpticalTable(center=(0, 0), thickness=4.0))
+        scene.add(Shape(center=(0, 0), kind="tube", size_mm=(20.0,), path=[(0, 0, 50), (100, 0, 100)]))
+        built = scene_solids(scene)
+        tube = {solid.id for solid in built.solids if solid.kind == "tube_path"}
+        lowest.append(min(float(face.ring[:, 1].min()) for face in built.faces if face.solid in tube))
+    assert lowest[1] - lowest[0] == pytest.approx(4.0)

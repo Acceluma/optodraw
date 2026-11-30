@@ -557,17 +557,22 @@ def plan_fits(parts: list[Any], overlap: float = 0.15) -> bool:
 def route_guides(scene: Any, parts: list[Any], edges: list[tuple]) -> dict[int, list[tuple[float, float]]]:
     """The 2D route of each link that has one, as world points."""
 
+    from optodraw.core.component import port_owner
+
     index = {id(node): position for position, node in enumerate(parts)}
     found: dict[frozenset, list[tuple[float, float]]] = {}
     for node in scene.walk():
         if not hasattr(node, "resolve_points") or getattr(node, "start_component", None) is None:
             continue
-        start, end = index.get(id(node.start_component)), index.get(id(getattr(node, "end_component", None)))
+        # keyed as the schematic's edges are: an end on an assembly's shown port is on the inner part
+        start_part, start_port = port_owner(node.start_component, str(node.start_port))
+        end_part, end_port = port_owner(getattr(node, "end_component", None), str(node.end_port))
+        start, end = index.get(id(start_part)), index.get(id(end_part))
         if start is None or end is None:
             continue
         points = [(float(x), float(y)) for x, y, *_ in node.resolve_points()]
         if len(points) >= 2 and all(math.isfinite(v) for point in points for v in point):
-            found[frozenset({(start, str(node.start_port)), (end, str(node.end_port))})] = points
+            found[frozenset({(start, start_port), (end, end_port)})] = points
     guides = {}
     for number, (start, start_port, end, end_port, _) in enumerate(edges):
         points = found.get(frozenset({(start, start_port), (end, end_port)}))

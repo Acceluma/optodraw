@@ -7,7 +7,8 @@ from typing import Any
 
 import drawsvg as draw
 
-from optodraw.core.component import ANNOTATION_TYPES, Component, Group
+from optodraw.assembly import Assembly
+from optodraw.core.component import ANNOTATION_TYPES, Component, Group, selected_as
 from optodraw.core.beam import Beam, FocusingBeam, band_quads, drawn_widths
 from optodraw.core.markup import has_markup, svg_text
 from optodraw.core.routing import Route, bench_cable
@@ -295,7 +296,13 @@ class SvgRenderer:
             return
 
         if isinstance(node, Group):
-            g = draw.Group(transform=self._node_transform(node))
+            g_attrs = {"transform": self._node_transform(node)}
+            # an assembly is one part in the editor: its id is on the group round its inner parts, which carry none
+            if self.editable and isinstance(node, Assembly) and selected_as(node) is node:
+                component_id = self.component_ids.get(id(node))
+                if component_id:
+                    g_attrs["data-component-id"] = component_id
+            g = draw.Group(**g_attrs)
             children = list(node.children)
             # Background carriers (substrates, tables, breadboards) always render
             # FIRST so devices placed on them stay visible and clickable — no
@@ -324,7 +331,7 @@ class SvgRenderer:
 
         is_link = isinstance(node, (Beam, Route, FocusingBeam)) or getattr(node, "component_type", "") in {"Beam", "Route", "WaveguideRoute", "FiberRoute", "FocusingBeam"}
         g_attrs: dict[str, Any] = {} if is_link else {"transform": self._node_transform(node)}
-        if self.editable:
+        if self.editable and selected_as(node) is node:     # a part or a link of an assembly selects the assembly
             component_id = self.component_ids.get(id(node))
             if component_id:
                 g_attrs["data-component-id"] = component_id

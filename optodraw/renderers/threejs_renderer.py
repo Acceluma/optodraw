@@ -18,8 +18,9 @@ from optodraw.animation3d.payload import build_light_payload, disabled_payload
 from optodraw.animation_engine.errors import NotModelledYet
 from optodraw.animation_engine.ids import port_id, scene_ids
 from optodraw.blender import CAMERA_PRESETS as _BLENDER_CAMERA_PRESETS
+from optodraw.assembly import Assembly
 from optodraw.core.markup import plain
-from optodraw.core.component import Component, Group
+from optodraw.core.component import Component, Group, port_owner, selected_as
 from optodraw.core.beam import Beam, FocusingBeam
 from optodraw.core.beam_heights import BeamHeights, link_beam_heights
 from optodraw.core.routing import Route, WireBond
@@ -167,7 +168,8 @@ const odChipLookStack = (geo, look) => (look === 'distinct' ? odDistinctStack(ge
 // what a record's meshes are made from: any other change (a colour, an opacity, a preset) only changes materials
 const odChipShape = (geo) => JSON.stringify([geo.chip, geo.z_scale, Object.entries(geo.stack.layers)
   .map(([key, layer]) => [key, layer.zmin, layer.thickness, layer.visible])]);
-const odChipId = (item) => item.componentId || item.sid || JSON.stringify(item.geometry);
+// the parts of an assembly share its componentId: each keeps its own chip by its sid
+const odChipId = (item) => (item.inner ? null : item.componentId) || item.sid || JSON.stringify(item.geometry);
 function odChipPlace(holder, geo) {      // the holder: file microns to the part's own frame
   const t = geo.transform, s = t.scale;
   holder.scale.set(s, 1, s);
@@ -597,6 +599,17 @@ def is_beam_plane_optic(node: Component, category: str, platform: str = "free_sp
     if isinstance(meta, dict) and meta.get("domain") == "free_space":
         return True
     return platform == "free_space"
+
+
+def _in_tilted_assembly(node: Component) -> bool:
+    """True for a part inside an assembly that is turned out of the table plane (``rotation_x`` or ``rotation_y``)."""
+
+    parent = node._parent
+    while parent is not None:
+        if isinstance(parent, Assembly) and (abs(parent.rotation_x) > 1e-9 or abs(parent.rotation_y) > 1e-9):
+            return True
+        parent = parent._parent
+    return False
 
 
 def three_euler(rotation_deg: Any) -> list[float]:
@@ -1124,8 +1137,24 @@ class ThreeJsRenderer:
             self._category_cache = cache
         return cache.get(ctype, "")
 
+    def _pivot(self, use: Assembly) -> dict[str, Any] | None:
+        """The editor's handle on an assembly: an empty frame at the assembly's place and turn, with its id. The gizmo
+        attaches to it, and the editor bridge moves the inner parts and links, which carry the same id, with it. None
+        with no id."""
+
+        component_id = self.component_ids.get(id(use))
+        if not component_id:
+            return None
+        wt = use.world_transform
+        return {"type": "pivot", "sid": None, "label": "", "componentId": component_id,
+                "position": [wt.position.x, wt.position.z, -wt.position.y], "rotation": three_euler(wt.rotation_deg)}
+
     def _walk(self, node: Component, items: list, parent_id: str = ""):
         if isinstance(node, Group):
+            if self.editable and isinstance(node, Assembly) and selected_as(node) is node:
+                pivot = self._pivot(node)
+                if pivot is not None:
+                    items.append(pivot)
             for child in node.children:
                 self._walk(child, items, parent_id)
             return
@@ -1148,7 +1177,10 @@ class ThreeJsRenderer:
         if sx != 1.0 or sz != 1.0:
           entry["localScale"] = [sx, 1.0, sz]
         if self.editable:
-            entry["componentId"] = self.component_ids.get(id(node))
+            picked = selected_as(node)                # a click on a part or a link of an assembly selects the assembly
+            entry["componentId"] = self.component_ids.get(id(picked))
+            if picked is not node:
+                entry["inner"] = True                 # it moves with its assembly's pivot; the gizmo never takes it
         ctype_entry = getattr(node, "component_type", "")
         if self._is_chip_item(node):
             entry["chip"] = True  # the auto die fits around CHIP items only
@@ -1158,6 +1190,8 @@ class ThreeJsRenderer:
             if lift:
                 entry["lift"] = lift  # above the bench beam plane: the run after a periscope
             entry["baseMount"] = getattr(node, "base_mount", "post")  # "post" | "stage" | "xyz_stage" | "rotation_stage" | "post_beam" | "none"
+            if _in_tilted_assembly(node):
+                entry["baseMount"] = "none"           # a tilted assembly is one rigid body: no post under each part
             hardware = node.hardware() if callable(getattr(node, "hardware", None)) else None
             if hardware:
                 entry["hardware"] = hardware              # the CAD mount round the optic (optodraw.hardware)
@@ -1206,8 +1240,11 @@ class ThreeJsRenderer:
                 entry["width2"] = node.width2
             entry["kind"] = node.kind
             entry["bendRadius"] = float(getattr(node, "bend_radius", 10.0) or 10.0)
-            ends = [getattr(node, "start_component", None), getattr(node, "end_component", None)]
-            ports = [getattr(node, "start_port", None), getattr(node, "end_port", None)]
+            ends, ports = [], []
+            for side in ("start", "end"):             # an end on a port an assembly shows is on the inner part
+                part, port = port_owner(getattr(node, f"{side}_component", None), getattr(node, f"{side}_port", None))
+                ends.append(part)
+                ports.append(port)
             if all(id(c) in self._sids for c in ends) and all(ports):     # the engine's port at each end of the points
                 entry["ends"] = [port_id(self._sids[id(c)], str(p)) for c, p in zip(ends, ports)]
             if node.kind == "waveguide":
@@ -1235,7 +1272,6 @@ class ThreeJsRenderer:
                 # always a cable (it's bench patch cord). A MIXED route — one end
                 # on an instrument, one on a chip pad / coupler — stays a cable
                 # but DROPS VERTICALLY onto the chip end (probe-landing style).
-                ends = [getattr(node, "start_component", None), getattr(node, "end_component", None)]
                 is_chip = [c is not None and self._is_chip_item(c) for c in ends]
                 mixed = any(is_chip) and not all(is_chip)
                 offchip = not any(is_chip) and (any(c is not None for c in ends) or self.platform != "on_chip")
@@ -1328,9 +1364,11 @@ class ThreeJsRenderer:
         items.append(entry)
 
     def _anchor_sids(self, anchors) -> list[str | None]:
-        """The engine id of the part at each beam anchor (None for a coordinate)."""
+        """The engine id of the part at each beam anchor (None for a coordinate). An anchor on a port an assembly
+        shows names the inner part that has the port."""
 
-        parts = [a[0] if isinstance(a, (tuple, list)) and a and isinstance(a[0], Component) else a for a in anchors]
+        parts = [(port_owner(a[0], a[1])[0] if len(a) > 1 else a[0])
+                 if isinstance(a, (tuple, list)) and a and isinstance(a[0], Component) else a for a in anchors]
         return [self._sids.get(id(p)) if isinstance(p, Component) else None for p in parts]
 
     def _effective_platform(self) -> str:
@@ -1584,8 +1622,9 @@ if (_tableColorInput) {{
     def _content_flags(self) -> tuple[bool, bool]:
         """(has_chip, has_bench): drives the chip-on-bench mixed 3D layout."""
 
-        skip = {"Beam", "Route", "WaveguideRoute", "FiberRoute", "MetalRoute", "Group", "Grid", "FocusingBeam",
-                "OpticalTable", "Breadboard", "Baseplate", "OpticalPost", "PlatformMount", "TranslationStage", "RotationStage"}
+        skip = {"Beam", "Route", "WaveguideRoute", "FiberRoute", "MetalRoute", "Group", "Assembly", "Grid",
+                "FocusingBeam", "OpticalTable", "Breadboard", "Baseplate", "OpticalPost", "PlatformMount",
+                "TranslationStage", "RotationStage"}
         has_chip = has_bench = False
         for n in self.scene.walk():
             ct = getattr(n, "component_type", "")
@@ -2876,11 +2915,13 @@ function addLabel(parent, text) {{
   parent.add(label);
 }}
 
-function liftToTable(mesh, targetY = 0) {{
+function liftToTable(mesh, targetY = 0, baseY = Infinity) {{
   if (!liftMeshesToTable) return;
   const bounds = new THREE.Box3().setFromObject(mesh);
   if (!Number.isFinite(bounds.min.y)) return;
-  if (bounds.min.y < targetY) mesh.position.y += targetY - bounds.min.y;
+  // a part that names its base (a tube that runs at the heights of its path) stands that base on the table top
+  const bottom = Math.min(bounds.min.y, baseY);
+  if (bottom < targetY) mesh.position.y += targetY - bottom;
 }}
 
 // All scene content is built into a single group so the editor can rebuild it
@@ -3110,14 +3151,14 @@ function odBuildAll(data) {{
       // Ports remain in scene data for connections, without visible marker spheres.
     }} else {{
       if (item.zScale) mesh.scale.y *= CHIP_Z;
-      liftToTable(mesh, item.board ? 0 : BOARD_TOP);
+      liftToTable(mesh, item.board ? 0 : BOARD_TOP, item.geometry.base_y);
       anchor.position.set(...item.position);
       if (CHIP_LIFT > 0 && item.chip) anchor.position.y += CHIP_LIFT;
     }}
     if (item.localScale) anchor.scale.set(...item.localScale);
     anchor.userData.odSid = item.sid;
     anchor.userData.componentId = item.componentId;
-    anchor.userData.movable = true;
+    anchor.userData.movable = !item.inner;   // an assembly's inner part moves with the assembly's pivot
     if (item.componentId) window.__odPickables.push(anchor);
     if (item.componentId && stackGroup) window.__odPickables.push(stackGroup);   // after the anchor: the gizmo's pick
     scene.add(anchor);
@@ -3284,6 +3325,16 @@ function odBuildAll(data) {{
     if (item.componentId) window.__odPickables.push(linkGroup);
     scene.add(linkGroup);
     if (item.chip) {{ linkGroup.updateMatrixWorld(true); window.__odChipBox.expandByObject(linkGroup); }}
+  }} else if (item.type === 'pivot') {{
+    // an assembly in the editor: an empty frame at its place and turn. The gizmo attaches to it, and the bridge
+    // moves the inner parts, links and stacks with its id with it, so a move or a turn changes the assembly
+    const pivot = new THREE.Group();
+    pivot.position.set(item.position[0], BEAM_PLANE + (item.position[1] || 0), item.position[2]);
+    pivot.rotation.set(...item.rotation);
+    pivot.userData.componentId = item.componentId;
+    pivot.userData.movable = true;
+    window.__odPickables.push(pivot);
+    scene.add(pivot);
   }} else if (item.type === 'external_model' && item.geometry) {{
     const geo = item.geometry;
     const addFallback = () => {{

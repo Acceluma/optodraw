@@ -186,9 +186,11 @@ def place_mesh(item: dict, k: PageConstants, catalog: dict, out: SolidSet) -> li
             # the page measures the mesh before its anchor has a world matrix: the box is in the mesh's parent frame
             lifted = tree_box(root, np.eye(4), sid)
             floor = 0.0 if item.get("board") else _board_top(k)
-            if lifted is not None and lifted[0][1] < floor:
+            # a part that names its base (a tube along its path) stands that base on the table top, as on the page
+            bottom = None if lifted is None else min(float(lifted[0][1]), float(root.get("base_y", math.inf)))
+            if bottom is not None and bottom < floor:
                 rx, ry, rz = root.get("position") or (0.0, 0.0, 0.0)
-                root["position"] = [rx, ry + (floor - lifted[0][1]), rz]
+                root["position"] = [rx, ry + (floor - bottom), rz]
         if k.chip_lift > 0 and item.get("chip"):
             y += k.chip_lift
     boxes = []

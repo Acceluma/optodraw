@@ -226,7 +226,7 @@ class Scene:
                     xs.append(x)
                     ys.append(y)
                 continue
-            if not ctype or ctype in {"Grid", "Group"}:
+            if not ctype or ctype in {"Grid", "Group", "Assembly"}:
                 continue
             if hasattr(node, "resolve_points"):           # a beam or a route: the light counts where it runs
                 try:

@@ -32,7 +32,8 @@ LABEL_SIZE = 7.0                 # label font size, SVG points
 LABEL_HEIGHT = LABEL_SIZE * 1.5  # the room a label takes under (or over) its symbol
 _ROUTE_TYPES = {"Route", "WaveguideRoute", "FiberRoute", "MetalRoute"}
 # Containers, and the surfaces that parts stand on: a schematic shows the signal chain.
-_NOT_IN_A_SCHEMATIC = {"Scene", "Group", "Grid", "ChipSubstrate", "OpticalTable", "Breadboard", "Baseplate"} | ANNOTATION_TYPES
+_NOT_IN_A_SCHEMATIC = {"Scene", "Group", "Assembly", "Grid", "ChipSubstrate", "OpticalTable", "Breadboard",
+                       "Baseplate"} | ANNOTATION_TYPES
 # A 2D annotation: the schematic places parts by their links, so it keeps one only when a link reaches it.
 _ANNOTATIONS = {"SignalArrow"}
 _PADS = {"ElectricalPad", "HeaterPad"}      # square: a pad may turn to face the contact it serves
@@ -137,7 +138,7 @@ def _named_port(part: Any, *, leaving: bool, toward: Any = None) -> str:
 
 def _edges(scene: Any, parts: list[Any]) -> tuple[list[_Edge], int]:
     from optodraw.core.beam import Beam, FocusingBeam
-    from optodraw.core.component import Component
+    from optodraw.core.component import Component, port_owner
 
     index = {id(node): position for position, node in enumerate(parts)}
     edges, unresolved = [], 0
@@ -145,20 +146,23 @@ def _edges(scene: Any, parts: list[Any]) -> tuple[list[_Edge], int]:
     foci: dict[tuple[float, float], list[Any]] = {}   # a focus in the air: the cone that ends there, the one that starts
     for node in scene.walk():
         if getattr(node, "component_type", "") in _ROUTE_TYPES:
-            start = index.get(id(getattr(node, "start_component", None)))
-            end = index.get(id(getattr(node, "end_component", None)))
+            # an end on a port an assembly shows is an end on the inner part that has the port
+            start_part, start_port = port_owner(getattr(node, "start_component", None),
+                                                str(getattr(node, "start_port", "")))
+            end_part, end_port = port_owner(getattr(node, "end_component", None), str(getattr(node, "end_port", "")))
+            start, end = index.get(id(start_part)), index.get(id(end_part))
             if start is None or end is None:
-                if getattr(node, "start_component", None) is not None or getattr(node, "end_component", None) is not None:
+                if start_part is not None or end_part is not None:
                     unresolved += 1
                 continue
-            edges.append((start, str(getattr(node, "start_port", "")), end,
-                          str(getattr(node, "end_port", "")), str(getattr(node, "kind", "waveguide"))))
+            edges.append((start, start_port, end, end_port, str(getattr(node, "kind", "waveguide"))))
         elif isinstance(node, (Beam, FocusingBeam)):
             anchors = node.anchors if isinstance(node, Beam) else (node.anchor1, node.anchor2)
             stops = []
             for anchor in anchors:
                 if isinstance(anchor, (tuple, list)) and len(anchor) == 2 and isinstance(anchor[0], Component):
-                    stops.append((index.get(id(anchor[0])), str(anchor[1])))
+                    part, port = port_owner(anchor[0], str(anchor[1]))
+                    stops.append((index.get(id(part)), port))
                 elif isinstance(anchor, Component):
                     stops.append((index.get(id(anchor)), ""))
             if not stops and anchors and all(_is_point(anchor) for anchor in anchors):

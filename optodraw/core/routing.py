@@ -15,7 +15,7 @@ import math
 from dataclasses import field
 from typing import Any, Iterable, Sequence
 
-from optodraw.core.component import Component
+from optodraw.core.component import Component, port_owner
 from optodraw.core.ports import Port
 from optodraw.core.transform import Transform, Vec3, as_vec3 as _as_vec3
 
@@ -819,10 +819,10 @@ def _nudge_backbone_clear(points: list[Vec3], boxes: list, margin: float = 2.0) 
 
 
 # Structural furniture a link is expected to run over, plus everything that is
-# not a solid part in the first place.
+# not a solid part in the first place (an assembly's inner parts are the solids).
 _TRANSPARENT_TO_ROUTES = frozenset({
     "Route", "WaveguideRoute", "FiberRoute", "MetalRoute", "Beam", "FocusingBeam",
-    "Group", "Grid", "OpticalTable", "Breadboard", "Baseplate", "ChipSubstrate",
+    "Group", "Assembly", "Grid", "OpticalTable", "Breadboard", "Baseplate", "ChipSubstrate",
     "OpticalPost", "PlatformMount",
 })
 
@@ -1370,12 +1370,15 @@ def route_ports(
     """
     start, start_component, start_port = _resolve_port_endpoint(port1)
     end, end_component, end_port = _resolve_port_endpoint(port2)
+    # the route keeps the ends it was given; it reaches, and goes round, the parts that carry their ports: a port an
+    # assembly shows is on one of its inner parts
+    start_part, end_part = port_owner(start_component, start_port)[0], port_owner(end_component, end_port)[0]
     true_end = end.center
     end = _snap_near_collinear(start, end, tolerance=snap_tolerance)
     snapped = (end.center - true_end).length() > 1e-9
     if kind == "wirebond":                   # an arc from pad to pad: it is not routed round parts or smoothed
         path_type, smooth, width = "wirebond", False, WireBond.WIDTH if width is None else width
-    cable = bench_cable(kind, start_component, end_component)
+    cable = bench_cable(kind, start_part, end_part)
     if cable:
         width = CABLE_WIDTH if width is None and width2 is None else width
         color = color or CABLE_COLOR
@@ -1398,8 +1401,8 @@ def route_ports(
         route_width2 = None
     route_backend = "local"
     route_bend_radius = bend_radius
-    cabled = (_cable_path(start, end, start_component, end_component)
-              if cable and any(map(_on_bench, (start_component, end_component))) and steps is None
+    cabled = (_cable_path(start, end, start_part, end_part)
+              if cable and any(map(_on_bench, (start_part, end_part))) and steps is None
               and path_type in {"manhattan", "L"} else None)
     if cabled is not None:
         backbone = cabled
@@ -1445,7 +1448,7 @@ def route_ports(
 
     # Routes must not run OVER the devices they connect (their port-hull boxes).
     boxes = []
-    for comp in (start_component, end_component):
+    for comp in (start_part, end_part):
         if comp is None:
             continue
         box = _port_hull_box(comp)
@@ -1462,7 +1465,7 @@ def route_ports(
 
     # ... and they must not run over the parts they merely pass either.
     if cabled is None and steps is None and path_type in {"manhattan", "straight", "L"}:
-        obstacles = _obstacle_boxes(start_component, end_component)
+        obstacles = _obstacle_boxes(start_part, end_part)
         if obstacles and path_type != "smooth" and _backbone_crosses_boxes(backbone, obstacles, clear_of_ends=0.0):
             backbone = _manhattanize(_detour_around_boxes(backbone, obstacles))
 

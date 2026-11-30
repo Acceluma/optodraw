@@ -479,7 +479,7 @@ def scene_to_glb_with_report(scene: Any, *, strict: bool = False) -> tuple[bytes
                 tscene.add_geometry(mesh, node_name=f"{getattr(node, '_id', '') or ctype}_{i}")
                 count += 1
             continue
-        if ctype in {"Grid", "Group"}:
+        if ctype in {"Grid", "Group", "Assembly"}:
             detail = f"{label} ({ctype or type(node).__name__})"
             if strict:
                 raise UnsupportedGeometryError(f"glb: skipped {detail}")
