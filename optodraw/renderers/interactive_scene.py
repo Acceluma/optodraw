@@ -40,8 +40,8 @@ def _threejs_visible_nodes(scene) -> list[Component]:
             nodes.append(node)
             return
 
-        geo = node.geometry_3d()
-        if not geo:
+        # a GDS part always draws (its chip, its polygons or its footprint box): no geometry_3d, slow on a large chip
+        if not hasattr(node, "chip_record_3d") and not node.geometry_3d():
             return
         nodes.append(node)
 

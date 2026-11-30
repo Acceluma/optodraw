@@ -21,6 +21,9 @@ const MATTE_ROUGHNESS = 0.75;
 const MIN_DISTANCE = 0.08;
 const LIGHTNESS_WEIGHT = 0.3; // two colours of one hue that differ only in lightness count as close
 const BODY_OPACITY = { substrate: 0.3, box: 0.16, cladding: 0.1 };
+// A layer at least this opaque writes depth, so it hides what is behind it (a mostly solid layer); a fainter one, and
+// every body (BODY_OPACITY), is see-through.
+const SOLID_OPACITY = 0.5;
 // 16 colours round the hue circle, light and dark in turn, at least 0.1 apart by colorDistance and at least 0.1
 // from white and from either page background, none a grey
 export const DISTINCT_PALETTE = ["#ff95bf", "#9f253a", "#ff8a60", "#755035", "#fab52a", "#858000", "#9adf70",
@@ -534,7 +537,7 @@ function layerMaterial(spec, materials, planes, look) {
     roughness: matte ? MATTE_ROUGHNESS : preset.roughness ?? 0.6,
     opacity,
     transparent: opacity < 1,
-    depthWrite: opacity >= 1, // a see-through layer must not hide the layers behind it
+    depthWrite: opacity >= SOLID_OPACITY, // a see-through layer must not hide the layers behind it
     side: THREE.DoubleSide, // a mirrored placement turns its faces round
     flatShading: true, // the shader makes the face normal, so the geometry holds no normals
     clippingPlanes: planes,

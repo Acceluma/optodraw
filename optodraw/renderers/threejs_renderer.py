@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 
+import hashlib
 import html as _html
 import json
 import math
@@ -100,6 +101,201 @@ _GTAO_LOG_DEPTH_JS = r"""
       gtao.blendIntensity = 0.85;
       composer.addPass(gtao);
       window.__odGTAO = gtao;"""
+
+# The GDS parts that the chip engine draws (GDSModel.chip_record_3d). #od-chips holds each file's overview pack once,
+# as base64. Each part has a holder, its frame (file microns to the part's own frame, three z = -y), that receives the
+# part's own meshes from buildChip. Before the first build of the scene every chip is built, so the scene then
+# builds, fits its camera, lights and captures as it did with the polygons. A rebuild takes the holder of a part
+# whose record did not change. A part whose record changed fills its new holder when its build ends, and the scene
+# then builds again round it, as the first build did. The photoreal render takes every chip in the "materials" look.
+_CHIP_PARTS_JS = r"""
+const odChipPacks = JSON.parse(document.getElementById('od-chips').textContent);   // key: base64, then its ChipData
+document.getElementById('od-chips').remove();
+const odChipList = [];     // {json, geo, label, holder, gen, done, stop, ready}: the holders, built or building
+let odChipGen = 0;         // the build of the scene that takes holders now
+let odChipLook = null;     // the look every chip builds in: null for its record's own (the preview), or "materials"
+let odChipItems = null;    // the items of the last rebuild, and the light it was given (the editor sends it later):
+let odChipLight = { light: undefined, pending: false };   // a chip filled after a rebuild builds the scene with them
+let odChipSelected = null; // the part the editor highlights: it takes the highlight again on its new meshes
+window.addEventListener('message', (e) => {
+  const d = e.data || {};
+  if (d.type === 'optodraw-highlight') odChipSelected = d.id || null;
+  else if (d.type === 'optodraw-rebuild' || d.type === 'optodraw-light') odChipLight = { light: d.light || null, pending: !!d.pending };
+});
+function odChipData(key) {
+  let data = odChipPacks[key];
+  if (typeof data === 'string') {
+    const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) : Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    data = odChipPacks[key] = readPack(bytes);
+  }
+  return data;
+}
+// the preview's colours as the chip viewer gives them (chip3d.js distinctStack): every layer with a height, hidden
+// ones too, in the stack's key order, keeps its own colour where distinctColors allows
+function odDistinctStack(stack) {
+  const drawn = Object.keys(stack.layers).filter((key) => Number.isFinite(stack.layers[key].zmin)
+                                                         && Number.isFinite(stack.layers[key].thickness));
+  const colors = distinctColors(drawn.map((key) => stack.layers[key]));
+  const layers = { ...stack.layers };
+  drawn.forEach((key, i) => { layers[key] = { ...layers[key], color: colors[i] }; });
+  return { ...stack, layers };
+}
+function odChipDispose(root) {           // a highlighted mesh gets its own material back first, and both go
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  for (const mesh of meshes) {
+    odHighlightMaterial(mesh, false);
+    mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose();
+  }
+}
+function odChipHighlight() {             // the bridge highlights the selected part's meshes again
+  if (odChipSelected) window.postMessage({ type: 'optodraw-highlight', id: odChipSelected }, '*');
+}
+// The chip of a holder in the page's look, in place of the meshes it holds; a newer build of the holder stops it
+function odChipBuild(entry) {
+  const { geo, label, holder } = entry;
+  entry.stop.abort();
+  const stop = entry.stop = new AbortController();
+  entry.done = false;
+  const look = odChipLook || geo.look;
+  const stack = look === 'distinct' ? odDistinctStack(geo.stack) : geo.stack;
+  const hidden = new Set(Object.keys(stack.layers).filter((key) => stack.layers[key].visible === false));
+  entry.ready = Promise.resolve()
+    .then(() => {
+      const data = odChipData(geo.chip);
+      if (data.overBudget && !holder.userData.odChip.overBudget) {
+        holder.userData.odChip.overBudget = true;
+        console.warn((label || 'a GDS part') + ': its chip pack is over the triangle budget; the page draws all '
+                     + triangleCount(data, stack, { hidden }).toLocaleString('en-US') + ' triangles');
+      }
+      return buildChip(data, stack, { zScale: geo.z_scale, hidden, look, signal: stop.signal });
+    })
+    .then((chip) => {
+      if (stop.signal.aborted) return odChipDispose(chip);
+      entry.done = true;
+      chip.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });   // as every mesh
+      liftToTable(chip, BOARD_TOP);    // as the polygons were lifted, before they had a parent
+      for (const old of [...holder.children]) odChipDispose(old);
+      holder.add(chip);
+      holder.userData.odChip.look = look;
+    }, (err) => {
+      if (stop.signal.aborted) return;
+      entry.done = true;
+      const message = (label ? label + ': ' : '') + 'the 3D chip did not build: ' + ((err && err.message) || err);
+      holder.userData.odChip.error = message;
+      if (OD_CAPTURE) throw new Error(message);   // the capture ends with the message, not with a picture short of a part
+      reportError(new Error(message));            // and the rest of the scene draws
+    });
+  return entry.ready;
+}
+function odNewChip(geo, label) {
+  const t = geo.transform, s = t.scale;
+  const holder = new THREE.Group();
+  holder.scale.set(s, 1, s);
+  holder.position.set(-t.origin[0] * s - t.shift[0], 0, t.origin[1] * s + t.shift[1]);
+  holder.userData.odChip = { look: null, error: null, overBudget: false };
+  const entry = { json: JSON.stringify(geo), geo, label, holder, gen: -1, done: false, stop: new AbortController() };
+  odChipList.push(entry);
+  if (geo.chip in odChipPacks) odChipBuild(entry);
+  else {                                  // a part the editor added from a file this page lacks: the server's page has it
+    location.reload();
+    entry.ready = Promise.resolve();
+  }
+  return entry;
+}
+function odChipGroup(geo, label) {       // the 'chip' shape: the part's own holder, never a cached template
+  const json = JSON.stringify(geo);
+  let entry = odChipList.find((c) => c.gen !== odChipGen && c.json === json);
+  if (!entry) (entry = odNewChip(geo, label)).ready.then(odChipsRefit);
+  entry.gen = odChipGen;
+  return entry.holder;
+}
+async function odChipsPrepare(data) {
+  const parts = odExpandSceneData(data).filter((item) => item.geometry && item.geometry.shape === 'chip');
+  await Promise.all(parts.map((item) => odNewChip(item.geometry, item.label).ready));
+}
+function odChipsBefore(data) {           // a rebuild: the holders leave the old scene undisposed, for the new one to take
+  odChipItems = data;
+  odChipGen++;
+  for (const entry of odChipList) entry.holder.removeFromParent();
+}
+function odChipsAfter() {                // and those it did not take go
+  for (const entry of odChipList.filter((c) => c.gen !== odChipGen)) {
+    entry.stop.abort();
+    odChipDispose(entry.holder);
+    odChipList.splice(odChipList.indexOf(entry), 1);
+  }
+  odChipsSettled();
+}
+// A chip filled after its rebuild: once every chip is in, the scene builds again round them with the same items and
+// light, as the first build did after its chips (the die, a cable's climb and the light read the chip's box).
+function odChipsRefit() {
+  if (!odChipItems || odChipList.some((c) => !c.done)) return;
+  odRebuild(odChipItems, odChipLight.light, odChipLight.pending);
+  odChipHighlight();
+}
+// The look of every chip: "materials" while the photoreal render runs or shows (a render takes the stack's
+// materials), null (each record's own, the preview) after it. Each part keeps its holder, so its frame and selection.
+async function odChipsLook(look) {
+  if (odChipLook === look) return;
+  odChipLook = look;
+  await Promise.all(odChipList.map(odChipBuild));
+  odChipHighlight();
+  odChipsSettled();
+}
+// The chips' instanced meshes as plain ones while a GLB is written (an instanced GLB needs an extension that many
+// tools do not read): each gives its place to one mesh, in its material, with every copy's matrix in its positions,
+// so the picture stays the same. Returns the function that puts the instanced meshes back.
+function odChipsFlatten() {
+  const swaps = [], matrix = new THREE.Matrix4(), v = new THREE.Vector3();
+  for (const entry of odChipList) entry.holder.traverse((o) => { if (o.isInstancedMesh) swaps.push(o); });
+  const flats = swaps.map((mesh) => {
+    const source = mesh.geometry.attributes.position, n = source.count, out = new Float32Array(3 * n * mesh.count);
+    for (let c = 0; c < mesh.count; c++) {
+      mesh.getMatrixAt(c, matrix);
+      for (let i = 0; i < n; i++) v.fromBufferAttribute(source, i).applyMatrix4(matrix).toArray(out, 3 * (c * n + i));
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    const flat = new THREE.Mesh(geometry, mesh.material), parent = mesh.parent;
+    flat.position.copy(mesh.position); flat.quaternion.copy(mesh.quaternion); flat.scale.copy(mesh.scale);
+    flat.userData = { ...mesh.userData };
+    parent.remove(mesh); parent.add(flat);
+    return { mesh, flat, parent };
+  });
+  return () => {
+    for (const { mesh, flat, parent } of flats) { parent.remove(flat); parent.add(mesh); flat.geometry.dispose(); }
+  };
+}
+// Once every chip is built: #od-chip-info, per chip part in the scene's order, each layer's box in the part's own
+// frame (the anchor's, with GDS axes: x and y in the plan, z up), each mesh's depthWrite, the meshes, the instanced
+// meshes, the look and overBudget. It is the signal a check waits for.
+function odChipsSettled() {
+  if (odChipList.some((c) => !c.done)) return;
+  const parts = [];
+  for (const anchor of odContent.children) {
+    const holder = anchor.children.find((o) => o.userData.odChip);
+    if (!holder) continue;
+    anchor.updateMatrixWorld(true);
+    const inverse = anchor.matrixWorld.clone().invert(), boxes = {}, meshes = [];
+    holder.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    for (const mesh of meshes) {
+      const box = (mesh.isInstancedMesh ? mesh.boundingBox : mesh.geometry.boundingBox).clone()
+        .applyMatrix4(inverse.clone().multiply(mesh.matrixWorld));
+      boxes[mesh.userData.key] = boxes[mesh.userData.key] ? boxes[mesh.userData.key].union(box) : box;
+    }
+    const layers = {};
+    for (const [key, b] of Object.entries(boxes)) layers[key] = [b.min.x, -b.max.z, b.min.y, b.max.x, -b.min.z, b.max.y];
+    const own = holder.userData.odChip;
+    parts.push({ part: anchor.userData.odSid, look: own.look, error: own.error, overBudget: own.overBudget, layers,
+                 meshes: meshes.length, instanced: meshes.filter((m) => m.isInstancedMesh).length,
+                 depthWrite: meshes.map((m) => m.material.depthWrite) });
+  }
+  document.getElementById('od-chip-info').value = JSON.stringify(parts);
+}
+"""
+# An editable page with no chip part: a GDS part added in the editor brings a file it lacks; the server's page has it.
+_CHIP_RELOAD_JS = "function odChipGroup() { location.reload(); return new THREE.Group(); }\n"
 
 # Camera preset names are kept in lockstep with the Blender pipeline so that
 # scene metadata, docs, and tests can refer to the same canonical labels.
@@ -296,6 +492,8 @@ class ThreeJsRenderer:
         self.beam_height = max(4.0, min(float(kwargs.get("beam_height", BEAM_HEIGHT)), 60.0))
         self._heights = BeamHeights()  # filled per render: the height of each run between periscopes
         self._sids: dict[int, str] = {}  # filled per render: the engine's id of each part
+        # filled per render: the overview pack of each chip record's key, None when GDS parts are their polygons
+        self._chips: dict[str, bytes] | None = None
         # Schematic chip parts are drawn taller in 3D: silicon 0.55 high under parts 20 to 400 long read
         # flat. None means automatic (see _chip_height); true-size parts and GDS models keep their heights.
         scale = kwargs.get("chip_height_scale")
@@ -427,7 +625,8 @@ class ThreeJsRenderer:
         from optodraw.renderers.offline_assets import bundle_offline_assets, rewrite_html_offline
 
         want_offline = self.offline if offline is None else offline
-        scene_data = self._collect_scene_data()
+        # the studio renderer draws the page's own meshes: a studio capture keeps a GDS part's polygons
+        scene_data = self._collect_scene_data(chips=(self.capture or {}).get("engine") != "studio")
         html = self._build_html(scene_data)
         if filename:
             Path(filename).write_text(html, encoding="utf-8")
@@ -441,8 +640,12 @@ class ThreeJsRenderer:
             raise ValueError("offline=True needs a filename to place the assets beside")
         return html
 
-    def _collect_scene_data(self) -> list[dict]:
-        """Walk the scene graph and collect 3D geometry data."""
+    def _collect_scene_data(self, *, chips: bool | None = None) -> list[dict]:
+        """Walk the scene graph and collect 3D geometry data. With ``chips`` (by default when the page is no
+        capture), a GDS part that the chip engine can draw is one ``chip`` record (``GDSModel.chip_record_3d``) that
+        names its file by a key, and ``_build_html`` embeds each file once; without, it is ``geometry_3d``, as every
+        reader of this data outside the page's own drawing needs (the vector view, a figure's 3D view, the studio)."""
+        self._chips = {} if (self.capture is None if chips is None else chips) else None
         # a periscope and the parts after it share one beam height: either side sets it, the other follows
         nodes = list(self.scene.walk())
         self._heights = link_beam_heights(
@@ -841,7 +1044,24 @@ class ThreeJsRenderer:
             entry["width"] = max(node.width1, node.width2)
             entry["anchorSids"] = self._anchor_sids([node.anchor1, node.anchor2])
         else:
-            geo = self._geometry_3d(node)
+            chips = self._chips
+            record = node.chip_record_3d() if chips is not None and hasattr(node, "chip_record_3d") else None
+            if record:              # and no geometry_3d: on a large chip that is seconds of Python
+                from optodraw.gds.chip_pack import chip_packs
+
+                path, cell = Path(record.pop("source")).resolve(), record.pop("cell")
+                stat = path.stat()  # the key changes with the file: a rebuild after the file changed asks for a new pack
+                key = hashlib.sha256(json.dumps([path.as_posix(), cell, stat.st_mtime_ns, stat.st_size])
+                                     .encode("utf-8")).hexdigest()[:16]
+                try:
+                    chips[key] = chip_packs(path, cell=cell)["overview"]
+                    record["chip"] = key
+                except Exception as error:      # a pack that cannot be built leaves the part its polygons
+                    first = (str(error).splitlines() or [type(error).__name__])[0]
+                    warnings.warn(f"{path.name}: no chip pack, so the 3D page draws its polygons: {first}",
+                                  RuntimeWarning, stacklevel=2)
+                    record = None
+            geo = record or self._geometry_3d(node)
             if not geo:
                 return
             if geo.get("shape") == "external_model":
@@ -929,6 +1149,8 @@ class ThreeJsRenderer:
     ) -> str:
         glb_handler = ""
         if geometry_exportable:
+            flat, unflat = ("  const unflatten = odChipsFlatten();   // the chips as plain meshes in the file\n",
+                            " unflatten();") if self._chips else ("", "")
             glb_handler = """
 function downloadGlb() {
   if (window.odLight) window.odLight.control('tour', false);   // the tour's see-through copies never reach a file
@@ -937,7 +1159,7 @@ function downloadGlb() {
   const light = window.odLight;
   const wasEnabled = light ? light.state.enabled : false;
   if (light && light.state.group) { light.state.enabled = false; light.state.group.visible = false; }
-  const release = () => { if (light) light.state.enabled = wasEnabled; };
+""" + flat + """  const release = () => { if (light) light.state.enabled = wasEnabled;""" + unflat + """ };
   exporter.parse(
     scene,
     (arrayBuffer) => {
@@ -1166,6 +1388,23 @@ if (_tableColorInput) {{
     def _build_html(self, scene_data: list[dict]) -> str:
         k = self.page_constants(scene_data)
         data_json = "odExpandSceneData(" + _json_script_safe(pack_scene_data(scene_data, copy_records=False), default=str) + ")"
+        # the GDS parts of _collect_scene_data's chip records: each file's overview pack once, the engine in the
+        # import map (its "three" and three/addons imports resolve to the page's own modules, CDN or offline)
+        chip_blocks = chip_map = chip_import = chip_before = chip_after = ""
+        chip_js, first_build = (_CHIP_RELOAD_JS if self.editable else ""), "odBuildAll(sceneData);"
+        if self._chips:
+            from optodraw.gds.chip_view import _CHIP3D, _base64, _module_url, _script_json
+
+            packs = {key: _base64(data) for key, data in self._chips.items()}
+            module = _module_url(_CHIP3D.read_text(encoding="utf-8"))
+            chip_blocks = (f'<script type="application/json" id="od-chips">{_script_json(packs)}</script>\n'
+                           '<textarea id="od-chip-info" style="display:none"></textarea>\n')
+            chip_map = f',\n    "optodraw/chip3d": "{module}"'
+            chip_import = "\nimport { readPack, buildChip, distinctColors, triangleCount } from 'optodraw/chip3d';"
+            chip_js = _CHIP_PARTS_JS
+            first_build = "await odChipsPrepare(sceneData);\nodBuildAll(sceneData);\nodChipsSettled();"
+            chip_before, chip_after = "  odChipsBefore(data);\n", "  odChipsAfter();\n"
+        chip_case = "  if (geo.shape === 'chip') return odChipGroup(geo, label);\n" if chip_js else ""
         material_json = _json_script_safe(self._resolved_material_catalog())
         from optodraw.figure.inset import views_note
 
@@ -1313,6 +1552,10 @@ if (_tableColorInput) {{
           geometry_exportable,
           use_postprocessing=self.postprocessing,
         ) if show_controls else ""
+        # the photoreal render takes every chip in the "materials" look, and the preview's look comes back after it
+        render_chips, preview_chips = ((
+            "    await odChipsLook('materials');\n    if (gen !== odPT.gen) return;\n",
+            "  odChipsLook(null);\n") if self._chips else ("", ""))
         path_tracer_js = """
 // --- Photoreal render: the studio renderer (CPU workers), the image render_3d_image saves ---
 const odPT = { active: false, busy: false, gen: 0, url: null };
@@ -1346,7 +1589,7 @@ async function odStartRender() {
   setLabels(false);                        // labels are never baked into a saved render
   _ptShow('Rendering… 0%', false);
   try {
-    const url = await odStudio.render(THREE, scene, camera, odStudioOptions(renderer.domElement.width, renderer.domElement.height, {
+""" + render_chips + """    const url = await odStudio.render(THREE, scene, camera, odStudioOptions(renderer.domElement.width, renderer.domElement.height, {
       onProgress: (done, total) => {
         if (gen === odPT.gen && _renderStatus) _renderStatus.textContent = 'Rendering… ' + Math.floor((100 * done) / total) + '%';
       },
@@ -1367,7 +1610,7 @@ function odExitRender() {
   odPT.gen++; odPT.busy = false; odPT.active = false; odPT.url = null;
   if (_renderImage) _renderImage.style.display = 'none';
   _ptHide();
-}
+""" + preview_chips + """}
 function odSaveRender() {
   if (!odPT.url) return;
   const baseName = (document.title || 'optodraw-scene').replace(/ [|] .*$/, '');
@@ -1520,19 +1763,19 @@ document.getElementById('btn-fullscreen')?.addEventListener('click', odToggleFul
 <body{body_attrs}>
 {info_html}
 {note_html}{toolbar_html}{legend_html}
-
+{chip_blocks}
 <script type="importmap">
 {{
   "imports": {{
     "three": "{THREEJS_CDN}/build/three.module.js",
     "three/addons/": "{THREEJS_CDN}/examples/jsm/",
-    "three/examples/jsm/": "{THREEJS_CDN}/examples/jsm/"
+    "three/examples/jsm/": "{THREEJS_CDN}/examples/jsm/"{chip_map}
   }}
 }}
 </script>
 
 <script type="module">
-import * as THREE from 'three';
+import * as THREE from 'three';{chip_import}
 import {{ OrbitControls }} from 'three/addons/controls/OrbitControls.js';
 import {{ RoomEnvironment }} from 'three/addons/environments/RoomEnvironment.js';
 import {{ GLTFLoader }} from 'three/addons/loaders/GLTFLoader.js';
@@ -2077,9 +2320,9 @@ function odHolePlateTexture(t) {{
 }}
 
 {_js("user_parts.js")}
-
-function makeGeometry(geo) {{
-  return odSharedGeometry(geo, makeGeometryTemplate);
+{chip_js}
+function makeGeometry(geo, label) {{
+{chip_case}  return odSharedGeometry(geo, makeGeometryTemplate);
 }}
 
 function makeGeometryTemplate(geo) {{
@@ -2445,7 +2688,7 @@ function odBuildAll(data) {{
   window.__odPickables = [];
   for (const item of data) {{
   if (item.type === 'mesh' && item.geometry) {{
-    const mesh = makeGeometry(item.geometry);
+    const mesh = makeGeometry(item.geometry, item.label);
     // Measure the geometry BEFORE parenting it: Box3.setFromObject reports WORLD
     // bounds, so once the anchor is positioned this same call returns world
     // coordinates and adding the position again throws the post across the table.
@@ -2709,7 +2952,7 @@ function odNote(data) {{
   note.textContent = [layers, odViewsNote].filter(Boolean).join(' ');
   note.hidden = !note.textContent;
 }}
-odBuildAll(sceneData);
+{first_build}
 // now that the real device meshes exist, refit the on-chip die to their true footprint
 if ({str(k.show_grid).lower()}) odBuildOnChipBase(MIXED ? window.__odChipBox : new THREE.Box3().setFromObject(odContent));
 // frame the camera on the real meshes (their bounding sphere), not on the parts' centres
@@ -2776,14 +3019,14 @@ function odPoseForBox(box, corners, dir, fill) {{
 }}
 odFrameToContent(0.8);
 function odRebuild(data, light, pending) {{
-  odContent.traverse((o) => {{
+{chip_before}  odContent.traverse((o) => {{
     if (o.geometry) o.geometry.dispose();
     if (o.material) {{ (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); }}
   }});
   odContent.clear();
   window.__odChipBox = new THREE.Box3();
   odBuildAll(data);
-  if ({str(k.show_grid).lower()}) odBuildOnChipBase(MIXED ? window.__odChipBox : new THREE.Box3().setFromObject(odContent));
+{chip_after}  if ({str(k.show_grid).lower()}) odBuildOnChipBase(MIXED ? window.__odChipBox : new THREE.Box3().setFromObject(odContent));
   // the editor sends a fresh payload while the light is on, else null (no light; pending: the light comes later and
   // stays on meanwhile); a call without one keeps the page's
   if (window.odLight) window.odLight.build(light === undefined ? window.__odLightData : light, data, pending);
