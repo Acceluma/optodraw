@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from optodraw.animation import AnimationTimeline
+    from optodraw.assembly import Assembly
 
 from optodraw.core.beam import DEFAULT_BEAM_STYLE, BeamStyle
 from optodraw.core.component import ANNOTATION_TYPES, Component, Group
@@ -101,7 +102,8 @@ class Scene:
 
     def add(self, component: Component, on: tuple | None = None) -> Component:
         """Add a component to the scene root. ``on=(table, col, row)`` puts the axis of its post on that hole of the
-        table (``OpticalTable.hole``), at the part's angle; a part with no post puts its centre there."""
+        table (``OpticalTable.hole``), at the part's angle; a part with no post puts its centre there. An assembly,
+        also one inside a group, brings its inner beams and routes, owned by it."""
 
         if on is not None:
             from optodraw.hardware.stack import post_offset
@@ -110,7 +112,29 @@ class Scene:
             hx, hy = table.hole(col, row)
             dx, dy = post_offset(component) or (0.0, 0.0)
             component.transform.position = Vec3(hx - dx, hy - dy, component.transform.position.z)
-        return self.root.add(component)
+        added = self.root.add(component)
+        if isinstance(component, Group):
+            from optodraw.assembly import add_links
+
+            add_links(self, component)
+        return added
+
+    def remove(self, component: Component) -> None:
+        """Take ``component`` out of the scene, with the beams and routes that it, or an assembly in it, brought."""
+
+        parent = component._parent or self.root
+        parent.children = [node for node in parent.children if node is not component]
+        component._parent = None
+        gone = {id(node) for node in [component, *(component.walk() if isinstance(component, Group) else ())]}
+        self.root.children = [node for node in self.root.children if id(getattr(node, "owner", None)) not in gone]
+
+    def as_part(self, name: str, ports: dict[str, tuple[str, str]] | None = None) -> Assembly:
+        """This scene as one part to place in another scene: see :class:`~optodraw.assembly.Assembly`. ``ports`` maps
+        a shown name to an inner ``(part id, port name)``; with None, the inner ports that nothing inside uses show."""
+
+        from optodraw.assembly import Assembly
+
+        return Assembly(self, ports=ports, name=name)
 
     def group(self, label: str = "", **kwargs) -> Group:
         """Create and add a new group."""

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from optodraw.assembly import Assembly, read_assemblies, refuse_hidden_ports
 from optodraw.core.beam import DEFAULT_BEAM_STYLE, Beam, BeamStyle, FocusingBeam
 from optodraw.core.component import Component, Group
 from optodraw.core.routing import FiberRoute, Route, WaveguideRoute, WireBond
@@ -175,6 +177,8 @@ def _assign_component_ids(scene: Scene) -> dict[int, str]:
     assigned: dict[int, str] = {}
 
     for node in scene.walk():
+        if id(node) in refs:                      # an inner part of an assembly: named with its use, below
+            continue
         if node.component_type == "Group":
             continue
         if node.component_type in _SKIP_COMPONENT_TYPES:
@@ -187,6 +191,9 @@ def _assign_component_ids(scene: Scene) -> dict[int, str]:
         else:
             seen[component_id] = 0
         refs[id(node)] = component_id
+        if isinstance(node, Assembly):            # "<use id>/<inner id>": unique while the use's id is
+            for inner_id, part in node._inner.items():
+                refs[id(part)] = f"{component_id}/{inner_id}"
 
     return refs
 
@@ -299,11 +306,14 @@ def component_to_spec(
     component_id: str | None = None,
     assigned_ids: dict[int, str] | None = None,
     _part_tables: tuple[dict, dict] | None = None,
+    _assemblies: dict[str, Any] | None = None,
     base: str | Path | None = None,
 ) -> dict[str, Any]:
     """Serialize a component to the current schema dict form. ``base`` is the folder of the page file: an inset's
     source paths are written relative to it, or absolute with none."""
 
+    if isinstance(component, Assembly):
+        return _assembly_use_to_spec(component, component_id, _assemblies)
     if isinstance(component, Group):
         spec: dict[str, Any] = {
             "type": "Group",
@@ -318,6 +328,7 @@ def component_to_spec(
                 component_id=assigned_ids.get(id(child)) if assigned_ids is not None else None,
                 assigned_ids=assigned_ids,
                 _part_tables=_part_tables,
+                _assemblies=_assemblies,
                 base=base,
             )
             for child in component.children
@@ -404,6 +415,22 @@ def component_to_spec(
         spec["sources"] = sources
 
     return spec
+
+
+def _assembly_use_to_spec(use: Assembly, component_id: str | None, table: dict[str, Any] | None) -> dict[str, Any]:
+    """A use of an assembly: its definition by digest, its id, place, turn and label, and its height and tilts when
+    not 0. The definition goes into ``table``, the scene's ``assemblies``; with none, into the record itself."""
+
+    definition = use.definition
+    record: dict[str, Any] = {"type": "Assembly", "assembly": definition.digest, "id": component_id or use._id,
+                              "center": _center_from_component(use), "angle": use.transform.angle, "label": use.label}
+    _emit_height_and_turns(use, record)
+    definitions = {} if table is None else table
+    if definition.digest not in definitions:
+        definitions[definition.digest] = deepcopy(definition.to_dict())
+    if table is None:
+        record["assemblies"] = definitions
+    return record
 
 
 def _emit_inset(inset: Any, spec: dict[str, Any], refs: dict[int, str] | None, base: str | Path | None) -> None:
@@ -569,11 +596,14 @@ def scene_to_spec(scene: Scene, *, base: str | Path | None = None) -> dict[str, 
     routes: list[dict[str, Any]] = []
     beams: list[dict[str, Any]] = []
     part_tables: tuple[dict, dict] = ({}, {})
+    assemblies: dict[str, Any] = {}
 
     for child in scene.root.children:
+        if getattr(child, "owner", None) is not None:      # a beam or a route an assembly brought: in its definition
+            continue
         if isinstance(child, Group):
             components.append(component_to_spec(child, component_id=refs.get(id(child)), assigned_ids=refs,
-                                                _part_tables=part_tables, base=base))
+                                                _part_tables=part_tables, _assemblies=assemblies, base=base))
             continue
         if child.component_type in _BEAM_TYPES:
             beams.append(_beam_to_spec(child, refs))
@@ -601,6 +631,8 @@ def scene_to_spec(scene: Scene, *, base: str | Path | None = None) -> dict[str, 
 
     if part_tables[0]:
         payload["part_definitions"], payload["assets"] = part_tables
+    if assemblies:
+        payload["assemblies"] = assemblies
 
     scene_metadata = getattr(scene, "metadata", None)
     if isinstance(scene_metadata, dict) and scene_metadata:
@@ -633,7 +665,8 @@ def _resolve_ref(ref: Any, refs: dict[str, Component]) -> Any:
 
 
 def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | None = None,
-                        _definitions: dict | None = None, base: str | Path | None = None) -> Component:
+                        _definitions: dict | None = None, _assemblies: dict | None = None,
+                        base: str | Path | None = None) -> Component:
     """Deserialize a component spec dict. ``base`` is the folder of the page file, where an inset's relative source
     paths start (the working folder with none). An anchor or a zoom names an inset that comes before it."""
 
@@ -641,6 +674,9 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
     component_type = spec.get("type", "")
     if not component_type:
         raise ValueError("Component spec is missing 'type'")
+
+    if component_type == "Assembly":
+        return _assembly_use_from_spec(spec, refs, read_assemblies(spec) if _assemblies is None else _assemblies)
 
     if "part_definition" in spec or component_type.startswith("user:"):
         from optodraw.parts import UserPart
@@ -686,7 +722,8 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
             group._id = spec["id"]
             refs[spec["id"]] = group
         for child_spec in spec.get("children", []):
-            group.add(component_from_spec(child_spec, refs=refs, _definitions=_definitions, base=base))
+            group.add(component_from_spec(child_spec, refs=refs, _definitions=_definitions, _assemblies=_assemblies,
+                                          base=base))
         return group
 
     if component_type in _ROUTE_TYPES:
@@ -760,6 +797,27 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
     return component
 
 
+def _assembly_use_from_spec(spec: dict[str, Any], refs: dict[str, Component],
+                            definitions: dict[str, Any]) -> Assembly:
+    """A use of an assembly from its record. Its inner parts take the ids ``"<use id>/<inner id>"`` and join
+    ``refs`` under them, so that an outer beam or route finds an inner port of this use."""
+
+    use_id, digest = str(spec.get("id") or ""), spec.get("assembly")
+    if not isinstance(digest, str) or digest not in definitions:
+        raise ValueError(f"assembly {use_id or spec.get('label', '')!r}: its definition {digest!r} is not in the "
+                         f"file's assemblies")
+    use = Assembly(definitions[digest], center=spec.get("center", (0, 0)), angle=spec.get("angle", 0),
+                   label=spec.get("label", ""))
+    _apply_height_and_turns(use, spec)
+    if use_id:
+        use._name_parts(use_id)
+        refs[use_id] = use
+        refs.update({part._id: part for part in use._inner.values()})
+    elif use.label:
+        refs[use.label] = use
+    return use
+
+
 def _build_route_component(route_spec: dict[str, Any]) -> Route:
     route_type = route_spec.get("type", "Route")
     kwargs = {
@@ -780,10 +838,24 @@ def _build_route_component(route_spec: dict[str, Any]) -> Route:
     raise ValueError(f"Unknown route type '{route_type}'")
 
 
-def _add_route_from_spec(scene: Scene, route_spec: dict[str, Any], refs: dict[str, Component]) -> Route:
+def _owned(link: Any, owner: Assembly | None) -> Any:
+    """Mark a beam or a route that the assembly ``owner`` brought: the scene saves it only in the definition. Its id
+    becomes ``"<use id>/<link id>"``, as an inner part's does, or none while either is missing."""
+
+    if owner is not None:
+        link.owner = owner
+        link._id = f"{owner._id}/{link._id}" if owner._id and link._id else ""
+    return link
+
+
+def _add_route_from_spec(scene: Scene, route_spec: dict[str, Any], refs: dict[str, Component],
+                         owner: Assembly | None = None) -> Route:
+    """Add a saved route to ``scene``. ``owner`` is the assembly whose definition holds it, if any."""
+
     if "from" in route_spec and "to" in route_spec:
         port1 = _resolve_ref(route_spec["from"], refs)
         port2 = _resolve_ref(route_spec["to"], refs)
+        refuse_hidden_ports((port1, port2), scene.root if owner is None else owner)
         route_kwargs = {
             key: route_spec[key]
             for key in (
@@ -796,19 +868,23 @@ def _add_route_from_spec(scene: Scene, route_spec: dict[str, Any], refs: dict[st
         if route_spec.get("id"):
             route._id = str(route_spec["id"])
             refs[route._id] = route
-        return route
+        return _owned(route, owner)
 
     route = _build_route_component(route_spec)
     added = scene.add(route)
     if route_spec.get("id"):
         added._id = str(route_spec["id"])
         refs[added._id] = added
-    return added
+    return _owned(added, owner)
 
 
-def _add_beam_from_spec(scene: Scene, beam_spec: dict[str, Any], refs: dict[str, Component]) -> Beam | FocusingBeam:
+def _add_beam_from_spec(scene: Scene, beam_spec: dict[str, Any], refs: dict[str, Component],
+                        owner: Assembly | None = None) -> Beam | FocusingBeam:
+    """Add a saved beam to ``scene``. ``owner`` is the assembly whose definition holds it, if any."""
+
     beam_type = beam_spec.get("type", "Beam")
     path = [_resolve_ref(ref, refs) for ref in beam_spec.get("path", [])]
+    refuse_hidden_ports(path, scene.root if owner is None else owner)
 
     if beam_type == "FocusingBeam":
         if len(path) < 2:
@@ -827,7 +903,7 @@ def _add_beam_from_spec(scene: Scene, beam_spec: dict[str, Any], refs: dict[str,
         if "id" in beam_spec and beam_spec["id"]:
             added._id = str(beam_spec["id"])
             refs[str(beam_spec["id"])] = added
-        return added
+        return _owned(added, owner)
 
     if len(path) < 2:
         raise ValueError("Beam requires at least two path anchors")
@@ -848,7 +924,7 @@ def _add_beam_from_spec(scene: Scene, beam_spec: dict[str, Any], refs: dict[str,
     for _k in ("traced_from", "trace_mode", "power", "ray"):
         if _k in beam_spec:
             setattr(added, _k, beam_spec[_k])
-    return added
+    return _owned(added, owner)
 
 
 def scene_from_spec(spec: dict[str, Any], *, base: str | Path | None = None) -> Scene:
@@ -861,7 +937,8 @@ def scene_from_spec(spec: dict[str, Any], *, base: str | Path | None = None) -> 
     components.
 
     A spec with a ``page`` block gives a :class:`~optodraw.figure.page.Page`. ``base`` is the folder of the page file,
-    where the relative source paths of insets start.
+    where the relative source paths of insets start. An ``assemblies`` table holds each assembly definition once, by
+    digest (:mod:`optodraw.assembly`).
     """
 
     version = spec.get("schema_version")
@@ -904,20 +981,23 @@ def scene_from_spec(spec: dict[str, Any], *, base: str | Path | None = None) -> 
     from optodraw.parts.serialization import read_definitions
 
     definitions = read_definitions(spec)
+    assemblies = read_assemblies(spec)
     built: list[Any] = []
     later: list[tuple[int, dict[str, Any]]] = []
     for component_spec in spec.get("components", []):
         if component_spec.get("type") in _ROUTE_TYPES:
             continue
         try:
-            built.append(component_from_spec(component_spec, refs=refs, _definitions=definitions, base=base))
+            built.append(component_from_spec(component_spec, refs=refs, _definitions=definitions,
+                                             _assemblies=assemblies, base=base))
         except KeyError as error:                    # it names a part that comes later, such as a mark before its
             if "Unknown component reference" not in str(error):           # inset: it is built in a second pass
                 raise
             later.append((len(built), component_spec))
             built.append(None)
     for index, component_spec in later:
-        built[index] = component_from_spec(component_spec, refs=refs, _definitions=definitions, base=base)
+        built[index] = component_from_spec(component_spec, refs=refs, _definitions=definitions,
+                                           _assemblies=assemblies, base=base)
     for component in built:                          # in the spec's order
         scene.add(component)
     for node in scene.walk():                        # an inset over another one: by id, in any order

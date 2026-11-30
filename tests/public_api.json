@@ -127,6 +127,13 @@
     "edge_thickness",
     "numerical_aperture"
   ],
+  "Assembly": [
+    "definition_or_scene",
+    "ports",
+    "name",
+    "center",
+    "angle"
+  ],
   "AvalanchePhotodetector": [
     "center",
     "angle",
