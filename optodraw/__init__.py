@@ -301,6 +301,7 @@ from optodraw.components.optics import FaradayRotator, ModeCleaner, RoofMirror
 from optodraw.components.vendor import CatalogAdapter, CatalogCageCube, CatalogCageMount, CatalogCamera, CatalogCollimator, CatalogCubeSplitter, CatalogDichroic, CatalogFilter, CatalogGlanPolarizer, CatalogHardware, CatalogLED, CatalogLens, CatalogLensTube, CatalogMirror, CatalogMirrorMount, CatalogNDFilter, CatalogPhotodiode, CatalogPlateSplitter, CatalogPolarizer, CatalogRightAngleMount, CatalogSleeve, CatalogTableClamp, CatalogWavePlate
 from optodraw.components.optics import CageCube, CageRightAngleMirror, CageRods, CageWavePlate, MotorizedMirror
 from optodraw.components.devices import BalancedDetector
+from optodraw.components.shapes import Shape
 from optodraw.parts import PartDefinition, PartLibrary, UserPart, define_part, register_part, load_part, save_part
 from optodraw.parts import import_svg_part
 from optodraw.presets import PRESETS, list_presets, build_preset, build_qwp_circular_lab, qwp_circular_lab
@@ -615,6 +616,7 @@ __all__ = [
     "View3D",
     "Block",
     "Razor",
+    "Shape",
     # On-chip photonics
     "Waveguide",
     "Spiral",

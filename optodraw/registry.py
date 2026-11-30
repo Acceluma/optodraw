@@ -160,6 +160,7 @@ _BUILTIN_METADATA: dict[str, dict[str, Any]] = {
     "Grid": {"category": "misc", "platform": "free_space", "description": "Reference grid", "parameters": ["pitch", "width", "height"]},
     "Block": {"category": "misc", "platform": "free_space", "description": "Beam block", "parameters": ["center", "angle", "size", "label"]},
     "Razor": {"category": "misc", "platform": "free_space", "description": "Knife-edge", "parameters": ["center", "angle", "blade_pos", "label"]},
+    "Shape": {"category": "misc", "platform": "free_space", "description": "A plain shape at its real size in mm, with no ports: a box, an upright cylinder, a plate with through holes, or a tube along a path", "parameters": ["center", "angle", "kind", "size_mm", "holes", "path", "color", "opacity", "label"]},
     "Waveguide": {"category": "on_chip", "platform": "on_chip", "description": "Strip waveguide (schematic draw by default; ports stay physical µm)", "parameters": ["center", "angle", "length", "width", "effective_index", "pdk", "cross_section", "visual_style", "visual_scale", "render_physical", "label"]},
     "Spiral": {"category": "on_chip", "platform": "on_chip", "description": "Archimedean spiral waveguide delay line: both optical ports exit at the outer edge; length grows with turns/spacing", "parameters": ["center", "angle", "turns", "spacing", "inner_radius", "width", "label"]},
     "PhaseShifter": {"category": "on_chip", "platform": "on_chip", "description": "Straight waveguide with a thermo-optic (heater, h1/h2) or electro-optic (PN junction, e1/e2) phase shifter", "parameters": ["center", "angle", "length", "width", "mechanism", "shifter_length", "label"]},
@@ -339,6 +340,7 @@ def _build_class_map() -> dict[str, type]:
     from optodraw.components.electronics.circuit import (Amplifier, BiasTee, Capacitor, Ground, Inductor, OpAmp,
                                                          Resistor, RFFilter, RFMixer)
     from optodraw.components.misc import Block, Bracket, Callout, DashedLink, Glyph, Grid, Note, Razor, Region, SectionMark
+    from optodraw.components.shapes import Shape
     from optodraw.figure.inset import CutLink, Inset, ZoomLink
     from optodraw.components.models import CustomModel, GDSModel
     from optodraw.components.electronics.circuit import (PIDController, RFCoupler, RFPhaseShifter, RFSplitter,
@@ -591,6 +593,7 @@ def _build_class_map() -> dict[str, type]:
         "CutLink": CutLink,
         "Block": Block,
         "Razor": Razor,
+        "Shape": Shape,
         "Waveguide": Waveguide,
         "Spiral": Spiral,
         "PhaseShifter": PhaseShifter,

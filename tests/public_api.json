@@ -2130,6 +2130,14 @@
     "seed",
     "mark"
   ],
+  "Shape": [
+    "center",
+    "angle",
+    "kind",
+    "size_mm",
+    "holes",
+    "path"
+  ],
   "SignalArrow": [
     "start",
     "end",

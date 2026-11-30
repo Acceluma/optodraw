@@ -37,6 +37,7 @@ FREE_SPACE_GROUPS: dict[str, tuple[str, ...]] = {
                           "Periscope", "LensTube", "CatalogLensTube", "CatalogAdapter", "CatalogHardware",
                           "CatalogTableClamp"),
     "Tables & breadboards": ("OpticalTable", "Breadboard", "Baseplate"),
+    "Shapes": ("Shape",),
     "Samples & cryostats": ("Sample", "Cryostat", "CryostatWindow", "VacuumChamber", "VacuumPump"),
 }
 

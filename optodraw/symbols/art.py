@@ -32,6 +32,7 @@ ART_CATEGORIES = {"optics", "instruments", "devices", "samples", "misc", "electr
 # a circuit board) keeps its true geometry: its size is the design.
 NO_ART = {"OpticalTable", "Breadboard", "Baseplate", "Grid", "Periscope", "Telescope", "FourFSystem",
           "CageRods",
+          "Shape",       # a plain shape draws its own outline at its real size
           # vendor parts are drawn to scale: their 2D is their real outline, not the symbol fitted to the ports
           "CatalogLens", "CatalogLensTube", "CatalogAdapter", "CatalogFilter", "CatalogNDFilter", "CatalogWavePlate",
           "CatalogGlanPolarizer", "CatalogPolarizer", "CatalogCubeSplitter", "CatalogPlateSplitter", "CatalogMirror", "CatalogMirrorMount",

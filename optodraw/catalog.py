@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from optodraw.components.shapes import Shape
 from optodraw.registry import SOURCE_COMPONENT_TYPES, component_registry, describe_physics_support
 from optodraw.schema import UNITS
 
@@ -209,6 +210,7 @@ _COMPONENT_PARAM_CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
     "Bracket": {"anchor": ("start", "middle", "end"), "side": ("left", "right")},
     "DashedLink": {"anchor": ("start", "middle", "end"), "side": ("left", "right")},
     "Glyph": {"kind": ("pulse", "train", "spectrum", "wave", "spot")},
+    "Shape": {"kind": Shape.KINDS},
     "FlipMirror": {"state": ("up", "down", "both")},
     "GratingCouplerArray": {"coupler_kind": ("vertical", "focused")},
     "OpticalIOBank": {"coupler_kind": ("vertical", "focused"), "side": ("left", "right", "top", "bottom")},
