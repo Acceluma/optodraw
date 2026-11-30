@@ -108,13 +108,16 @@ _GTAO_LOG_DEPTH_JS = r"""
 # builds, fits its camera, lights and captures as it did with the polygons. A rebuild takes the holder of the same
 # part (its stable id). When its record changed, a change of colour, opacity or preset gives its meshes new materials
 # at once; any other change builds a new chip while the old one stays drawn, and when it is in, the scene builds
-# again round it, as the first build did. A look switch (the photoreal render) only swaps materials.
+# again round it, as the first build did. A look switch (the photoreal render, the user's chip view) only swaps
+# materials. The page declares odChipUserLook before this block (chip_look).
 _CHIP_PARTS_JS = r"""
 const odChipPacks = JSON.parse(document.getElementById('od-chips').textContent);   // key: base64, then its ChipData
 document.getElementById('od-chips').remove();
 const odChipList = [];     // {id, json, geo, label, holder, gen, done, stop, ready}: the holders, built or building
 let odChipGen = 0;         // the build of the scene that takes holders now
-let odChipLook = null;     // the look of every chip: null for its record's own (the preview), or "materials"
+let odChipLook = null;     // "materials" while the photoreal render runs or shows, else null
+// a chip's look: the photoreal render's, then the user's chip view (odChipUserLook), then its record's own
+const odChipLookOf = (geo) => odChipLook || odChipUserLook || geo.look;
 let odChipItems = null;    // the items of the last rebuild, and the light it was given (the editor sends it later):
 let odChipLight = { light: undefined, pending: false };   // a chip that comes in later builds the scene with them
 let odChipRefit = false;   // a chip came in after the last build of the scene: the scene builds round it again
@@ -194,7 +197,7 @@ function odChipBuild(entry) {
     location.reload();
     return entry.ready = Promise.resolve();
   }
-  const look = odChipLook || geo.look;
+  const look = odChipLookOf(geo);
   const stack = odChipLookStack(geo, look);
   const hidden = new Set(Object.keys(stack.layers).filter((key) => stack.layers[key].visible === false));
   entry.ready = Promise.resolve()
@@ -212,7 +215,7 @@ function odChipBuild(entry) {
       entry.done = true;
       chip.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });   // as every mesh
       liftToTable(chip, BOARD_TOP);    // as the polygons were lifted, before they had a parent
-      const now = odChipLook || geo.look;            // the look can have changed while it built
+      const now = odChipLookOf(geo);                 // the look can have changed while it built
       if (now !== look) odChipRelook(chip, geo, now);
       for (const old of [...holder.children]) odChipDispose(old);
       holder.add(chip);
@@ -255,7 +258,7 @@ function odChipGroup(geo, item) {        // the 'chip' shape: the part's own hol
     odChipPlace(entry.holder, geo);
     if (!materialsOnly) odChipBuild(entry);
     else {
-      const look = odChipLook || geo.look;
+      const look = odChipLookOf(geo);
       for (const chip of entry.holder.children) odChipRelook(chip, geo, look);
       entry.holder.userData.odChip.look = look;
     }
@@ -267,6 +270,7 @@ async function odChipsPrepare(data) {
   const parts = odExpandSceneData(data).filter((item) => item.geometry && item.geometry.shape === 'chip');
   await Promise.all(parts.map((item) => odNewChip(item.geometry, item, odChipId(item)).ready));
   odChipRefit = false;                   // the first build of the scene stands round them
+  odChipLookButton();
 }
 function odChipsBefore(data) {           // a rebuild: the holders leave the old scene undisposed, for the new one to take
   odChipItems = data;
@@ -291,15 +295,14 @@ function odChipsRefit() {
   if (window.__odHighlightAgain) window.__odHighlightAgain();
   return true;
 }
-// The look of every chip: "materials" while the photoreal render runs or shows (a render takes the stack's
-// materials), null (each record's own, the preview) after it. The meshes stay, so the frame, the box and the
-// editor's selection do; a chip that still builds takes the look when it comes in.
-function odChipsLook(look) {
-  if (odChipLook === look) return;
-  odChipLook = look;
+// Each built chip in its look (odChipLookOf) after a change of the photoreal render's look or the user's. The meshes
+// stay, so the frame, the box and the editor's selection do; a chip that still builds takes its look when it comes in.
+function odChipsRelook() {
   for (const entry of odChipList) {
-    for (const chip of entry.holder.children) odChipRelook(chip, entry.geo, look || entry.geo.look);
-    if (entry.holder.children.length) entry.holder.userData.odChip.look = look || entry.geo.look;
+    const look = odChipLookOf(entry.geo), own = entry.holder.userData.odChip;
+    if (!entry.holder.children.length || own.look === look) continue;
+    for (const chip of entry.holder.children) odChipRelook(chip, entry.geo, look);
+    own.look = look;
   }
   // the interactive page's authoring colour and opacity and its sidebar highlight sit on the materials
   if (typeof applyAuthoringState === 'function') Object.keys(authoringState).forEach((id) => applyAuthoringState(id));
@@ -308,6 +311,34 @@ function odChipsLook(look) {
   }
   odChipsSettled();
 }
+// the photoreal render's look: "materials" while it runs or shows (a render takes the stack's materials), null after
+function odChipsLook(look) {
+  if (odChipLook === look) return;
+  odChipLook = look;
+  odChipsRelook();
+}
+// the chip view the user chose (the toolbar button, the editor's View menu): null for each record's own look,
+// "distinct" or "materials"
+function odChipsUserLook(look) {
+  if (odChipUserLook === look) return;
+  odChipUserLook = look;
+  odChipLookButton();
+  odChipsRelook();
+}
+// the chip view on screen: the user's, else the first record's
+const odChipShownLook = () => odChipUserLook || (odChipList.length ? odChipList[0].geo.look : 'distinct');
+// The toolbar's chip view button (a page in the editor has none): the name of the view on screen, and in its title
+// what a press does
+function odChipLookButton() {
+  const button = document.getElementById('btn-chip-look');
+  if (!button) return;
+  const materials = odChipShownLook() === 'materials';
+  button.querySelector('span').textContent = materials ? 'Materials' : 'Colours';
+  button.title = materials ? 'Show every chip layer in a colour of its own' : 'Show the chips in their materials';
+}
+document.getElementById('btn-chip-look')?.addEventListener('click', () => {
+  odChipsUserLook(odChipShownLook() === 'materials' ? 'distinct' : 'materials');
+});
 // The chips' meshes as plain ones while a GLB is written: an instanced mesh needs an extension that many tools do not
 // read, and an Int8 normal needs KHR_mesh_quantization. Each mesh gives its place to one mesh in its material, with
 // every copy's matrix in its positions, its normals turned by the copy's normal matrix as Float32, and its face
@@ -643,6 +674,14 @@ class ThreeJsRenderer:
         if quality not in ("high", "fast"):
             raise ValueError("quality must be one of: high, fast.")
         self.quality = quality
+        # the chip view the page starts in: "distinct" (every layer in a colour of its own) or "materials" (the
+        # stack's colours and materials); None leaves each GDS part's own look. The toolbar and the editor switch it.
+        chip_look = kwargs.get("chip_look")
+        if chip_look is not None:
+            chip_look = str(chip_look).strip().lower()
+            if chip_look not in ("distinct", "materials"):
+                raise ValueError("chip_look must be one of: distinct, materials.")
+        self.chip_look: str | None = chip_look
         postprocessing = kwargs.get("postprocessing", False)
         self.postprocessing = bool(postprocessing)
         self.postprocessing_options = dict(postprocessing) if isinstance(postprocessing, Mapping) else {}
@@ -1489,7 +1528,8 @@ if (_tableColorInput) {{
                            '<textarea id="od-chip-info" style="display:none"></textarea>\n')
             chip_map = f',\n    "optodraw/chip3d": "{module}"'
             chip_import = "\nimport { readPack, buildChip, relook, distinctColors, triangleCount } from 'optodraw/chip3d';"
-            chip_js = _CHIP_PARTS_JS
+            user_look = _json_script_safe(self.chip_look)
+            chip_js = f"let odChipUserLook = {user_look};   // the user's chip view, from chip_look\n" + _CHIP_PARTS_JS
             first_build = "await odChipsPrepare(sceneData);\nodBuildAll(sceneData);\nodChipsSettled();\nodChipsReplay();"
             chip_before, chip_after = "  odChipsBefore(data);\n", "  odChipsAfter();\n"
         chip_case = "  if (geo.shape === 'chip') return odChipGroup(geo, item);\n" if chip_js else ""
@@ -1560,6 +1600,7 @@ if (_tableColorInput) {{
             "camera": '<path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
             "world": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
             "labels": '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.4"/>',
+            "layers": '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
             "light": '<path d="M7 4l13 8-13 8z"/>',
             "caret": '<path d="M7 10l5 5 5-5"/>',
             "save": '<path d="M12 4v11M7 10l5 5 5-5M4 19h16"/>',
@@ -1569,6 +1610,14 @@ if (_tableColorInput) {{
         svg = {name: f'<svg viewBox="0 0 24 24" aria-hidden="true">{body}</svg>' for name, body in icon.items()}
         labels_on = "true" if self.show_labels else "false"
         look_light, look_field = (" selected", "") if self.look == "light" else ("", " selected")
+        # the chip view: its button names the view on screen (odChipLookButton keeps it so), the title what a press does
+        chip_look_html = ""
+        if self._chips:
+            name, title = ("Colours", "Show the chips in their materials")
+            if self.chip_look == "materials":
+                name, title = "Materials", "Show every chip layer in a colour of its own"
+            chip_look_html = (f'\n  <button type="button" class="od-btn" id="btn-chip-look" title="{title}">'
+                              f"{svg['layers']}<span>{name}</span></button>")
         bar_html = f"""
 <div id="od-bar" role="toolbar" aria-label="3D view" data-optodraw-export-controls="true">
   <div class="od-item">
@@ -1585,7 +1634,7 @@ if (_tableColorInput) {{
       <button type="button" data-world="none" title="No background and no floor: a transparent canvas">None</button>
       <label class="od-row">Table<input type="color" id="world-table-color" value="#dde3ea" /></label>
     </div>
-  </div>
+  </div>{chip_look_html}
   <button type="button" class="od-btn" id="btn-labels" aria-pressed="{labels_on}" title="Labels on or off (they are never in saved images)">{svg['labels']}<span>Labels</span></button>
   <div class="od-item" id="anim-section">
     <button type="button" class="od-btn" id="anim-toggle" aria-pressed="false" title="Light on or off. Off removes it; Pause in the menu only freezes it">{svg['light']}<span>Light</span></button>

@@ -45,7 +45,10 @@ def test_nested_mirrored_and_arrayed_placements_land_where_gdstk_puts_them(tmp_p
     ring = np.asarray(group["layers"][0]["rings"], dtype=float).reshape(-1, 2)
     placed = [ring @ np.array([[a, b], [c, d]]) + (tx, ty) for a, b, c, d, tx, ty in group["placements"].reshape(-1, 6)]
     want = [polygon.points for polygon in lib["top"].get_polygons()]
-    key = lambda points: tuple(np.round(points.mean(axis=0), 3))
+
+    def key(points):
+        return tuple(np.round(points.mean(axis=0), 3))
+
     assert len(placed) == len(want) == 10
     for got, expected in zip(sorted(placed, key=key), sorted(want, key=key)):
         assert np.allclose(got, expected, atol=1e-4)
@@ -129,7 +132,10 @@ def test_a_ring_stored_as_one_outline_with_a_seam_thins_too(tmp_path):
     ring = np.asarray(layer["rings"], dtype=float).reshape(-1, 2)
     assert len(ring) * 10 <= len(source)
     assert shapely.hausdorff_distance(shapely.LinearRing(ring), shapely.LinearRing(source)) <= 0.05 + 1e-5
-    area = lambda points: abs(shapely.Polygon(points).buffer(0).area)
+
+    def area(points):
+        return abs(shapely.Polygon(points).buffer(0).area)
+
     assert len(layer["fill"]) > 0 and area(ring) == pytest.approx(area(source), rel=0.05)   # still a ring, not a disc
 
 

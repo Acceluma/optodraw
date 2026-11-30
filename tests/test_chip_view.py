@@ -20,7 +20,7 @@ from optodraw.gds.styles import GDS_LAYER_PALETTE
 from optodraw.materials import material_catalog
 from optodraw.renderers.capture3d import find_chrome, run_page
 
-from gds_layout_fixtures import docs_device_gds, mzi_mesh_gds, placed_gds
+from gds_layout_fixtures import dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds
 
 needs_chrome = pytest.mark.skipif(not find_chrome(required=False), reason="needs Chrome, Chromium or Edge")
 
@@ -188,13 +188,17 @@ def test_the_preview_gives_every_component_its_own_colour(tmp_path):
     assert colors["41/0"].lower() == "#7f8c8d"                # M1 keeps its grey: the layers choose before the bodies
     assert _color_distance(colors["cladding"], colors["1/0"]) >= 0.15   # the big see-through body is off its hue
     assert min(_color_distance(c, page) for c in colors.values() for page in ("#f5f7fb", "#13171c")) >= 0.08 - 1e-6
-    # a stack colour too dark or too light takes a lightness in the band; the dark one keeps its hue
-    dark, light = "#3a0028", "#fff0a0"
+    # a stack colour too dark or too light takes a lightness in the band; the dark one keeps its hue, and so does
+    # pure blue, which leaves the sRGB gamut at the band's lightness unless its colourfulness shrinks
+    dark, light, blue = "#3a0028", "#fff0a0", "#0000ff"
     hand = _capture(chip_html(gds, {"1/0": {"zmin": 0, "thickness": 0.22, "color": dark},
-                                    "3/0": {"zmin": 0, "thickness": 0.09, "color": light}}))["colors"]
+                                    "3/0": {"zmin": 0, "thickness": 0.09, "color": light},
+                                    "41/0": {"zmin": 0.5, "thickness": 0.5, "color": blue}}))["colors"]
     (l0, a0, b0), (l1, a1, b1) = _oklab(dark), _oklab(hand["1/0"])
     assert l0 < 0.5 - _HEX_SLACK <= l1 and abs(math.atan2(b1, a1) - math.atan2(b0, a0)) <= 0.05
     assert _oklab(light)[0] > 0.88 + _HEX_SLACK >= _oklab(hand["3/0"])[0]
+    (_, a2, b2), (l3, a3, b3) = _oklab(blue), _oklab(hand["41/0"])
+    assert l3 >= 0.5 - _HEX_SLACK and abs(math.atan2(b3, a3) - math.atan2(b2, a2)) <= 0.05
     assert out["meshes"] == len(out["layers"])                # one mesh a layer here: the bodies are not counted
     assert out["bodyBox"]["cladding"][1] == pytest.approx(0.0) and out["bodyBox"]["cladding"][4] == pytest.approx(3.0)
     assert out["bodyBox"]["box"][1] == pytest.approx(-3.0) and out["bodyBox"]["substrate"][1] == pytest.approx(-5.0)
@@ -211,7 +215,9 @@ def test_the_preview_gives_every_component_its_own_colour(tmp_path):
 
 # A view straight down on the centre of the upper 49/0 pad of docs_device_gds, (0, 1) to (20, 11): the pixel at the
 # canvas centre is the pad's top face. view.draw() renders at once, so the drawing buffer is read in the same task,
-# before the page shows (and clears) it. A second view, in the "materials" look, gives its shading.
+# before the page shows (and clears) it. A second view, in the "materials" look, gives its shading. Then a chip made
+# by hand: one rectangle, 0..4 by 0..2, as a counter-clockwise ring on 1/0 and as a clockwise one on 2/0 (GDS Lens
+# keeps a raw file's turn), and each wall's shade and normal per layer, by the wall's two ends in three x and z.
 _TOP_VIEW = """const view = mountChipView(root, options);
   const info = await view.ready;
   const top = info.bbox["49/0"][4];
@@ -226,8 +232,26 @@ _TOP_VIEW = """const view = mountChipView(root, options);
                          values: [...a.array] });
   const holder = document.body.appendChild(document.createElement("div"));
   const lit = mountChipView(holder, { ...options, look: "materials" });
-  capture({ ...info, pixel: [...pixel.subarray(0, 3)], lit: (await lit.ready).shading, color: kind(pad.color),
-            normal: pad.normal ? kind(pad.normal) : null, positions: [...pad.position.array] });
+  const litShading = (await lit.ready).shading;
+  const { buildChip } = await import("optodraw/chip3d");
+  const rect = (ring) => ({ fill: new Float32Array([0, 0, 4, 0, 4, 2, 0, 0, 4, 2, 0, 2]), rings: new Float32Array(ring),
+                            starts: new Uint32Array([0, 4]) });
+  const handChip = { units: "um", top: "hand", bbox: [0, 0, 4, 2], tolerance: null, overBudget: false, groups: [],
+                     layers: [{ key: "1/0", ...rect([0, 0, 4, 0, 4, 2, 0, 2]) },
+                              { key: "2/0", ...rect([0, 0, 0, 2, 4, 2, 4, 0]) }] };
+  const slab = { zmin: 0, thickness: 1 };
+  const built = await buildChip(handChip, { layers: { "1/0": slab, "2/0": slab } });
+  const hand = {};
+  for (const mesh of built.children) {
+    const { position: p, color: c, normal: n } = mesh.geometry.attributes, walls = {};
+    for (let v = 12; v < p.count; v += 6) { // after the two fill triangles' tops and bottoms: six vertices a wall
+      const ends = [v, v + 1].map((u) => `${p.getX(u)},${p.getZ(u)}`).sort().join(" ");
+      walls[ends] = [c.array[3 * v], n.array[3 * v], n.array[3 * v + 1], n.array[3 * v + 2]];
+    }
+    hand[mesh.userData.key] = walls;
+  }
+  capture({ ...info, pixel: [...pixel.subarray(0, 3)], lit: litShading, color: kind(pad.color),
+            normal: pad.normal ? kind(pad.normal) : null, positions: [...pad.position.array], hand });
 """
 
 
@@ -251,14 +275,19 @@ def test_the_preview_shows_each_layer_in_its_listed_colour_in_any_light(tmp_path
     fills = grey.count(255) // 9                               # every top vertex is 255, and no other vertex is
     walls = range(6 * fills, len(grey) // 3)                   # a wall: two triangles, six vertices
     assert {tuple(nor[3 * v:3 * v + 3]) for v in walls} == {(127, 0, 0), (-127, 0, 0), (0, 0, 127), (0, 0, -127)}
-    facing_x = {}                                              # GDS x of each wall that runs along y: shade, normal
+    facing_x, facing_z = {}, {}   # the walls along y (by GDS x) and along x (by three z): shades and normals
     for v in walls[::6]:
-        xs = {xyz[3 * (v + k)] for k in range(6)}
-        if len(xs) == 1:
-            facing_x.setdefault(xs.pop(), set()).update(
-                (tuple(grey[3 * u:3 * u + 3]), tuple(nor[3 * u:3 * u + 3])) for u in range(v, v + 6))
+        for axis, facing in ((0, facing_x), (2, facing_z)):
+            values = {xyz[3 * (v + k) + axis] for k in range(6)}
+            if len(values) == 1:
+                facing.setdefault(values.pop(), set()).update(
+                    (tuple(grey[3 * u:3 * u + 3]), tuple(nor[3 * u:3 * u + 3])) for u in range(v, v + 6))
     # 0.74 -/+ 0.12: the -x walls darker, the +x ones lighter, each with its outward normal
     assert facing_x == {0: {((158,) * 3, (-127, 0, 0))}, 20: {((219,) * 3, (127, 0, 0))}}
+    # the upper pad, GDS y 1..11 (three z is -y): 0.74 -/+ 0.08, its y = 1 wall faces -y, its y = 11 wall +y
+    assert facing_z[-1] == {((168,) * 3, (0, 0, 127))} and facing_z[-11] == {((209,) * 3, (0, 0, -127))}
+    hand = out["hand"]                        # a clockwise ring's walls are shaded as a counter-clockwise ring's
+    assert len(hand["1/0"]) == 4 and hand["2/0"] == hand["1/0"]
 
 
 @needs_chrome
@@ -273,6 +302,69 @@ def test_stop_ends_the_build(tmp_path):
                                 "  capture({ ...stopped, later, afterHide: view.info().meshes });\n"))
     assert out["ok"] is False and out["stopped"] is True and out["meshes"] == 0 and out["later"] == 0
     assert out["afterHide"] == 0                               # Stop stays in effect: a hide does not restart the rest
+
+
+# The view's own switch, pressed by the names of its buttons: what the view has before, in "materials", and back in
+# "distinct" after a colour picked for 1/0 in "materials".
+_LOOK_SWITCH = """const view = mountChipView(root, options);
+  const first = await view.ready;
+  const group = root.querySelector("#od-look");
+  const buttons = [...group.querySelectorAll("button")];
+  const press = (name) => {
+    const looked = new Promise((resolve) => {
+      view.addEventListener("look", (event) => resolve(event.detail.look), { once: true });
+    });
+    buttons.find((button) => button.textContent === name).click();
+    return looked;
+  };
+  const seen = () => ({
+    info: view.info(), environment: view.scene.environment !== null,
+    geometries: view.chipGroup.children.map((mesh) => mesh.geometry.uuid),
+    layerTypes: [...new Set(view.layerMeshes().map((mesh) => mesh.material.type))],
+    pressed: Object.fromEntries(buttons.map((button) => [button.textContent, button.getAttribute("aria-pressed")])),
+  });
+  const start = seen();
+  const lit = { event: await press("Materials"), ...seen() };
+  view.setColor("1/0", "#123456");
+  const back = { event: await press("Colours"), ...seen() };
+  const refused = await view.setLook("glass").then(() => "resolved", (err) => err.message);
+  capture({ first, start, lit, back, refused, role: group.getAttribute("role"),
+            label: group.getAttribute("aria-label") });
+"""
+
+
+@needs_chrome
+def test_the_look_switch_changes_materials_in_place(tmp_path):
+    html = chip_html(docs_device_gds(tmp_path), "gdsfactory_generic")
+    lines = "const view = mountChipView(root, options);\n  capture(await view.ready);\n"
+    assert html.count(lines) == 1
+    out = _capture(html.replace(lines, _LOOK_SWITCH))
+    first, start, lit, back = out["first"], out["start"], out["lit"], out["back"]
+    assert first["ok"] and first["look"] == "distinct" and (out["role"], out["label"]) == ("group", "View")
+    assert start["pressed"] == {"Colours": "true", "Materials": "false"} and not start["environment"]
+    stack = stack_json("gdsfactory_generic")
+    own = {key: layer["color"].lower() for key, layer in stack["layers"].items()}
+    own |= {body["key"]: body["color"].lower() for body in stack["bodies"]}
+    info = lit["info"]                                    # Materials: the stack's colours, lit, with the room map
+    assert lit["event"] == info["look"] == "materials" and info["shading"] == "lit" and lit["environment"]
+    assert lit["layerTypes"] == ["MeshStandardMaterial"] and lit["geometries"] == start["geometries"]
+    assert info["colors"]["41/0"] == own["41/0"] and info["colors"] == {key: own[key] for key in first["colors"]}
+    assert info["colors"] != first["colors"] and lit["pressed"] == {"Colours": "false", "Materials": "true"}
+    info = back["info"]                                   # Colours again: the preview's colours, and the picked one
+    assert back["event"] == info["look"] == "distinct" and info["shading"] == "fixed" and not back["environment"]
+    assert info["colors"] == {**first["colors"], "1/0": "#123456"} and back["layerTypes"] == ["MeshBasicMaterial"]
+    assert back["geometries"] == start["geometries"] and back["pressed"] == start["pressed"]
+    assert "glass" in out["refused"]
+
+
+@needs_chrome
+def test_a_long_chip_with_many_cells_fits_the_frame_and_builds_at_once(tmp_path):
+    # 400 cells, each one taper on 1/0 placed twice: an outline of x -0.004..18.004 and y -1.5..1597.5 um, a column
+    # about 89 times as long as it is wide, drawn as 400 instanced meshes (1,393,600 stored triangles, an 11 MB pack)
+    out = _capture(chip_html(dense_chip_gds(tmp_path, cells=400, copies=2, tapers_per_cell=1, tiny=False)))
+    assert out["ok"] and out["instancedMeshes"] == 400
+    assert 0.7 <= out["fill"] <= 0.95                     # a fit that scaled the distance in rounds gave 0.006
+    assert out["ms"]["build"] < 900                       # a yield after every entry waited at least 400 x 4 ms
 
 
 def _drawn(header, keys):

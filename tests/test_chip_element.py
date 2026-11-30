@@ -479,12 +479,23 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   const lightView = el.view;
   el.setAttribute("theme", "dark");
   await el.settled;
+  const afterTheme = el.view.info(), darkView = el.view;
+  const afterLook = await press(part("look-materials"));
+  const swatchesAfterLook = {};
+  for (const swatch of shadow.querySelectorAll('[part~="color"]')) {
+    swatchesAfterLook[swatch.closest('[part~="row"]').dataset.key] = swatch.value;
+  }
+  const lookGroup = part("look");
   capture({ first, swatches, stackRows, noHeightBefore, afterHide, afterSolo, afterShowAll, afterScale5,
             heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter, background, canvasToken,
-            afterTheme: el.view.info(), newView: el.view !== lightView,
+            afterTheme, newView: darkView !== lightView,
             keptRows: { show10: part("show", row("1/0")).checked, color47: part("color", row("47/0")).value },
             darkBackground: getComputedStyle(part("stage")).backgroundColor,
-            darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim() });
+            darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim(),
+            look: { attribute: el.getAttribute("look"), sameView: el.view === darkView, info: afterLook,
+                    swatches: swatchesAfterLook, pressed: part("look-materials").getAttribute("aria-pressed"),
+                    group: [lookGroup.getAttribute("role"), lookGroup.getAttribute("aria-label"),
+                            lookGroup.classList.contains("only3d")] } });
 """
 
 
@@ -508,6 +519,14 @@ def test_the_element_controls_change_the_view(tmp_path):
     assert dark["colors"]["47/0"] == "#123456" and out["keptRows"] == {"show10": False, "color47": "#123456"}
     assert dark["bbox"]["47/0"][4] == pytest.approx(5 * first["bbox"]["47/0"][4], abs=1e-3)   # the scale 5 holds
     assert out["darkToken"] == "#13171c" and out["darkBackground"] == _rgb(out["darkToken"])
+    look = out["look"]                    # Materials: the same view takes the look in place, and keeps what it hid
+    assert look["attribute"] == "materials" and look["sameView"] and look["pressed"] == "true"
+    info = look["info"]
+    assert info["look"] == "materials" and info["shading"] == "lit" and "1/0" not in info["layers"]
+    assert look["group"] == ["group", "View", True]                   # beside 2D/3D, hidden in 2D
+    colors = info["colors"]                                             # the swatches show the look's colours
+    assert colors["47/0"] == "#123456" and colors != dark["colors"]
+    assert {key: value for key, value in look["swatches"].items() if key in colors} == colors
 
 
 # Two elements on one page: what each stage holds before and after "Show in 3D" on the second.

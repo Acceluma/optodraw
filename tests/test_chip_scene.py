@@ -6,6 +6,8 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
+import subprocess
 import warnings
 from typing import Any
 
@@ -300,3 +302,75 @@ def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
     assert flattened["instanced"] == 0 and flattened["attributes"] and flattened["got"] == flattened["want"]
     assert seen["back"] == {"instanced": seen["copies"], "same": True, "geometries": base}
     assert seen["highlight"] == {"changed": True, "restored": True}
+
+
+# The chip view of the page: the look on screen of each step, through its toolbar button (a page of its own) or the
+# editor's message (an editable page), with the chip's geometries and whether its layers are lit.
+_CHIP_VIEW = r"""
+      const info = () => JSON.parse(document.getElementById('od-chip-info').value)[0];
+      const meshes = () => {
+        const out = [];
+        odChipList[0].holder.traverse((o) => { if (o.isMesh) out.push(o); });
+        return out;
+      };
+      const ids = () => meshes().map((m) => m.geometry.uuid).sort().join();
+      const first = ids();
+      const step = async (change) => {
+        await change();
+        return { look: info().look, same: ids() === first,
+                 lit: meshes().every((m) => m.material.isMeshStandardMaterial),
+                 text: document.getElementById('btn-chip-look')?.textContent.trim() ?? null };
+      };
+      CHANGES"""
+_BY_BUTTON = """const button = document.getElementById('btn-chip-look');
+      const start = await step(() => {});
+      return { start, materials: await step(() => button.click()), distinct: await step(() => button.click()) };"""
+_BY_MESSAGE = """const send = (look) => async () => {
+        window.postMessage({ type: 'optodraw-chip-look', look }, '*');
+        await until(() => info().look === look);
+      };
+      return { materials: await step(send('materials')), distinct: await step(send('distinct')) };"""
+
+
+@needs_chrome
+def test_the_page_lets_the_user_choose_the_chip_view(tmp_path):
+    gds = docs_device_gds(tmp_path)
+    scene = Scene(title="views", width=200, height=100, platform="free_space")
+    scene.add(_part(gds))
+    html = ThreeJsRenderer(scene).render()
+    assert html.count('id="btn-chip-look"') == 1 and "let odChipUserLook = null;" in html
+    assert "let odChipUserLook = \"materials\";" in ThreeJsRenderer(scene, chip_look="Materials").render()
+    with pytest.raises(ValueError, match="chip_look"):
+        ThreeJsRenderer(scene, chip_look="glass")
+    plain = ThreeJsRenderer(Scene(title="plain", width=100, height=100, platform="free_space")).render()
+    assert 'id="btn-chip-look"' not in plain and "odChipUserLook" not in plain        # no GDS part, no control
+
+    seen = page_script(html, _CHIP_VIEW.replace("CHANGES", _BY_BUTTON))
+    assert seen["start"] == {"look": "distinct", "same": True, "lit": False, "text": "Colours"}
+    assert seen["materials"] == {"look": "materials", "same": True, "lit": True, "text": "Materials"}
+    assert seen["distinct"] == seen["start"]
+    sent = page_script(editable_page(_part(gds)), _CHIP_VIEW.replace("CHANGES", _BY_MESSAGE))
+    assert sent["materials"] == {"look": "materials", "same": True, "lit": True, "text": None}
+    assert sent["distinct"] == {"look": "distinct", "same": True, "lit": False, "text": None}
+
+
+def test_the_page_script_parses(tmp_path):
+    # the page's module is put together from several blocks: a name two of them declare stops the whole page, which
+    # a check of each block alone does not see
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed; cannot parse-check JavaScript")
+    gds = docs_device_gds(tmp_path)
+    chip = Scene(title="chip", width=200, height=100, platform="free_space")
+    chip.add(_part(gds))
+    plain = Scene(title="plain", width=100, height=100, platform="free_space")
+    pages = {"chip": ThreeJsRenderer(chip).render(), "editable chip": editable_page(_part(gds)),
+             "no gds part": ThreeJsRenderer(plain).render()}
+    for name, html in pages.items():
+        modules = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+        assert modules, name
+        for i, body in enumerate(modules):
+            path = tmp_path / f"{name.replace(' ', '-')}-{i}.mjs"
+            path.write_text(body, encoding="utf-8")
+            result = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
+            assert result.returncode == 0, f"the {name} page's module {i} does not parse:\n{result.stderr}"

@@ -1,6 +1,7 @@
 // <optodraw-chip>: a chip on a web page, one tag. It shows the chip of `src` (a chip pack, or a raw GDS or OASIS file)
-// in 3D through chip3d.js (mountChipView), with a toolbar (3D or 2D, Fit, "Detail here", "Whole chip", the height
-// scale, the layers toggle), a layer panel (show, colour, solo; a guessed height for a layer the stack gives none)
+// in 3D through chip3d.js (mountChipView), with a toolbar (3D or 2D, the look: Colours or Materials, Fit, "Detail
+// here", "Whole chip", the height scale, the layers toggle), a layer panel (show, colour, solo; a guessed height for
+// a layer the stack gives none)
 // and a 2D view in GDS Lens. A page holds one live 3D view: every other element shows "Show in 3D", and a press on it
 // moves the live view there. The DOM is made with createElement and styled through adoptedStyleSheets and the
 // CSSOM, so the element runs under a Content Security Policy without 'unsafe-inline'. A page loads it with
@@ -224,6 +225,10 @@ export class OptodrawChip extends HTMLElement {
     const c = (this.controls = {
       mode3d: button("mode-3d", "3D", { "aria-pressed": "true", title: "Show the chip in 3D" }),
       mode2d: button("mode-2d", "2D", { "aria-pressed": "false" }),
+      lookDistinct: button("look-distinct", "Colours", { "aria-pressed": "true",
+                                                         title: "Every layer and body in a colour of its own" }),
+      lookMaterials: button("look-materials", "Materials", { "aria-pressed": "false",
+                                                             title: "The stack's colours and materials, lit" }),
       fit: button("fit", "Fit", { class: "only3d", title: "Frame the chip, or the area shown" }),
       detail: button("detail-here", "Detail here", { class: "only3d", title: "Show the area in view in full detail" }),
       whole: button("whole-chip", "Whole chip", { class: "only3d", title: "Show the whole chip again" }),
@@ -255,7 +260,9 @@ export class OptodrawChip extends HTMLElement {
     const scale = make("span", { class: "scale only3d" }, make("span", { "aria-hidden": "true" }, "Height"),
                        this.slider, this.scaleText);
     const toolbar = make("div", { part: "toolbar", class: "toolbar" },
-                         make("div", { class: "switch", role: "group", "aria-label": "View" }, c.mode3d, c.mode2d),
+                         make("div", { class: "switch", role: "group", "aria-label": "Mode" }, c.mode3d, c.mode2d),
+                         make("div", { part: "look", class: "switch only3d", role: "group", "aria-label": "View" },
+                              c.lookDistinct, c.lookMaterials),
                          c.fit, c.detail, c.whole, c.area, scale, make("span", { class: "spacer" }), c.layers);
     this.frame = make("div", { class: "frame", "data-mode": "3d", "data-panel-open": true }, toolbar, this.status,
                       make("div", { class: "body" }, this.stage, this.panel));
@@ -263,6 +270,8 @@ export class OptodrawChip extends HTMLElement {
 
     c.mode3d.addEventListener("click", () => this.show3d());
     c.mode2d.addEventListener("click", () => this.track(this.show2d()));
+    c.lookDistinct.addEventListener("click", () => this.setAttribute("look", "distinct"));
+    c.lookMaterials.addEventListener("click", () => this.setAttribute("look", "materials"));
     c.fit.addEventListener("click", () => {
       this.view.fit();
       this.updateControls();
@@ -310,7 +319,8 @@ export class OptodrawChip extends HTMLElement {
   attributeChangedCallback(name, old, value) {
     if (!this.connected || old === value) return;
     if (name === "height-scale") this.applyScale();
-    else if (name === "theme" || name === "look" || name === "budget") this.remount();
+    else if (name === "look") this.applyLook();
+    else if (name === "theme" || name === "budget") this.remount();
     else this.reload(); // src, detail, gds, stack
   }
 
@@ -353,6 +363,13 @@ export class OptodrawChip extends HTMLElement {
     this.slider.value = String(scale);
     this.scaleText.textContent = `${scale}×`;
     if (this.view && !this.view.dead) this.view.setZScale(scale);
+  }
+
+  // the look attribute changed: the live view takes it in place (its "look" event redraws the swatches); a view
+  // mounted later takes it from the attribute
+  applyLook() {
+    if (this.view && !this.view.dead) this.track(this.view.setLook(this.look()));
+    this.updateControls();
   }
 
   // ---- the live view ----
@@ -422,11 +439,17 @@ export class OptodrawChip extends HTMLElement {
     const view = mountChipView(this.holder, {
       ...(chip ? { chip } : { source: this.getAttribute("src") }),
       detail: this.detailSource(), stack: this.stack, theme: this.theme(), look: this.look(), budget: this.budget(),
+      lookSwitch: false, // the toolbar holds the switch
     });
     this.view = view;
     if (!view.dead) view.setZScale(this.heightScale()); // a view whose WebGL start failed has no scene
     view.addEventListener("state", ({ detail }) => this.onState(view, detail));
     view.addEventListener("progress", ({ detail }) => { if (this.view === view) this.emit("progress", detail); });
+    view.addEventListener("look", () => { // from any caller: the swatches show the look's colours
+      if (this.view !== view) return;
+      this.renderPanel();
+      this.updateControls();
+    });
     this.onState(view, { state: view.state, message: view.status.textContent }); // what the constructor said
     this.render();
     return view.ready.then(() => {
@@ -437,14 +460,14 @@ export class OptodrawChip extends HTMLElement {
     }, (err) => { if (this.view === view) this.say(messageOf(err), "error"); });
   }
 
-  // theme, look or budget changed: the live view is made again from the chip it loaded, with no new fetch, and the
-  // user's state comes back: hidden layers and bodies, solo, the area and its detail, guessed heights and picked
+  // theme or budget changed: the live view is made again from the chip it loaded, with no new fetch, and the user's
+  // state comes back: the look, hidden layers and bodies, solo, the area and its detail, guessed heights and picked
   // colours (the mount sets the height scale)
   remount() {
     const old = this.view;
     if (!old) return;
     const chip = old.chip; // null while it still loads: the new view loads the file again, and nothing is kept
-    const kept = chip && { keys: [...old.keys, ...old.stack.bodies.map((body) => body.key)],
+    const kept = chip && { keys: [...old.keys, ...old.stack.bodies.map((body) => body.key)], look: old.look,
                            hidden: new Set(old.hidden), solo: old.solo, box: old.box, detail: old.info().detail };
     old.dispose();
     this.view = null;
@@ -454,10 +477,10 @@ export class OptodrawChip extends HTMLElement {
 
   // The kept state on the new view, through its own controls: they act on a view that loads or builds, and
   // the rows built at "ready" show it. Resolves when the view is idle again.
-  restore({ keys, hidden, solo, box, detail }) {
+  restore({ keys, look, hidden, solo, box, detail }) {
     const view = this.view;
     if (view.dead) return null;
-    let job = null;
+    let job = view.look === look ? null : view.setLook(look); // a page's own setLook call outlives the remount too
     for (const key of this.guesses) job = view.guess(key);
     for (const key of keys) if (view.hidden.has(key) !== hidden.has(key)) job = view.setHidden(key, hidden.has(key));
     if (solo !== null) job = view.setSolo(solo);
@@ -626,6 +649,9 @@ export class OptodrawChip extends HTMLElement {
     c.mode2d.setAttribute("aria-pressed", String(this.mode === "2d"));
     c.mode2d.disabled = !raw;
     c.mode2d.title = raw ? "Show the layout in 2D" : "2D needs the GDS or OASIS file: give it in the gds attribute";
+    const look = view && !view.dead ? view.look : this.look();
+    c.lookDistinct.setAttribute("aria-pressed", String(look === "distinct"));
+    c.lookMaterials.setAttribute("aria-pressed", String(look === "materials"));
     const area = view ? view.groundArea() : null;
     c.fit.disabled = !view;
     c.detail.disabled = !area || covers(area, view.chip.bbox);

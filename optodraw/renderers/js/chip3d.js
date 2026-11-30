@@ -57,6 +57,10 @@ const THEMES = {
 };
 const PAGE_COLORS = [THEMES.light.background, THEMES.dark.background];
 const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const ACCENT = "#2f5cff"; // the editor's accent (app.css --accent): the progress bar and a pressed button
+// the names of the looks on screen (the view's switch, the element's toolbar)
+const LOOK_NAMES = { distinct: "Colours", materials: "Materials" };
+const SLICE_MS = 12; // a build yields to the page after this much work: a click is handled within a frame
 const TRUNCATED = "the chip pack is truncated";
 const PACK_MAGIC = "ODCHIP01";
 // the parse worker that copy_viewer_files (chip_view.py) writes next to this module; a data: module has no neighbours
@@ -199,7 +203,7 @@ export function oklab(css) {
 const labDistance = (p, q) => Math.hypot(LIGHTNESS_WEIGHT * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]);
 const hexColor = (color) => `#${new THREE.Color(color).getHexString()}`; // a CSS colour or a THREE.Color
 
-// the linear sRGB [r, g, b] of OKLab [L, a, b], not clipped (inverse matrices: bottosson.github.io/posts/oklab)
+// the linear sRGB [r, g, b] of OKLab [L, a, b], not clipped (the published OKLab inverse matrices)
 function linearRgb([L, a, b]) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
@@ -357,6 +361,12 @@ function distinctStack(stack, keys) {
   return { ...stack, layers, bodies: stack.bodies.map((body, i) => ({ ...body, color: colors[drawn.length + i] })) };
 }
 
+// a new stack with `css` as the colour of the layer or the body `key`, when the stack holds one
+function painted(stack, key, css) {
+  const layers = stack.layers[key] ? { ...stack.layers, [key]: { ...stack.layers[key], color: css } } : stack.layers;
+  return { ...stack, layers, bodies: stack.bodies.map((body) => (body.key === key ? { ...body, color: css } : body)) };
+}
+
 // ---- loading -------------------------------------------------------------------------------------------------
 
 /** ChipData from `source`: a URL (a string or a URL, fetched with the page's own credentials), an ArrayBuffer or a
@@ -501,10 +511,10 @@ function triangleKept(fill, t, box) {
 
 const edgeKept = (rings, a, b, box) => spanMeets(box, rings[2 * a], rings[2 * b], rings[2 * a + 1], rings[2 * b + 1]);
 
-function forEachEdge(starts, visit) {
+function forEachEdge(starts, visit) { // visit(a, b, r): the edge from point a to point b of ring r
   for (let r = 0; r + 1 < starts.length; r++) {
     const first = starts[r], end = starts[r + 1];
-    for (let i = first; i < end; i++) visit(i, i + 1 < end ? i + 1 : first);
+    for (let i = first; i < end; i++) visit(i, i + 1 < end ? i + 1 : first, r);
   }
 }
 
@@ -542,14 +552,27 @@ function boxPlanes([x0, y0, x1, y1]) { // world planes keep x0 <= x <= x1 and y0
 
 // ---- meshes --------------------------------------------------------------------------------------------------
 
-// The outward unit normal [nx, ny] in the GDS frame of the wall on the ring edge from a to b. Rings run
-// counter-clockwise (the chip pack stores them so), so (by - ay, ax - bx) points out of the shape; a zero-length edge
-// counts as a wall that faces +x.
-// shortcut: a clockwise ring from GDS Lens (a raw file) turns that wall's normal and shade round; test each ring's
-// turn here if a picture shows it.
+// The outward unit normal [nx, ny] in the GDS frame of the wall on the edge from a to b of a counter-clockwise ring
+// (the chip pack stores them so): (by - ay, ax - bx) points out of the shape. A zero-length edge counts as a wall that
+// faces +x. layerGeometry turns the normal round for a clockwise ring (GDS Lens keeps a raw file's turn).
 function outwardNormal(ax, ay, bx, by) {
   const length = Math.hypot(bx - ax, by - ay);
   return length ? [(by - ay) / length, (ax - bx) / length] : [1, 0];
+}
+
+// -1 for each clockwise ring (its signed area, the shoelace sum, is negative), else 1; each ring's points are taken
+// from its first point, which keeps the sum exact on a small ring far from the origin
+function ringTurns(rings, starts) {
+  const turns = new Int8Array(Math.max(starts.length - 1, 0));
+  for (let r = 0; r + 1 < starts.length; r++) {
+    const first = starts[r], end = starts[r + 1], x0 = rings[2 * first], y0 = rings[2 * first + 1];
+    let twice = 0;
+    for (let i = first + 1; i + 1 < end; i++) {
+      twice += (rings[2 * i] - x0) * (rings[2 * i + 3] - y0) - (rings[2 * i + 2] - x0) * (rings[2 * i + 1] - y0);
+    }
+    turns[r] = twice < 0 ? -1 : 1;
+  }
+  return turns;
 }
 
 // the shade byte of a wall with the outward normal (nx, ny); a mirrored placement turns its shade round
@@ -581,12 +604,13 @@ function layerGeometry(layer, z0, z1, box) {
     put(fill[o], fill[o + 1], z0); put(fill[o + 4], fill[o + 5], z0); put(fill[o + 2], fill[o + 3], z0);
     mark(3, BOTTOM_SHADE, 0, -127, 0);
   }
-  forEachEdge(starts, (a, b) => {
+  const turns = ringTurns(rings, starts);
+  forEachEdge(starts, (a, b, r) => {
     if (box && !edgeKept(rings, a, b, box)) return;
     const ax = rings[2 * a], ay = rings[2 * a + 1], bx = rings[2 * b], by = rings[2 * b + 1];
     put(ax, ay, z0); put(bx, by, z0); put(bx, by, z1);
     put(ax, ay, z0); put(bx, by, z1); put(ax, ay, z1);
-    const [nx, ny] = outwardNormal(ax, ay, bx, by);
+    const [ux, uy] = outwardNormal(ax, ay, bx, by), nx = turns[r] * ux, ny = turns[r] * uy;
     mark(6, wallShade(nx, ny), Math.round(127 * nx), 0, Math.round(-127 * ny)); // three z is -y
   });
   const geometry = new THREE.BufferGeometry();
@@ -661,13 +685,18 @@ function makeBodies(stack, [x0, y0, x1, y1], { look, planes }) {
   return stack.bodies.map((body, i) => {
     const geometry = new THREE.BoxGeometry(x1 - x0, body.thickness, y1 - y0)
       .translate((x0 + x1) / 2, body.zmin + body.thickness / 2, -(y0 + y1) / 2);
-    const spec = { ...body, opacity: BODY_OPACITY[body.key] ?? BODY_OPACITY.box };
-    const mesh = new THREE.Mesh(geometry, layerMaterial(spec, stack.materials || {}, planes, look));
-    mesh.material.vertexColors = false; // a box has no shade: a see-through slab reads by its edges
+    const mesh = new THREE.Mesh(geometry, bodyMaterial(body, stack, planes, look));
     mesh.renderOrder = body.key === "cladding" ? 1 : i - stack.bodies.length;
     mesh.userData = { key: body.key, body: true };
     return mesh;
   });
+}
+
+function bodyMaterial(body, stack, planes, look) {
+  const spec = { ...body, opacity: BODY_OPACITY[body.key] ?? BODY_OPACITY.box };
+  const material = layerMaterial(spec, stack.materials || {}, planes, look);
+  material.vertexColors = false; // a box has no shade: a see-through slab reads by its edges
+  return material;
 }
 
 function disposeMeshes(meshes) {
@@ -679,9 +708,26 @@ function disposeMeshes(meshes) {
   }
 }
 
+// The page's turn (input, a frame), then the caller's: scheduler.yield() where the browser has it, else a
+// MessageChannel message. Neither gets the clamp of about 4 ms of a nested setTimeout, which made a chip of
+// hundreds of cells wait seconds.
+function breathe() {
+  const scheduler = globalThis.scheduler;
+  if (scheduler && typeof scheduler.yield === "function") return scheduler.yield();
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
 /** The chip's layers with a height in `stack` and not in `hidden`, as a Group of meshes, each with
- * userData.key; one material per layer key. It yields to the page between layer entries; when `signal` is
- * aborted it disposes what it built and throws an AbortError. `zScale` is the group's height scale. `look`
+ * userData.key; one material per layer key. It yields to the page before the first layer entry and then after each
+ * SLICE_MS of work; when `signal` is aborted it disposes what it built and throws an AbortError. `zScale` is the
+ * group's height scale. `look`
  * "distinct" makes every material unlit in the stack's colours with the geometry's fixed shade (the view first
  * gives the stack distinct colours, through distinctColors); "materials" takes the catalogue's look of each layer's
  * preset. */
@@ -694,9 +740,13 @@ export async function buildChip(chip, stack, {
   const todo = drawnEntries(chip, stack, hidden);
   const planes = box ? boxPlanes(box) : null;
   const byKey = new Map();
+  let yielded = -Infinity; // the time of the last yield: the first entry waits for one, so nothing builds at once
   try {
     for (let i = 0; i < todo.length; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (performance.now() - yielded >= SLICE_MS) {
+        await breathe();
+        yielded = performance.now();
+      }
       if (signal && signal.aborted) throw stopped();
       const { layer, cell } = todo[i];
       const spec = stack.layers[layer.key];
@@ -768,27 +818,54 @@ function aim(camera, target, direction, distance) {
   camera.updateMatrixWorld();
 }
 
-// The target and distance at which the 8 corners of `box`, seen along `direction`, fill `share` of the canvas on
-// its limiting axis. In perspective the projection depends on the distance, so it projects, centres and scales a
-// few rounds, from a start that holds the whole bounding sphere; no corner gets behind the camera.
+// The camera pose at which the 8 corners of `box`, seen along `direction`, fill `share` of the canvas on its limiting
+// axis and are centred on both: {target, distance, near, far}, the target on the view axis at the depth of the box's
+// centre, and the depths of the nearest and the farthest corner. A corner at depth z and offset x from the eye
+// projects to x / (z tan): each side of the frustum narrowed to `share` bounds the eye by a plane through the
+// outermost corner, so the eye's depth is exact, and every corner lies in front of it. On each axis the eye then
+// moves to the point where the outermost corners lie at equal distances from the screen centre: they lie at other
+// depths, so this is a bisection. (A projection scaled by distance in rounds diverged on a long chip, whose corners
+// lie at very different depths.)
 function frameBox(camera, box, direction, share) {
-  const corners = boxCorners(box);
-  const target = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 1);
-  const tanY = Math.tan((Math.PI / 360) * camera.fov);
-  let distance = radius / Math.sin(Math.min(Math.atan(tanY), Math.atan(tanY * camera.aspect)));
-  for (let round = 0; round < 6; round++) {
-    aim(camera, target, direction, distance);
-    const seen = projectedBox(camera, corners);
-    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    target.addScaledVector(right, ((seen[0] + seen[2]) / 2) * distance * tanY * camera.aspect);
-    target.addScaledVector(up, ((seen[1] + seen[3]) / 2) * distance * tanY);
-    const nearest = Math.max(...corners.map((corner) => corner.clone().sub(target).dot(direction)));
-    distance = Math.max((distance * projectedFill(seen)) / share, nearest + 0.01 * radius);
+  const corners = boxCorners(box.getSize(new THREE.Vector3()).length() > 0 ? box : box.clone().expandByScalar(0.5));
+  aim(camera, box.getCenter(new THREE.Vector3()), direction, 1); // the camera's axes for this direction
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  const forward = direction.clone().normalize().negate();
+  const tanY = Math.tan((Math.PI / 360) * camera.fov) * share, tanX = tanY * camera.aspect;
+  let mR = -Infinity, mL = -Infinity, mU = -Infinity, mD = -Infinity;
+  for (const corner of corners) {
+    const x = corner.dot(right), y = corner.dot(up), z = corner.dot(forward);
+    mR = Math.max(mR, x - tanX * z); mL = Math.max(mL, -x - tanX * z);
+    mU = Math.max(mU, y - tanY * z); mD = Math.max(mD, -y - tanY * z);
   }
-  aim(camera, target, direction, distance);
-  return { target, distance };
+  const back = Math.min(-(mR + mL) / (2 * tanX), -(mU + mD) / (2 * tanY)); // the eye's depth along `forward`
+  const depths = corners.map((corner) => corner.dot(forward) - back);
+  const size = Math.max(...depths) - Math.min(...depths) || 1;
+  const centred = (axis) => {
+    const points = corners.map((corner, i) => [corner.dot(axis), Math.max(depths[i], 1e-9 * size)]);
+    const spread = (s) => {
+      let hi = -Infinity, lo = Infinity;
+      for (const [v, z] of points) {
+        hi = Math.max(hi, (v - s) / z);
+        lo = Math.min(lo, (v - s) / z);
+      }
+      return hi + lo; // falls as s grows: 0 where the corners are centred
+    };
+    let lo = Math.min(...points.map(([v]) => v)), hi = Math.max(...points.map(([v]) => v));
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if (spread(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  const eye = right.clone().multiplyScalar(centred(right)).addScaledVector(up, centred(up))
+    .addScaledVector(forward, back);
+  const distance = Math.max(box.getCenter(new THREE.Vector3()).sub(eye).dot(forward), 1e-9 * size);
+  const target = eye.clone().addScaledVector(forward, distance);
+  aim(camera, target, forward.clone().negate(), distance);
+  return { target, distance, near: Math.min(...depths), far: Math.max(...depths) };
 }
 
 const HORIZON = 1e9; // um: a corner ray past the horizon sees the ground this far off along its heading
@@ -827,32 +904,36 @@ function groundBox(camera, [x0, y0, x1, y1]) {
 const BUSY = new Set(["loading", "building"]);
 const NO_SHAPES = "This file holds no shapes.";
 
+const lookError = (look) => new Error(`unknown look ${look}: use "distinct" or "materials"`);
+
 // The view. Events: "state" (detail {state, message}) on each state change, "progress" (detail {done, total})
-// after each layer entry of a build, and (detail {phase, done, total}) from the parse worker while a file loads.
+// after each layer entry of a build, and (detail {phase, done, total}) from the parse worker while a file loads,
+// "look" (detail {look}) when setLook changes the look.
 class ChipView extends EventTarget {
   constructor(container, { source = null, chip = null, detail = null, stack = null, theme = "dark",
-                           budget = TRIANGLE_BUDGET, workerUrl, look = "distinct" } = {}) {
+                           budget = TRIANGLE_BUDGET, workerUrl, look = "distinct", lookSwitch = true } = {}) {
     super();
     const page = THEMES[theme];
     if (!page) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
-    if (look !== "distinct" && look !== "materials") {
-      throw new Error(`unknown look ${look}: use "distinct" or "materials"`);
-    }
+    if (!Object.hasOwn(LOOK_NAMES, look)) throw lookError(look);
     this.look = look;
+    this.page = page; // the theme's colours
     this.started = performance.now();
     this.ms = { load: null, build: null, first: null };
     this.budget = budget; // the gate: a build that would show more triangles waits for an area
     this.loader = null; // the running load's AbortController
     this.guesses = new Set(); // the keys guess() named while the chip loaded
     this.unhidden = new Set(); // the keys setHidden showed while the chip loaded: the stack's visible false yields
-    this.asked = new Map(); // key -> css: the colours setColor got while the chip loaded
+    this.picked = new Map(); // key -> css: every colour setColor got, laid over the colours of either look
     this.state = "loading";
     this.chip = null;
     this.shownChip = null; // the chip the build, the gate and info() read: the overview, or the detail chip in a box
     this.detailSource = detail; // ChipData, a pack's bytes, or a function that gives one (or a Promise of one)
     this.detailPromise = null;
     this.boxRequest = 0; // the last showBox call: a detail chip that arrives late must not undo a newer call
-    this.stack = null;
+    // the stack of each look: "materials" with the stack's own colours, "distinct" with the preview's (distinctStack)
+    this.stacks = null;
+    this.stack = null; // the stack the view draws: that of its look, with the picked colours
     this.keys = [];
     this.box = null;
     this.solo = null;
@@ -870,7 +951,7 @@ class ChipView extends EventTarget {
     this.settled = false;
     this.dead = false;
     this.ready = new Promise((resolve, reject) => { this.resolveReady = resolve; this.rejectReady = reject; });
-    this.makeDom(container, page);
+    this.makeDom(container, page, lookSwitch);
     try {
       this.makeScene(page);
     } catch (err) {
@@ -886,34 +967,75 @@ class ChipView extends EventTarget {
     else this.start(chip, stack);
   }
 
-  makeDom(container, look) {
+  // The root, the progress bar, the status line and the top right corner: Stop while a build runs, then (with
+  // `lookSwitch`) the switch of the two looks, so neither covers the other.
+  makeDom(container, page, lookSwitch) {
     // styles through the CSSOM's properties, which a Content Security Policy without 'unsafe-inline' allows
     this.root = document.createElement("div");
     Object.assign(this.root.style, { position: "relative", width: "100%", height: "100%", overflow: "hidden",
-                                     background: look.background });
+                                     background: page.background });
     this.bar = document.createElement("div");
     this.bar.setAttribute("role", "progressbar");
     this.bar.setAttribute("aria-label", "Building the chip");
     this.bar.setAttribute("aria-valuemin", "0");
     this.bar.setAttribute("aria-valuemax", "100");
     Object.assign(this.bar.style, { position: "absolute", left: "0", top: "0", height: "3px", width: "0",
-                                    background: "#2f5cff" });
-    this.stopButton = document.createElement("button");
+                                    background: ACCENT });
+    const button = (text) => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.textContent = text;
+      Object.assign(node.style, { padding: "5px 12px", font: `500 12px ${FONT}`, color: page.ink,
+                                  background: page.panel, border: `1px solid ${page.line}`, borderRadius: "7px",
+                                  cursor: "pointer" });
+      return node;
+    };
+    this.stopButton = button("Stop");
     this.stopButton.id = "od-stop";
-    this.stopButton.type = "button";
-    this.stopButton.textContent = "Stop";
-    Object.assign(this.stopButton.style, { position: "absolute", right: "12px", top: "12px", padding: "5px 12px",
-                                           font: `500 12px ${FONT}`, color: look.ink, background: look.panel,
-                                           border: `1px solid ${look.line}`, borderRadius: "7px", cursor: "pointer" });
     this.stopButton.addEventListener("click", () => this.stop());
+    this.corner = document.createElement("div");
+    Object.assign(this.corner.style, { position: "absolute", right: "12px", top: "12px", display: "flex",
+                                       alignItems: "center", gap: "8px" });
+    this.corner.append(this.stopButton);
+    this.lookButtons = null;
+    if (lookSwitch) {
+      const group = document.createElement("div");
+      group.id = "od-look";
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "View");
+      group.style.display = "flex";
+      this.lookButtons = {};
+      for (const [look, name] of Object.entries(LOOK_NAMES)) {
+        const node = (this.lookButtons[look] = button(name));
+        node.addEventListener("click", () => this.setLook(look));
+        group.append(node);
+      }
+      const [first, last] = group.children; // one segmented control: square inner corners, one shared border
+      Object.assign(first.style, { borderTopRightRadius: "0", borderBottomRightRadius: "0" });
+      Object.assign(last.style, { borderTopLeftRadius: "0", borderBottomLeftRadius: "0", marginLeft: "-1px" });
+      this.corner.append(group);
+      this.showLook();
+    }
     this.status = document.createElement("div");
     this.status.setAttribute("role", "status");
     Object.assign(this.status.style, { position: "absolute", left: "12px", bottom: "10px", font: `12px ${FONT}`,
-                                       color: look.text, pointerEvents: "none" });
+                                       color: page.text, pointerEvents: "none" });
     container.appendChild(this.root);
   }
 
-  makeScene(look) {
+  // the switch's buttons as the look is: the pressed one in the accent colour
+  showLook() {
+    if (!this.lookButtons) return;
+    const page = this.page;
+    for (const [look, node] of Object.entries(this.lookButtons)) {
+      const on = look === this.look;
+      node.setAttribute("aria-pressed", String(on));
+      Object.assign(node.style, on ? { color: "#ffffff", background: ACCENT, borderColor: ACCENT }
+        : { color: page.ink, background: page.panel, borderColor: page.line });
+    }
+  }
+
+  makeScene(page) {
     try {
       this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); // as the 3D page
     } catch (err) {
@@ -921,16 +1043,16 @@ class ChipView extends EventTarget {
     }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = look.exposure;
+    this.renderer.toneMappingExposure = page.exposure;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.localClippingEnabled = true; // the box's planes
     const canvas = this.renderer.domElement;
     Object.assign(canvas.style, { display: "block", width: "100%", height: "100%" });
-    this.root.append(canvas, this.bar, this.stopButton, this.status);
+    this.root.append(canvas, this.bar, this.corner, this.status);
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(look.background);
-    this.scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemi));
-    this.scene.add(new THREE.AmbientLight(look.ambient, look.ambientIntensity));
+    this.scene.background = new THREE.Color(page.background);
+    this.scene.add(new THREE.HemisphereLight(page.hemiSky, page.hemiGround, page.hemi));
+    this.scene.add(new THREE.AmbientLight(page.ambient, page.ambientIntensity));
     this.lights = LIGHTS.map(({ color, intensity, direction }) => {
       const light = new THREE.DirectionalLight(color, intensity); // no shadows: their cost grows with the chip
       light.userData.direction = new THREE.Vector3(...direction).normalize();
@@ -938,17 +1060,8 @@ class ChipView extends EventTarget {
       this.scene.add(light, light.target);
       return light;
     });
-    // the 3D page's room map, made as that page makes it; the preview has none, so its colours read as given (a
-    // material's envMapIntensity does not reach scene.environment: the renderer sets scene.environmentIntensity)
-    if (this.look === "materials") {
-      const room = new RoomEnvironment();
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.environment = pmrem.fromScene(room, 0.04);
-      pmrem.dispose();
-      room.dispose();
-      this.scene.environment = this.environment.texture;
-      this.scene.environmentIntensity = look.env;
-    }
+    this.environment = null;
+    this.setRoom(this.look === "materials");
     this.chipGroup = new THREE.Group();
     this.scene.add(this.chipGroup);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1000);
@@ -959,6 +1072,26 @@ class ChipView extends EventTarget {
     this.resizer = new ResizeObserver(() => this.resize());
     this.resizer.observe(this.root);
     this.resize();
+  }
+
+  // The 3D page's room map, made as that page makes it, while `on` (the "materials" look); the preview has none, so
+  // its colours read as given (a material's envMapIntensity does not reach scene.environment: the renderer sets
+  // scene.environmentIntensity). Off frees it.
+  setRoom(on) {
+    if (on === Boolean(this.environment)) return;
+    if (on) {
+      const room = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.environment = pmrem.fromScene(room, 0.04);
+      pmrem.dispose();
+      room.dispose();
+      this.scene.environment = this.environment.texture;
+      this.scene.environmentIntensity = this.page.env;
+    } else {
+      this.scene.environment = null;
+      this.environment.dispose();
+      this.environment = null;
+    }
   }
 
   // the chip from `source` through loadChip, then the start a given chip has; Stop and dispose() end the load
@@ -988,18 +1121,18 @@ class ChipView extends EventTarget {
       this.ms.load = performance.now() - since;
       this.keys = sortKeys(chipKeys(data));
       const resolved = resolveStack(data, stack);
-      this.stack = { ...resolved.stack, bodies: resolved.stack.bodies ?? [] }; // an older Stack JSON has no bodies
-      if (this.look === "distinct") this.stack = distinctStack(this.stack, this.keys);
+      const own = { ...resolved.stack, bodies: resolved.stack.bodies ?? [] }; // an older Stack JSON has no bodies
+      this.stacks = { materials: own, distinct: distinctStack(own, this.keys) };
       this.noHeight = resolved.noHeight;
       this.guessed = resolved.guessed;
       this.cover = resolved.cover;
       for (const key of this.keys) {
-        const layer = this.stack.layers[key];
+        const layer = own.layers[key];
         // not built until it is shown
         if (layer && layer.visible === false && !this.unhidden.has(key)) this.hidden.add(key);
       }
       for (const key of this.guesses) this.guessHeight(key);
-      for (const [key, css] of this.asked) this.paint(key, css); // after the preview's colours: the caller's win
+      this.stack = this.lookStack(this.look);
       // set in the same step as the build (or the gate) below: until then refresh() only waits
       this.chip = this.shownChip = data;
     } catch (err) {
@@ -1058,10 +1191,10 @@ class ChipView extends EventTarget {
     const hidden = new Set(this.keys.filter((key) => !this.building.has(key)));
     const start = performance.now();
     this.setState("building");
+    const { stack, look } = this;
     let group;
     try {
-      group = await buildChip(this.shownChip, this.stack, { hidden, box: this.box, look: this.look,
-                                                       signal: controller.signal,
+      group = await buildChip(this.shownChip, stack, { hidden, box: this.box, look, signal: controller.signal,
                                                        onProgress: (done, total) => this.progress(done, total) });
     } catch (err) {
       if (err.name !== "AbortError") this.fail(err);
@@ -1071,6 +1204,8 @@ class ChipView extends EventTarget {
       disposeMeshes([...group.children]);
       return;
     }
+    // a look or a colour that came during the build: the new meshes take it, as the built ones did
+    if (this.stack !== stack || this.look !== look) relook(group, this.stack, { look: this.look });
     for (const mesh of [...group.children]) {
       mesh.visible = this.shown(mesh.userData.key);
       this.chipGroup.add(mesh);
@@ -1288,11 +1423,12 @@ class ChipView extends EventTarget {
   fit() {
     if (!this.chip) return; // still loading: the first build frames the chip
     const box = this.worldBox();
-    const { target, distance } = frameBox(this.camera, box, ISOMETRIC, FILL_SHARE);
+    const { target, distance, near, far } = frameBox(this.camera, box, ISOMETRIC, FILL_SHARE);
     const size = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
-    // with the logarithmic depth buffer this range keeps 0.2 um layers apart on a 10 mm chip
-    this.camera.near = size * 5e-6;
-    this.camera.far = (distance + size) * 50;
+    // with the logarithmic depth buffer this range keeps 0.2 um layers apart on a 10 mm chip; both planes hold every
+    // corner of the box from here
+    this.camera.near = Math.min(size * 5e-6, near / 2);
+    this.camera.far = Math.max((distance + size) * 50, 2 * far);
     this.camera.updateProjectionMatrix();
     this.controls.target.copy(target);
     this.controls.minDistance = size * 5e-5;
@@ -1324,20 +1460,46 @@ class ChipView extends EventTarget {
   }
 
   setColor(key, css) {
-    if (!this.chip) {
-      this.asked.set(key, css); // still loading: start() gives it to the stack
-      return;
-    }
-    this.paint(key, css);
+    this.picked.set(key, css); // kept in both looks; while the chip loads, start() lays it over the stack
+    if (!this.chip) return;
+    this.stack = painted(this.stack, key, css);
     for (const mesh of this.chipGroup.children) if (mesh.userData.key === key) mesh.material.color.set(css);
     this.draw();
     this.showStatus();
   }
 
-  // `css` as the stack's colour of the layer or the body `key`, when the stack holds one
-  paint(key, css) {
-    if (this.stack.layers[key]) this.stack.layers[key] = { ...this.stack.layers[key], color: css };
-    this.stack.bodies = this.stack.bodies.map((body) => (body.key === key ? { ...body, color: css } : body));
+  // the stack of `look` with the colours setColor picked laid over it
+  lookStack(look) {
+    let stack = this.stacks[look];
+    for (const [key, css] of this.picked) stack = painted(stack, key, css);
+    return stack;
+  }
+
+  /** The look `look`, "distinct" (the preview) or "materials", in place: the layer meshes (through relook) and the
+   * bodies take the look's materials, and no geometry is built or freed; the room map is there in "materials"
+   * only; the colours are the look's, with the ones setColor picked over them. While the chip loads, start() takes
+   * the look; a running build's meshes take it when they land; after a Stop, what is built takes it. It sends a
+   * "look" event and resolves when the view is idle; another value rejects; the look the view has resolves at once. */
+  setLook(look) {
+    if (!Object.hasOwn(LOOK_NAMES, look)) return Promise.reject(lookError(look));
+    if (look === this.look) return Promise.resolve();
+    this.look = look;
+    this.setRoom(look === "materials");
+    if (this.chip) {
+      this.stack = this.lookStack(look);
+      relook(this.chipGroup, this.stack, { look });
+      for (const mesh of this.bodyMeshes()) {
+        const old = mesh.material;
+        const body = this.stack.bodies.find((each) => each.key === mesh.userData.key);
+        mesh.material = bodyMaterial(body, this.stack, old.clippingPlanes, look);
+        old.dispose();
+      }
+    }
+    this.showLook();
+    this.dispatchEvent(new CustomEvent("look", { detail: { look } }));
+    this.draw();
+    this.showStatus();
+    return this.idle();
   }
 
   setZScale(s) {
@@ -1403,17 +1565,21 @@ class ChipView extends EventTarget {
     return this.idle();
   }
 
-  // a guessed height for `key` when the stack gives it none; false when it has one
+  // a guessed height for `key` when the stack gives it none, in the stacks of both looks; false when it has one
   guessHeight(key) {
     if (!this.noHeight.includes(key)) return false;
     // above the highest placed layer that this chip holds, not above the stack's other layers
-    const own = Object.fromEntries(this.keys.filter((k) => this.stack.layers[k]).map((k) => [k, this.stack.layers[k]]));
-    let layer = guessLayer({ ...this.stack, layers: own }, key).layers[key];
-    if (this.look === "distinct") { // a colour apart from the ones in use, which keep theirs
-      const used = [...Object.values(own).filter(hasHeight), ...this.stack.bodies];
-      layer = { ...layer, color: distinctColors([...used, layer]).pop() };
-    }
-    this.stack = { ...this.stack, layers: { ...this.stack.layers, [key]: layer } };
+    const held = (stack) => Object.fromEntries(this.keys.filter((k) => stack.layers[k])
+      .map((k) => [k, stack.layers[k]]));
+    const { materials, distinct } = this.stacks;
+    const layer = guessLayer({ ...materials, layers: held(materials) }, key).layers[key];
+    // the preview's: a colour apart from the ones in use (picked ones too), which keep theirs
+    const shown = this.lookStack("distinct");
+    const used = [...Object.values(held(shown)).filter(hasHeight), ...shown.bodies];
+    const add = (stack, value) => ({ ...stack, layers: { ...stack.layers, [key]: value } });
+    this.stacks = { materials: add(materials, layer),
+                    distinct: add(distinct, { ...layer, color: distinctColors([...used, layer]).pop() }) };
+    this.stack = this.lookStack(this.look);
     this.noHeight = this.noHeight.filter((k) => k !== key);
     this.guessed = true;
     this.stopped.delete(key);
@@ -1436,9 +1602,10 @@ class ChipView extends EventTarget {
     const bodyBox = {}, colors = {};
     for (const mesh of bodies) bodyBox[mesh.userData.key] = boxList(new THREE.Box3().setFromObject(mesh));
     for (const mesh of [...shown, ...bodies]) colors[mesh.userData.key] = hexColor(mesh.material.color);
+    const unlit = meshes.length ? meshes[0].material.isMeshBasicMaterial === true : this.look === "distinct";
     return {
       ok: this.state === "ready", state: this.state, layers: sortKeys(Object.keys(boxes)), noHeight: [...this.noHeight],
-      look: this.look, shading: this.look === "distinct" ? "fixed" : "lit", colors,
+      look: this.look, shading: unlit ? "fixed" : "lit", colors,
       bodies: bodies.map((mesh) => mesh.userData.key), bodyBox,
       guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
@@ -1485,8 +1652,9 @@ class ChipView extends EventTarget {
  * more than `budget` triangles waits in "over-budget" for an area (showBox). `look` is "distinct", the preview
  * (every layer and body unlit, each in a colour of its own, see distinctColors, with a fixed shade per face that no
  * light or exposure changes), or "materials" (the stack's colours and the catalogue's materials); both draw the
- * stack's bodies. Its `ready` resolves with info() after the first frame with the chip, or with ok false after a
- * Stop or in "over-budget". */
+ * stack's bodies. setLook changes the look in place; the view's own switch (id od-look, "Colours" and "Materials",
+ * top right) calls it, and `lookSwitch` false leaves the switch out. Its `ready` resolves with info() after the
+ * first frame with the chip, or with ok false after a Stop or in "over-budget". */
 export function mountChipView(container, options) {
   return new ChipView(container, options);
 }

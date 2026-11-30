@@ -185,6 +185,10 @@
         applyWorld(before);
       }
       else if (d.action === 'json') downloadSceneJson();
+    } else if (d.type === 'optodraw-chip-look') {
+      // the View menu's chip view, sent again after each reload; a page with no chip part has no odChipsUserLook
+      const look = d.look === 'distinct' || d.look === 'materials' ? d.look : null;
+      if (typeof odChipsUserLook === 'function') odChipsUserLook(look);
     } else if (d.type === 'optodraw-fit') {
       if (window.__odHome) {
         camera.position.copy(window.__odHome.pos);
