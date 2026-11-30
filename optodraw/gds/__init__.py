@@ -13,6 +13,7 @@ from optodraw.gds.layout import (
     polygon_points,
 )
 from optodraw.gds.mesh import build_gds_sections, build_gds_trimesh, weighted_x_positions
+from optodraw.gds.chip_packing import chip_pack, chip_packs, read_chip_pack
 from optodraw.gds.check import check_stack
 from optodraw.gds.parsers import (
     bundled_stack_names,
@@ -61,18 +62,29 @@ _XSECTION_EXPORTS = {
 }
 
 
+# loaded on first use, so that `python -m optodraw.gds.chip_view` runs that module once (runpy warns otherwise)
+_CHIP_VIEW_EXPORTS = {"chip_html", "chip_preview", "copy_viewer_files", "stack_json"}
+
+
 def __getattr__(name: str):
     if name in _XSECTION_EXPORTS:
-        from optodraw.gds import xsection
-
-        value = getattr(xsection, name)
-        globals()[name] = value
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        from optodraw.gds import xsection as module
+    elif name in _CHIP_VIEW_EXPORTS:
+        from optodraw.gds import chip_view as module
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(module, name)
+    globals()[name] = value
+    return value
 
 __all__ = [
     "bundled_stack_names",
     "check_stack",
+    "chip_html",
+    "chip_pack",
+    "chip_packs",
+    "chip_preview",
+    "copy_viewer_files",
     "load_layer_stack",
     "GENERIC_AUX_LAYER_DEPTHS",
     "GDSLayout",
@@ -120,5 +132,7 @@ __all__ = [
     "layout_html",
     "load_process_definition",
     "polygon_points",
+    "read_chip_pack",
+    "stack_json",
     "weighted_x_positions",
 ]

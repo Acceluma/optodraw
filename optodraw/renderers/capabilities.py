@@ -75,6 +75,7 @@ THREEJS_3D: dict[str, str] = {
     "sphere": FULL,
     "torus": FULL,
     "extruded_polygon": FULL,
+    "chip": FULL,  # a GDS part through the chip engine (GDSModel.chip_record_3d)
     "svg_extrusion": APPROXIMATE,  # shallow schematic extrusion, not physical device geometry
     "lathe_profile": FULL,
     "tube_path": FULL,

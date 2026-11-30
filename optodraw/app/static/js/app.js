@@ -2326,19 +2326,23 @@ document.addEventListener("click", (e) => {
 });
 syncAnimButton();
 
-// -- View: the 3D view's camera, world, table colour, labels, fullscreen and photoreal render ---------------
+// -- View: the 3D view's camera, world, table colour, chip view, labels, fullscreen and photoreal render -------
 // The page draws no controls inside the editor; this menu drives it through the bridge ("optodraw-view").
 const view3dBtn = document.getElementById("btn-view3d-menu");
 const view3dMenu = document.getElementById("view3d-menu");
-const viewState = { world: "light", table: null }; // re-sent after the 3D page reloads
+const viewState = { world: "light", table: null, chipLook: "distinct" }; // re-sent after the 3D page reloads
 const CAMERAS = [["isometric", "Isometric"], ["top", "Top"], ["front", "Front"], ["side", "Side"],
   ["cross_section", "Cross-section"], ["free_space_table", "Free-space table"]];
 const WORLDS = [["light", "Light"], ["dark", "Dark"], ["none", "None (transparent)"]];
+// a GDS part in 3D: every layer in a colour of its own, or the stack's colours and materials
+const CHIP_LOOKS = [["distinct", "Colours"], ["materials", "Materials"]];
 
 function postView(action, value) { post3d({ type: "optodraw-view", action, value }); }
+function postChipLook() { post3d({ type: "optodraw-chip-look", look: viewState.chipLook }); }
 function syncViewTo3d() {
   postView("world", viewState.world);
   if (viewState.table) postView("table", viewState.table);
+  postChipLook();
 }
 function in3dThen(fn) { // the 3D page must be up before it takes an order
   if (in3d()) { fn(); return; }
@@ -2380,6 +2384,13 @@ function buildView3dMenu() {
   color.addEventListener("click", (e) => e.stopPropagation());
   row.appendChild(color);
   view3dMenu.appendChild(row);
+  if (gdsParts().length) { // only a scene with a GDS part has a chip to show
+    divider();
+    head("Chip view");
+    for (const [look, label] of CHIP_LOOKS) {
+      item(label, () => { viewState.chipLook = look; postChipLook(); }, viewState.chipLook === look);
+    }
+  }
   divider();
   const labelsOn = currentSpec?.show_labels_3d === true;
   item(labelsOn ? "Labels: on" : "Labels: off", async () => {

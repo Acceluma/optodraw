@@ -20,7 +20,7 @@
       if (!id || anchor.userData.componentId !== id) continue;
       anchor.traverse((o) => {
         const materials = Array.isArray(o.material) ? o.material : [o.material];
-        if (o.isMesh && materials.some(m => m && m.emissive)) out.push(o);
+        if (o.isMesh && materials.some(m => m && (m.emissive || m.color))) out.push(o);
       });
     }
     return out;
@@ -145,6 +145,8 @@
   }
   const _origApplyHighlight = applyHighlight;
   applyHighlight = function (id) { _origApplyHighlight(id); attachGizmo(id); };
+  // the page built its content again by itself (a chip came in): the selection takes its new meshes and anchor
+  window.__odHighlightAgain = () => applyHighlight(highlightId);
 
   // --- camera persistence ---
   controls.addEventListener('end', () => {
@@ -204,6 +206,10 @@
         applyWorld(before);
       }
       else if (d.action === 'json') downloadSceneJson();
+    } else if (d.type === 'optodraw-chip-look') {
+      // the View menu's chip view, sent again after each reload; a page with no chip part has no odChipsUserLook
+      const look = d.look === 'distinct' || d.look === 'materials' ? d.look : null;
+      if (typeof odChipsUserLook === 'function') odChipsUserLook(look);
     } else if (d.type === 'optodraw-fit') {
       if (window.__odHome) {
         camera.position.copy(window.__odHome.pos);
@@ -221,8 +227,10 @@
       const wasEnabled = light && light.state ? light.state.enabled : false;
       const wasVisible = lightGroup ? lightGroup.visible : false;
       if (lightGroup) { light.state.enabled = false; lightGroup.visible = false; }
+      const unflatten = typeof odChipsFlatten === 'function' ? odChipsFlatten() : null;   // the chips as plain meshes
       const release = () => {
         if (lightGroup) { light.state.enabled = wasEnabled; lightGroup.visible = wasVisible; }
+        if (unflatten) unflatten();
       };
       const onError = (error) => {
         release();

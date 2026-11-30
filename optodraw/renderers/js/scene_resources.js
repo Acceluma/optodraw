@@ -58,10 +58,12 @@ function odHighlightMaterial(mesh, enabled) {
     odHighlightOriginals.set(mesh, original);
     const clones = new Map();
     const highlight = material => {
-      if (!material || !material.emissive) return material;
+      if (!material || !(material.emissive || material.color)) return material;
       if (!clones.has(material)) {
         const clone = material.clone();
-        clone.emissive.setHex(0x2563eb); clone.emissiveIntensity = 0.55;
+        if (clone.emissive) { clone.emissive.setHex(0x2563eb); clone.emissiveIntensity = 0.55; }
+        // an unlit material (the chip preview) gets the light that the emissive adds to a lit one
+        else clone.color.add(clone.color.clone().setHex(0x2563eb).multiplyScalar(0.55));
         clones.set(material, clone);
       }
       return clones.get(material);

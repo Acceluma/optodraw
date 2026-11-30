@@ -565,6 +565,49 @@ class GDSModel(Component):
 
         return {"shape": "group", "children": children}
 
+    def chip_record_3d(self) -> dict[str, Any] | None:
+        """The part as one record for the 3D page's chip engine (chip3d.js ``buildChip``) in place of the polygons of
+        ``geometry_3d``: the file and its cell, the layer stack as the layer panel shows it (the Stack JSON of
+        :func:`optodraw.gds.stack_json`), the map from file microns to the part's frame, ``local = (file - origin) *
+        scale - shift``, the height scale and the look. A hidden layer keeps its height, so that hiding it changes
+        no other colour of the preview. None when the page must draw ``geometry_3d`` instead: the source is not a
+        GDS file the part read polygons from, or its unit is not the micron of the chip pack, or ``process_context``
+        is on (the engine draws no synthesized oxide and cuts no etch openings), or the part has a ``crop_region``
+        (a small area, where the polygons are exact and closed at the cut)."""
+
+        path = _source_path(self.source)
+        if path is None or not self._polygons_by_spec or self.process_context or self.crop_region is not None:
+            return None
+        import gdstk
+
+        try:
+            unit = gdstk.gds_units(path)[0]
+        except (OSError, RuntimeError):
+            return None
+        if not math.isclose(unit, 1e-6, rel_tol=1e-9):
+            return None
+        from optodraw.gds.chip_view import stack_json
+
+        items = self._sorted_layer_items()
+        unassigned = set(self.layers_without_height())
+        styles = {}
+        for index, ((spec, _), record) in enumerate(zip(items, self.layer_records())):
+            style = self._resolve_layer_style(spec, index, len(items))
+            bare = record["key"] in unassigned
+            thickness = None if bare else record["thickness"]
+            if thickness == 0:   # the old page drew it 0.22 tall at any height scale: `geo.height || 0.22`
+                thickness = 0.22 / self.z_exaggeration
+            styles[spec] = {
+                "name": record["name"], "visible": record["visible"],
+                "thickness": thickness, "z_offset": None if bare else record["z"],
+                "fill": style.get("color", record["color"]), "opacity": style.get("opacity"),
+                "material_preset": style.get("material_preset", record["material"]),
+            }
+        (ox, oy), (sx, sy) = self._gds_origin, self._crop_shift
+        return {"shape": "chip", "source": path, "cell": self.layout_cell(), "stack": stack_json(styles),
+                "transform": {"origin": [ox, oy], "scale": self.scale, "shift": [sx, sy]},
+                "z_scale": self.z_exaggeration, "look": "distinct"}
+
     def _floorplan_bounds(self) -> tuple[float, float, float, float] | None:
         """The die boundary from an explicit FloorPlan / Chip-design-area layer, if the
         design has one — so the oxide/substrate ends at the real chip edge (and an edge
