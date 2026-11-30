@@ -20,7 +20,7 @@ from optodraw.gds.styles import GDS_LAYER_PALETTE
 from optodraw.materials import material_catalog
 from optodraw.renderers.capture3d import find_chrome, run_page
 
-from gds_layout_fixtures import dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds
+from gds_layout_fixtures import array_gds, dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds
 
 needs_chrome = pytest.mark.skipif(not find_chrome(required=False), reason="needs Chrome, Chromium or Edge")
 
@@ -148,6 +148,19 @@ def test_the_chip_page_is_one_file_and_fetches_nothing(tmp_path):
     assert len(html) <= 1.37 * sum(map(len, chip_packs(gds).values())) + 3_300_000
     chip3d_text = (Path(optodraw.__file__).parent / "renderers" / "js" / "chip3d.js").read_text(encoding="utf-8")
     assert all(c in chip3d_text for c in GDS_LAYER_PALETTE)
+
+    # A chip over the budget even at 1 um (10,000 squares): a warning with the count, the budget and the page's own
+    # advice, which the page also gives its view. The page has no control that reaches a detail pack, so it embeds
+    # one only when asked.
+    array = array_gds(tmp_path, columns=100, rows=100)
+    drawn = read_chip_pack(chip_packs(array, budget=50_000)["overview"])["triangles"]["drawn"]
+    with pytest.warns(RuntimeWarning, match=rf"budget of 50,000 \({drawn:,} triangles drawn\)") as caught:
+        page = chip_html(array, budget=50_000)
+    data = json.loads(re.search(r'id="od-chip-data">(.*?)</script>', page).group(1))
+    assert drawn > 50_000 and data["areaHint"] and any(data["areaHint"] in str(w.message) for w in caught)
+    assert 'id="od-chip-overview"' in page and 'id="od-chip-detail"' not in page
+    with pytest.warns(RuntimeWarning):
+        assert 'id="od-chip-detail"' in chip_html(array, budget=50_000, detail=True)
 
 
 @needs_chrome
@@ -290,6 +303,22 @@ def test_the_preview_shows_each_layer_in_its_listed_colour_in_any_light(tmp_path
     assert len(hand["1/0"]) == 4 and hand["2/0"] == hand["1/0"]
 
 
+# A browser with no WebGL, from before the page's module runs; once the page has captured, the text it shows.
+_NO_WEBGL = """<script>
+HTMLCanvasElement.prototype.getContext = () => null;
+const odWait = setInterval(() => {
+  const value = document.getElementById("od-capture").value;
+  if (!value) return;
+  clearInterval(odWait);
+  const shown = document.body.innerText;
+  const out = document.body.appendChild(Object.assign(document.createElement("textarea"), { id: "od-test" }));
+  out.hidden = true;
+  out.value = JSON.stringify({ ...JSON.parse(value), shown });
+}, 50);
+</script>
+"""
+
+
 @needs_chrome
 def test_stop_ends_the_build(tmp_path):
     html = chip_html(mzi_mesh_gds(tmp_path, modes=4))
@@ -302,6 +331,11 @@ def test_stop_ends_the_build(tmp_path):
                                 "  capture({ ...stopped, later, afterHide: view.info().meshes });\n"))
     assert out["ok"] is False and out["stopped"] is True and out["meshes"] == 0 and out["later"] == 0
     assert out["afterHide"] == 0                               # Stop stays in effect: a hide does not restart the rest
+    # a view that cannot start: the page says why in plain text, not only in the hidden capture
+    module = '<script type="module">'
+    assert html.count(module) == 1
+    failed = json.loads(run_page(html.replace(module, _NO_WEBGL + module), width=640, height=400, element="od-test"))
+    assert failed["ok"] is False and "WebGL" in failed["error"] and "WebGL" in failed["shown"]
 
 
 # The view's own switch, pressed by the names of its buttons: what the view has before, in "materials", and back in

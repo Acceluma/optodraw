@@ -349,7 +349,9 @@ document.getElementById('btn-chip-look')?.addEventListener('click', () => {
 // holds the stack's lit materials (no unlit extension, no face shades as vertex colours). An instanced mesh needs an
 // extension that many tools do not read, and an Int8 normal needs KHR_mesh_quantization: each mesh gives its place to
 // one mesh in its material, with every copy's matrix in its positions and its normals turned by the copy's normal
-// matrix as Float32. Returns the function that puts them back in the page's look.
+// matrix as Float32. A mirrored copy (a matrix with a negative determinant) turns each triangle's winding round, so
+// its vertices go in the order 0, 2, 1: a model viewer would else light that copy inside out. Returns the function
+// that puts them back in the page's look.
 function odChipsFlatten() {
   odChipsRelook('materials');
   odChipFile = true;
@@ -362,9 +364,11 @@ function odChipsFlatten() {
     for (let c = 0; c < copies; c++) {
       if (mesh.isInstancedMesh) mesh.getMatrixAt(c, matrix); else matrix.identity();
       turn.getNormalMatrix(matrix);
+      const mirrored = matrix.determinant() < 0;
       for (let i = 0, o = 3 * c * n; i < n; i++, o += 3) {
-        v.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(pos, o);
-        v.fromBufferAttribute(normal, i).applyNormalMatrix(turn).toArray(nor, o);
+        const j = mirrored ? i + [0, 1, -1][i % 3] : i;   // the geometry is non-indexed: 3 vertices a triangle
+        v.fromBufferAttribute(position, j).applyMatrix4(matrix).toArray(pos, o);
+        v.fromBufferAttribute(normal, j).applyNormalMatrix(turn).toArray(nor, o);
       }
     }
     const geometry = new THREE.BufferGeometry();

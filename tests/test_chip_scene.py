@@ -20,7 +20,7 @@ from optodraw.renderers.capture3d import find_chrome, run_page
 from optodraw.renderers.interactive_scene import export_interactive_html
 from optodraw.renderers.threejs_renderer import ThreeJsRenderer
 
-from gds_layout_fixtures import docs_device_gds, mzi_mesh_gds
+from gds_layout_fixtures import docs_device_gds, mzi_mesh_gds, placed_gds
 
 pytest.importorskip("gdsfactory")           # the parts' layer heights come from its generic PDK
 
@@ -289,6 +289,7 @@ def test_the_chip_frame_matches_the_polygons_for_scale_offset_and_rotation(tmp_p
 def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
     scene = Scene(title="looks", width=400, height=200, platform="free_space")
     scene.add(_part(mzi_mesh_gds(tmp_path, modes=4)))
+    scene.add(_part(placed_gds(tmp_path), center=(0, 200)))    # its cell L has a mirrored copy
     # the page of export_interactive_html: the 3D page's bar, with the sidebar that selects and colours a part
     seen = page_script(export_interactive_html(scene), r"""
       const holder = odChipList[0].holder;
@@ -316,12 +317,34 @@ def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
                         geometries: await geometries() };
 
       const want = perKey(meshes());
+      // the chip whose cell has a mirrored copy (an instance matrix with a negative determinant)
+      const copy = new THREE.Matrix4();
+      const mirrors = (o) => o.isInstancedMesh
+        && Array.from({ length: o.count }, (_, c) => o.getMatrixAt(c, copy).determinant()).some((d) => d < 0);
+      const placed = odChipList.find((entry) => entry.holder.getObjectsByProperty('isInstancedMesh', true)
+        .some(mirrors));
+      const faces = (holder) => {         // [agree, disagree]: each triangle's cross product against its stored normal
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+        const out = [0, 0];
+        holder.traverse((m) => {
+          if (!m.isMesh) return;
+          const { position, normal } = m.geometry.attributes;
+          for (let i = 0; i < position.count; i += 3) {
+            a.fromBufferAttribute(position, i);
+            b.fromBufferAttribute(position, i + 1).sub(a);
+            c.fromBufferAttribute(position, i + 2).sub(a);
+            out[b.cross(c).dot(n.fromBufferAttribute(normal, i)) > 0 ? 0 : 1]++;
+          }
+        });
+        return out;
+      };
       const undo = odChipsFlatten();      // from the Colours view: the file takes the stack's lit materials
       const flat = meshes();
       const attributes = (m) => m.geometry.attributes.position && !m.geometry.attributes.color
                                 && m.geometry.attributes.normal.array instanceof Float32Array;
       const flattened = { instanced: instanced(), want, got: perKey(flat), attributes: flat.every(attributes),
-                          lit: flat.every((m) => m.material.isMeshStandardMaterial) };
+                          lit: flat.every((m) => m.material.isMeshStandardMaterial), mirrored: Boolean(placed),
+                          faces: placed ? faces(placed.holder) : null };
       await frames(2);
       undo();
       const back = { instanced: instanced(), same: ids() === first, geometries: await geometries(), look: look(),
@@ -396,6 +419,9 @@ def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
     flattened = seen["flattened"]
     assert flattened["instanced"] == 0 and flattened["attributes"] and flattened["got"] == flattened["want"]
     assert flattened["lit"]                                            # the GLB has the Materials look, no shades
+    # the mirrored copy is the right way round: every face of the placed chip turns as its stored normal says
+    agree, disagree = flattened["faces"]
+    assert flattened["mirrored"] and agree > 0 and disagree == 0
     assert seen["back"] == {"instanced": seen["copies"], "same": True, "geometries": base, "look": "distinct",
                             "unlit": True}
     assert seen["switched"] == {"look": "distinct", "kept": True, "unlit": True}

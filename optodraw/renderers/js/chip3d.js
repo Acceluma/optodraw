@@ -902,6 +902,8 @@ function groundBox(camera, [x0, y0, x1, y1]) {
 
 const BUSY = new Set(["loading", "building"]);
 const NO_SHAPES = "This file holds no shapes.";
+// the way forward the "over-budget" message names when the host gives no areaHint
+const AREA_HINT = "Show a smaller area of the chip.";
 
 const lookError = (look) => new Error(`unknown look ${look}: use "distinct" or "materials"`);
 
@@ -910,7 +912,8 @@ const lookError = (look) => new Error(`unknown look ${look}: use "distinct" or "
 // "look" (detail {look}) when setLook changes the look.
 class ChipView extends EventTarget {
   constructor(container, { source = null, chip = null, detail = null, stack = null, theme = "dark",
-                           budget = TRIANGLE_BUDGET, workerUrl, look = "distinct", lookSwitch = true } = {}) {
+                           budget = TRIANGLE_BUDGET, workerUrl, look = "distinct", lookSwitch = true,
+                           areaHint = AREA_HINT } = {}) {
     super();
     const page = THEMES[theme];
     if (!page) throw new Error(`unknown theme ${theme}: use "dark" or "light"`);
@@ -920,6 +923,8 @@ class ChipView extends EventTarget {
     this.started = performance.now();
     this.ms = { load: null, build: null, first: null };
     this.budget = budget; // the gate: a build that would show more triangles waits for an area
+    this.areaHint = areaHint; // the gate's advice for the whole chip: the way to an area that this view's host has
+    this.outline = null; // the chip's bbox on the ground while the gate shows nothing
     this.loader = null; // the running load's AbortController
     this.guesses = new Set(); // the keys guess() named while the chip loaded
     this.unhidden = new Set(); // the keys setHidden showed while the chip loaded: the stack's visible false yields
@@ -1229,6 +1234,7 @@ class ChipView extends EventTarget {
   // "ready": the state, then the frame (the start view on the first one), then `ready` settles
   showReady() {
     this.setState("ready");
+    this.setOutline(false);
     if (this.fitted) this.draw();
     else this.fit();
     if (this.ms.first === null) this.ms.first = performance.now() - this.started;
@@ -1237,19 +1243,43 @@ class ChipView extends EventTarget {
 
   // The budget gate, before every build and on a refresh that leaves "over-budget". When what the view would show
   // (the shown layers, built or to build, in the box) needs more triangles than the budget, or a pack that Python
-  // marked over the budget is asked for whole, it builds nothing and sets "over-budget". True when it did.
+  // marked over the budget is asked for whole, it builds nothing and sets "over-budget": the message names the way
+  // forward (areaHint for the whole chip), the chip's outline shows, and the camera frames the chip or the box as
+  // fit() does, so the user can zoom in and groundArea() gives an area. True when it did.
   gate() {
     const built = this.builtKeys();
     const hidden = new Set(this.keys.filter((key) => !this.shown(key) || (this.stopped.has(key) && !built.has(key))));
     const need = triangleCount(this.shownChip, this.stack, { hidden, box: this.box });
     if (need <= this.budget && (this.box || !this.shownChip.overBudget)) return false;
-    const limit = grouped(this.budget), area = "Use 2D and 3D of this area.";
-    this.setState("over-budget", need > this.budget
-      ? `This chip needs ${grouped(need)} triangles; the limit is ${limit}. ${area}`
-      : `This chip is over the triangle limit of ${limit}. ${area}`);
-    this.draw();
+    const limit = grouped(this.budget);
+    const needs = `needs ${grouped(need)} triangles; the limit is ${limit}.`;
+    let message = `This chip ${needs} ${this.areaHint}`;
+    if (this.box) message = `This area ${needs} Zoom in more and try again.`;
+    else if (need <= this.budget) message = `This chip is over the triangle limit of ${limit}. ${this.areaHint}`;
+    this.setState("over-budget", message);
+    this.setOutline(true);
+    if (this.fitted) this.draw();
+    else this.fit();
     this.settle();
     return true;
+  }
+
+  // The chip's bbox as a rectangle on the ground (height 0), in the accent colour, which reads on both page
+  // backgrounds: what the gate shows in place of the chip. Not a layer or a body, so it is not in the chip group.
+  setOutline(on) {
+    if (on === Boolean(this.outline)) return;
+    if (on) {
+      const [x0, y0, x1, y1] = this.chip.bbox; // three z is -y
+      const corners = new THREE.Float32BufferAttribute([x0, 0, -y0, x1, 0, -y0, x1, 0, -y1, x0, 0, -y1], 3);
+      const geometry = new THREE.BufferGeometry().setAttribute("position", corners);
+      this.outline = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color: ACCENT, toneMapped: false }));
+      this.scene.add(this.outline);
+    } else {
+      this.outline.removeFromParent();
+      this.outline.geometry.dispose();
+      this.outline.material.dispose();
+      this.outline = null;
+    }
   }
 
   // resolves when no build runs: the last one ended (ready, stopped or failed) and no newer one started
@@ -1639,6 +1669,7 @@ class ChipView extends EventTarget {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.resizer.disconnect();
     this.controls.dispose();
+    this.setOutline(false);
     disposeMeshes([...this.chipGroup.children]);
     if (this.environment) this.environment.dispose(); // the "materials" look's room map
     this.renderer.dispose();
@@ -1650,7 +1681,9 @@ class ChipView extends EventTarget {
 /** The chip view in `container`: `source` (anything loadChip reads, with `workerUrl` for a raw file) or `chip`
  * (ChipData or a pack's bytes), drawn with `stack` (Stack JSON, or null for guessed heights); `detail` is ChipData,
  * a pack's bytes, or a function that gives one (or a Promise of one), read on first use. A build that would show
- * more than `budget` triangles waits in "over-budget" for an area (showBox). `look` is "distinct", the preview
+ * more than `budget` triangles waits in "over-budget" for an area (showBox): the view frames the chip's outline,
+ * and its message for the whole chip ends with `areaHint`, plain text that names the way to an area in the host
+ * page (by default "Show a smaller area of the chip."). `look` is "distinct", the preview
  * (every layer and body unlit, each in a colour of its own, see distinctColors, with a fixed shade per face that no
  * light or exposure changes), or "materials" (the stack's colours and the catalogue's materials); both draw the
  * stack's bodies. setLook changes the look in place; the view's own switch (id od-look, "Colours" and "Materials",

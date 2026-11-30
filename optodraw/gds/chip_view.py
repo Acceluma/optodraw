@@ -1,11 +1,11 @@
 """The browser 3D chip viewer. :func:`stack_json` gives the one form of a layer stack that its page reads, made from
 every stack source optodraw accepts. :func:`chip_html` is the viewer in one HTML file: three.js, ``chip3d.js``
 (renderers/js), the chip packs and the stack, with nothing fetched. It writes the view's ``info()`` into a hidden
-``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure), for headless
-checks. :func:`copy_viewer_files` writes the viewer as plain static files for any web site, where it also reads a
-raw GDS or OASIS file through GDS Lens's parse worker, and where one tag, ``<optodraw-chip>``, shows a chip with its
-controls. :func:`main` is the command that prepares such a site: ``python -m optodraw.gds.chip_view copy`` and
-``pack``."""
+``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure, whose message the
+page also shows as text), for headless checks. :func:`copy_viewer_files` writes the viewer as plain static files
+for any web site, where it also reads a raw GDS or OASIS file through GDS Lens's parse worker, and where one tag,
+``<optodraw-chip>``, shows a chip with its controls. :func:`main` is the command that prepares such a site:
+``python -m optodraw.gds.chip_view copy`` and ``pack``."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import html as _html
 import json
 import sys
 import time
+import warnings
 from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
@@ -43,10 +44,12 @@ from optodraw.renderers.gds_lens import (
 from optodraw.renderers.threejs_vendor import THREE_CORE_IMPORT, three_path, three_source
 
 _MATERIAL_KEYS = ("color", "metalness", "roughness", "opacity", "transmission", "ior")
-# the page behind the view: the 3D page's dark world and the editor's canvas (chip3d.js THEMES)
+# the page behind the view: the 3D page's dark world and the editor's canvas, and the text on each (chip3d.js THEMES)
 _BACKGROUNDS = {"dark": "#13171c", "light": "#f5f7fb"}
+_TEXT_COLORS = {"dark": "#aab6c4", "light": "#586173"}
 _LOOKS = ("distinct", "materials")
-_DETAIL_EMBED_BYTES = 30_000_000
+# the way forward the one-file page names for a chip over the budget: the page itself has no area control
+_AREA_HINT = "Make a page of a smaller cell (cell=), or use the <optodraw-chip> element or the optodraw editor."
 _CHIP3D = Path(__file__).parents[1] / "renderers" / "js" / "chip3d.js"
 _ELEMENT = Path(__file__).parents[1] / "renderers" / "js" / "optodraw-chip.js"
 
@@ -107,11 +110,16 @@ try {
   const root = document.getElementById("od-chip");
   const detail = document.getElementById("od-chip-detail") ? () => pack("od-chip-detail") : null;
   const options = { chip: await pack("od-chip-overview"), detail, stack: data.stack, theme: data.theme,
-                    budget: data.budget, look: data.look };
+                    budget: data.budget, look: data.look, areaHint: data.areaHint };
   const view = mountChipView(root, options);
   capture(await view.ready);
 } catch (err) {
-  capture({ ok: false, error: String((err && err.message) || err) });
+  const error = String((err && err.message) || err);
+  const note = document.createElement("p"); // in place of the view, which shows nothing when it cannot start
+  note.className = "od-error";
+  note.textContent = `The chip view could not start: ${error}`;
+  document.getElementById("od-chip").replaceChildren(note);
+  capture({ ok: false, error });
 }
 """
 
@@ -235,25 +243,33 @@ def _import_map() -> str:
 
 
 def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
-              filename: str | PathLike | None = None, detail: bool | None = None, budget: int = TRIANGLE_BUDGET,
+              filename: str | PathLike | None = None, detail: bool = False, budget: int = TRIANGLE_BUDGET,
               theme: str = "dark", look: str = "distinct") -> str:
     """A one-file page that shows the GDS or OASIS chip ``source`` (a path or its bytes) in 3D, with nothing fetched.
 
     ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``cell`` draws that cell as
-    the top. ``budget`` is the triangle budget of the overview pack. The detail pack, made when the overview is
-    coarser than 0.002 um, is embedded when ``detail`` is True, left out when False, and embedded when it is at
-    most 30 MB when None. ``theme`` is ``"dark"`` or ``"light"``. ``look`` is ``"distinct"``, the preview, where
-    every layer and body is matte in a colour of its own, or ``"materials"``, the stack's colours and the
-    catalogue's materials. The page is returned, and written to ``filename`` when one is given."""
+    the top. ``budget`` is the triangle budget of the overview pack and of the view. A chip over it even at the
+    coarsest level gives a ``RuntimeWarning``; the page then shows only the chip's outline and a message that names
+    the ways forward, because the page has no control that chooses an area. The detail pack, made when the overview
+    is coarser than 0.002 um, is embedded only when ``detail`` is True, for a script added to the page: the page
+    itself has no control that reads it. ``theme`` is ``"dark"`` or ``"light"``. ``look`` is ``"distinct"``, the
+    Colours view, where every layer and body has a flat colour of its own, or ``"materials"``, the Materials view:
+    the stack's colours and the catalogue's materials. The page is returned, and written to ``filename`` when one is
+    given."""
 
     if theme not in _BACKGROUNDS:
         raise ValueError(f"theme must be one of: {', '.join(_BACKGROUNDS)}")
     if look not in _LOOKS:
         raise ValueError(f"look must be one of: {', '.join(_LOOKS)}")
     packs = chip_packs(source, cell=cell, budget=budget)
-    wanted = detail if detail is not None else len(packs.get("detail", b"")) <= _DETAIL_EMBED_BYTES
-    names = ("overview", "detail") if wanted and "detail" in packs else ("overview",)
-    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget, "look": look})
+    header = read_chip_pack(packs["overview"])
+    if header["over_budget"]:
+        warnings.warn(f"chip_html: the chip is over the triangle budget of {budget:,} "
+                      f"({header['triangles']['drawn']:,} triangles drawn), so the page shows only its outline. "
+                      f"{_AREA_HINT}", RuntimeWarning, stacklevel=2)
+    names = ("overview", "detail") if detail and "detail" in packs else ("overview",)
+    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget, "look": look,
+                         "areaHint": _AREA_HINT})
     # a pack block holds plain base64 text (no "<" in it); the start script reads it, then removes the block
     blocks = "".join(f'<script type="text/plain" id="od-chip-{name}">{_base64(packs[name])}</script>\n'
                      for name in names)
@@ -262,7 +278,9 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{_html.escape(title)}</title>"
         f"<style>html, body {{ margin: 0; height: 100%; background: {_BACKGROUNDS[theme]}; }}"
-        " #od-chip { width: 100vw; height: 100vh; }</style>\n"
+        " #od-chip { width: 100vw; height: 100vh; }"
+        f" .od-error {{ margin: 0; padding: 16px; color: {_TEXT_COLORS[theme]};"
+        " font: 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }</style>\n"
         f'<script type="importmap">{_import_map()}</script>\n</head><body>\n'
         '<div id="od-chip"></div>\n<input type="hidden" id="od-capture" value="">\n'
         f'<script type="application/json" id="od-chip-data">{data}</script>\n{blocks}'

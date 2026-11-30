@@ -26,7 +26,7 @@ from optodraw.gds.chip_view import _import_map, main, stack_json
 from optodraw.renderers.capture3d import find_chrome
 from optodraw.renderers.gds_lens import gds_lens_path, gds_lens_worker_source
 
-from gds_layout_fixtures import dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds, serve_and_capture
+from gds_layout_fixtures import array_gds, dense_chip_gds, docs_device_gds, mzi_mesh_gds, placed_gds, serve_and_capture
 
 needs_chrome = pytest.mark.skipif(not find_chrome(required=False), reason="needs Chrome, Chromium or Edge")
 
@@ -250,13 +250,38 @@ _SCRIPTS = {
 """,
 }
 
-_OVER_BUDGET = """  const view = mountChipView(root, options);
+_AREA_HINT = "Ask for one pad."
+# the view over the budget, then the box BOX; `lines` counts the scene's lines (the chip's outline)
+_OVER_BUDGET = """  const view = mountChipView(root, { ...options, areaHint: "HINT" });
   let message = null;
   view.addEventListener("state", ({ detail }) => { message = detail.message; });
+  const lines = () => view.scene.children.filter((object) => object.isLine).length;
   const first = await view.ready;
-  const firstMessage = message;
+  const firstMessage = message, firstLines = lines();
   await view.showBox(BOX);
-  capture({ first, message: firstMessage, after: { state: view.state, meshes: view.info().meshes } });
+  capture({ first, message: firstMessage, lines: firstLines,
+            after: { state: view.state, meshes: view.info().meshes, lines: lines() } });
+""".replace("HINT", _AREA_HINT)
+
+# An element over the budget: its state, status and "Detail here" at the start, after a press on the whole chip in
+# view, and after a press on a view down on one corner of the chip, about 15 um across.
+_OVER_BUDGET_ELEMENT = """  const el = document.querySelector("optodraw-chip");
+  const part = (name) => el.shadowRoot.querySelector(`[part~="${name}"]`);
+  const seen = () => ({ state: el.view.state, status: part("status").textContent,
+                        enabled: !part("detail-here").disabled, triangles: el.view.info().triangles,
+                        detail: el.view.info().detail });
+  await el.settled;
+  const first = seen();
+  part("detail-here").click();
+  await el.settled;
+  const whole = seen();
+  el.view.controls.target.set(5, 0, -5);                 // three z is -y
+  el.view.camera.position.set(5, 12, -4);
+  el.view.controls.update();
+  part("stage").dispatchEvent(new Event("pointerup"));   // the end of a drag: the toolbar reads the new area
+  part("detail-here").click();
+  await el.settled;
+  capture({ first, whole, zoomed: seen() });
 """
 
 
@@ -372,9 +397,24 @@ def test_over_budget_builds_nothing(tmp_path):
     first, after = out["first"], out["after"]
     assert first["overBudget"] and first["ok"] is False and first["state"] == "over-budget" and first["meshes"] == 0
     assert "stopped" not in first                                            # waiting for an area is not a Stop
-    assert re.match(rf"^This chip needs [\d,]+ triangles; the limit is {budget:,}\. Use 2D and 3D of this area\.$",
+    assert re.match(rf"^This chip needs [\d,]+ triangles; the limit is {budget:,}\. {re.escape(_AREA_HINT)}$",
                     out["message"])
-    assert after["state"] == "ready" and after["meshes"] >= 1
+    # the gate frames the chip as the start view does, with its outline to aim at, so the user can zoom in
+    assert first["fill"] == pytest.approx(0.85, abs=0.01) and out["lines"] == 1
+    assert after["state"] == "ready" and after["meshes"] >= 1 and after["lines"] == 0   # the outline goes
+
+    # The element: an array of 10,000 squares (120,000 triangles) under a budget of 50,000, from its packs
+    array = array_gds(tmp_path / "array", columns=100, rows=100)
+    body = '<optodraw-chip src="array.odchip" detail="array.detail.odchip" budget="50000"></optodraw-chip>'
+    out = load_page(tmp_path, array, _OVER_BUDGET_ELEMENT, packs=50_000, body=body)
+    first, whole, zoomed = out["first"], out["whole"], out["zoomed"]
+    # the element's own way forward, with no 2D advice (no raw file), and "Detail here" ready for it
+    assert first["state"] == "over-budget" and first["enabled"]
+    assert re.match(r"^This chip needs [\d,]+ triangles; the limit is 50,000\. Zoom in and press Detail here\.$",
+                    first["status"]), first["status"]
+    assert whole["state"] == "over-budget" and whole["enabled"]           # the whole chip as an area is still over
+    assert whole["status"].startswith("This area needs") and "Zoom in more" in whole["status"]
+    assert zoomed["state"] == "ready" and zoomed["detail"] and 0 < zoomed["triangles"] <= 50_000
 
 
 def _bare_imports(folder: Path) -> list[str]:

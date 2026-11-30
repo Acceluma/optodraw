@@ -441,6 +441,9 @@ export class OptodrawChip extends HTMLElement {
       ...(chip ? { chip } : { source: this.getAttribute("src") }),
       detail: this.detailSource(), stack: this.stack, theme: this.theme(), look: this.look(), budget: this.budget(),
       lookSwitch: false, // the toolbar holds the switch
+      // a chip over the budget: the ways to an area that this element has (2D needs the raw file)
+      areaHint: this.rawFile() ? "Zoom in and press Detail here, or use 2D and 3D of this area."
+        : "Zoom in and press Detail here.",
     });
     this.view = view;
     if (!view.dead) view.setZScale(this.heightScale()); // a view whose WebGL start failed has no scene
@@ -657,7 +660,9 @@ export class OptodrawChip extends HTMLElement {
     c.lookMaterials.setAttribute("aria-pressed", String(look === "materials"));
     const area = view ? view.groundArea() : null;
     c.fit.disabled = !view;
-    c.detail.disabled = !area || covers(area, view.chip.bbox);
+    // over the budget, a press asks for the area in view even when it is the whole chip: the view then says to zoom
+    // in more
+    c.detail.disabled = !area || (covers(area, view.chip.bbox) && view.state !== "over-budget");
     c.whole.disabled = !(view && view.box);
     c.area.disabled = !this.lensLoaded || !this.hasAttribute("src");
     c.layers.disabled = !view;

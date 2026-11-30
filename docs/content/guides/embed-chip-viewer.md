@@ -47,7 +47,7 @@ guesses the heights and says so.
 
 ## What the server must allow
 
-Every file comes from the page's origin, with no login or internet. Packs work under this policy:
+Every file comes from the page's origin, so the site's login applies. Packs work under this policy:
 
 ```text
 Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'
@@ -62,5 +62,5 @@ WebAssembly. The 2D view was run only with no policy. From GDS Lens's code, it n
 
 The view draws at most 8,000,000 triangles; `budget` changes that. `pack` thins the overview to fit
 `--budget`, so a large chip shows whole, coarser; keep `--budget` at or below the view's limit. A raw GDS
-`src` over the limit, or a pack over it at 1 um, waits for an area: zoom in and press Detail here, or 3D of
-this area in 2D. One 3D view is live on a page; Show in 3D moves it.
+`src` over the limit, or a pack over it at 1 um, shows its outline: zoom in and press Detail here, or, with
+`gds`, 3D of this area in 2D. One 3D view is live on a page; Show in 3D moves it.
