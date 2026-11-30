@@ -37,8 +37,8 @@ Add the script tag and an element per chip:
 ```
 
 `src` is the chip pack or a raw GDS file. With `detail`, Detail here builds the area from the detail pack. For 2D,
-put the raw file beside the packs and name it in `gds`. Leave out `detail`, `stack` or `gds` when its file
-is missing.
+name the raw file in `gds`. Leave out `detail`, `stack` or `gds` when its file is missing. The toolbar switches
+between the Colours and Materials views; `look="materials"` starts in Materials.
 
 ## The stack
 
@@ -56,7 +56,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 A raw GDS file in the browser needs `'wasm-unsafe-eval'` in `script-src`, or the viewer says the policy blocks
 WebAssembly. The 2D view was run only with no policy. From GDS Lens's code, it needs at least
 `'wasm-unsafe-eval'` and `blob:` in `script-src`, `blob:` in `worker-src`, `data:` in `font-src` and
-`style-src 'self' 'unsafe-inline'`. This list is not tested under a policy.
+`style-src 'self' 'unsafe-inline'`.
 
 ## Limits
 
