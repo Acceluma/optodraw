@@ -1,4 +1,4 @@
-// chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) or GDS Lens's parse result, and a
+// chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_packing.py) or GDS Lens's parse result, and a
 // layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
 // guessLayer, coverKeys, triangleCount, oklab, fromOklab, readable, colorDistance, distinctColors) are pure; loadChip
 // reads a pack or a raw GDS/OASIS file (through GDS Lens's parse worker); buildChip turns chip data into three.js

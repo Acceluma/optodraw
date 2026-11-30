@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import optodraw
-from optodraw.gds.chip_pack import chip_packs, read_chip_pack
+from optodraw.gds.chip_packing import chip_packs, read_chip_pack
 from optodraw.gds.chip_view import chip_html, stack_json
 from optodraw.gds.lyp import stack_to_lyp
 from optodraw.gds.parsers import BUNDLED_STACKS, LayerStackSpec, load_layer_stack

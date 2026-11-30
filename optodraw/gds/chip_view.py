@@ -20,7 +20,7 @@ from os import PathLike
 from pathlib import Path
 from typing import Any
 
-from optodraw.gds.chip_pack import TRIANGLE_BUDGET, Source, chip_packs, read_chip_pack
+from optodraw.gds.chip_packing import TRIANGLE_BUDGET, Source, chip_packs, read_chip_pack
 from optodraw.gds.layout_view import LayoutPreview
 from optodraw.gds.parsers import LayerStackSpec, load_layer_stack, parse_klayout_lyp, stack_wafer
 from optodraw.gds.styles import (

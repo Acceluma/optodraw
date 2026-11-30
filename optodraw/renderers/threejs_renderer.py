@@ -1182,7 +1182,7 @@ class ThreeJsRenderer:
             chips = self._chips
             record = node.chip_record_3d() if chips is not None and hasattr(node, "chip_record_3d") else None
             if record:              # and no geometry_3d: on a large chip that is seconds of Python
-                from optodraw.gds.chip_pack import chip_packs
+                from optodraw.gds.chip_packing import overview_pack
 
                 path, cell = Path(record.pop("source")).resolve(), record.pop("cell")
                 stat = path.stat()  # the key changes with the file: a rebuild after the file changed asks for a new pack
@@ -1190,7 +1190,7 @@ class ThreeJsRenderer:
                                      .encode("utf-8")).hexdigest()[:16]
                 if key not in _PACK_FAILURES:
                     try:
-                        chips[key] = chip_packs(path, cell=cell)["overview"]
+                        chips[key] = overview_pack(path, cell=cell)
                         record["chip"] = key
                     except Exception as error:      # a pack that cannot be built leaves the part its polygons
                         _PACK_FAILURES.add(key)

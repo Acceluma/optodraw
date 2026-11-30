@@ -48,7 +48,7 @@ sys.path[:0] = [str(ROOT / "tests")] if _GIVEN else [str(ROOT), str(ROOT / "test
 
 from gds_layout_fixtures import dense_chip_gds, mzi_mesh_gds  # noqa: E402
 
-# only names that main has too: the chip viewer modules (chip_pack, chip_view) are imported where the default mode
+# only names that main has too: the chip viewer modules (chip_packing, chip_view) are imported where the default mode
 # uses them, so that --scene runs on main
 import optodraw  # noqa: E402
 from optodraw import GDSModel, Scene  # noqa: E402
@@ -109,7 +109,7 @@ def code() -> dict[str, str | None]:
 def level(gds: Path, tolerance: float) -> dict[str, Any]:
     """The cost and the size of one pack of ``gds`` at ``tolerance`` um: one timed ``chip_pack`` call, which reads
     the file again."""
-    from optodraw.gds.chip_pack import chip_pack, read_chip_pack
+    from optodraw.gds.chip_packing import chip_pack, read_chip_pack
 
     start = time.perf_counter()
     pack = chip_pack(gds, tolerance_um=tolerance)
@@ -152,12 +152,12 @@ def load_page(page: Path, browser: str, picture: Path | None) -> dict[str, Any]:
 def bench(record: dict[str, Any], gds: Path, stack: Any, args: argparse.Namespace, browser: str) -> None:
     """Fill ``record`` for the chip ``gds``: its packs, the size of its page, and the page's capture over
     ``args.rounds`` loads (the median times and every round's first picture time)."""
-    from optodraw.gds.chip_pack import TOLERANCES_UM, chip_packs, read_chip_pack
+    from optodraw.gds.chip_packing import TOLERANCES_UM, chip_packs, read_chip_pack
     from optodraw.gds.chip_view import chip_html
 
     record["gds_bytes"] = gds.stat().st_size
     start = time.perf_counter()
-    packs = chip_packs(gds)                                 # cached on the path: chip_html below reuses these packs
+    packs = chip_packs(gds)                                 # timed here; chip_html below packs again for its page
     record["packs_seconds"] = round(time.perf_counter() - start, 3)     # what a page build pays: every level tried
     head = read_chip_pack(packs["overview"])
     record.update(overview=head["tolerance_um"], over_budget=head["over_budget"])
@@ -191,8 +191,8 @@ def scene_round(gds: Path, stack: Any, args: argparse.Namespace, browser: str) -
     (``total_s``), the page size (``page_MB``), and what the page wrote: a PNG data URL, else an error text."""
     # a checkout with chip packs caches them by file: each round packs again, as a first view of the chip does
     with contextlib.suppress(ModuleNotFoundError):
-        from optodraw.gds.chip_pack import _cached_packs
-        _cached_packs.cache_clear()
+        from optodraw.gds.chip_packing import _cached_overview
+        _cached_overview.cache_clear()
     capture = {"width": SIZE[0], "height": SIZE[1], "scale": 1, "background": args.theme, "engine": "viewer"}
     start = time.perf_counter()
     scene = Scene(title=gds.stem)

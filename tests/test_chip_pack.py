@@ -148,7 +148,15 @@ def test_a_ring_stored_as_one_outline_with_a_seam_thins_too(tmp_path):
 
 
 def test_the_overview_level_fits_the_budget(tmp_path):
-    small = chip_packs(docs_device_gds(tmp_path))
+    import optodraw.gds.chip_packing as packing             # the module's name is not a function's name
+
+    assert packing.chip_packs is chip_packs
+    device = docs_device_gds(tmp_path)
+    small = chip_packs(device)
+    assert chip_packs(device)["overview"] is not small["overview"]     # no pack is kept after the call returns
+    kept = packing.overview_pack(device)                               # the 3D page's own copy, kept by file
+    assert packing.overview_pack(device) is kept
+    assert read_chip_pack(kept)["triangles"] == read_chip_pack(small["overview"])["triangles"]
     assert set(small) == {"overview"} and read_chip_pack(small["overview"])["tolerance_um"] == 0.002
     packs = chip_packs(dense_chip_gds(tmp_path / "d"), budget=200_000)
     over = read_chip_pack(packs["overview"])

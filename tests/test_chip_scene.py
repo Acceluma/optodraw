@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from optodraw import GDSModel, Scene
-from optodraw.gds.chip_pack import chip_packs, read_chip_pack
+from optodraw.gds.chip_packing import chip_packs, read_chip_pack
 from optodraw.gds.chip_view import stack_json
 from optodraw.renderers.capture3d import find_chrome, run_page
 from optodraw.renderers.interactive_scene import export_interactive_html
@@ -116,14 +116,12 @@ def test_a_gds_part_is_one_chip_record_and_its_file_is_embedded_once(tmp_path, m
 
 
 def test_a_part_whose_pack_fails_keeps_its_polygons(tmp_path, monkeypatch):
-    import importlib
-
-    chip_pack = importlib.import_module("optodraw.gds.chip_pack")   # the package's `chip_pack` name is the function
+    import optodraw.gds.chip_packing as chip_packing
 
     def broken(*args, **kwargs):
         raise ValueError("the pack broke\nand this line is not in the warning")
 
-    monkeypatch.setattr(chip_pack, "chip_packs", broken)
+    monkeypatch.setattr(chip_packing, "overview_pack", broken)
     scene = Scene(title="no pack", width=100, height=100, platform="free_space")
     scene.add(_part(docs_device_gds(tmp_path), label="pn"))
     renderer = ThreeJsRenderer(scene)

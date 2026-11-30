@@ -56,12 +56,17 @@ def chip_packs(source: Source, *, cell: str | None = None, budget: int = TRIANGL
     at 1.0 um with ``over_budget`` set when none fits), and ``"detail"`` at 0.002 um when the overview is coarser.
     The file is read once for every level. A level is accepted on an upper bound of its drawn triangles (4n - 4 for
     a ring of n points), so a refused level is never triangulated; the header's ``drawn`` is the exact count.
-    Results for a path are cached on its resolved path, mtime and size."""
-    if isinstance(source, (bytes, bytearray)):
-        return _chip_packs(source, cell, budget)
+    Nothing is kept after the call: a server that packs each upload holds no pack in memory."""
+    return _chip_packs(source, cell, budget)
+
+
+def overview_pack(source: str | Path, *, cell: str | None = None, budget: int = TRIANGLE_BUDGET) -> bytes:
+    """The overview pack of the file ``source``, as ``chip_packs`` makes it, kept for the last 4 files on the
+    resolved path, the mtime and the size: for a page that is rendered again after every edit, such as the editor's
+    3D page. The detail level is not packed."""
     path = Path(source).expanduser().resolve()
     stat = path.stat()
-    return dict(_cached_packs(path.as_posix(), stat.st_mtime_ns, stat.st_size, cell, budget))
+    return _cached_overview(path.as_posix(), stat.st_mtime_ns, stat.st_size, cell, budget)
 
 
 def read_chip_pack(data: bytes) -> dict[str, Any]:
@@ -87,12 +92,12 @@ def read_chip_pack(data: bytes) -> dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=4)
-def _cached_packs(path: str, mtime_ns: int, size: int, cell: str | None, budget: int) -> dict[str, bytes]:
-    # mtime_ns and size are only part of the cache key; packs can be hundreds of MB, hence 4 entries
-    return _chip_packs(path, cell, budget)
+def _cached_overview(path: str, mtime_ns: int, size: int, cell: str | None, budget: int) -> bytes:
+    # mtime_ns and size are only part of the cache key
+    return _chip_packs(path, cell, budget, with_detail=False)["overview"]
 
 
-def _chip_packs(source: Source, cell: str | None, budget: int) -> dict[str, bytes]:
+def _chip_packs(source: Source, cell: str | None, budget: int, with_detail: bool = True) -> dict[str, bytes]:
     start = time.perf_counter()
     scene = _read_scene(source, cell)
     detail = _thin_scene(scene, DETAIL_TOLERANCE_UM)
@@ -102,7 +107,7 @@ def _chip_packs(source: Source, cell: str | None, budget: int) -> dict[str, byte
         if fits:
             break
     packs = {"overview": _pack(scene, thin, tolerance, not fits, start)}
-    if tolerance > DETAIL_TOLERANCE_UM:
+    if with_detail and tolerance > DETAIL_TOLERANCE_UM:
         # the budget turned the detail level down, so the whole detail pack is over it
         packs["detail"] = _pack(scene, detail, DETAIL_TOLERANCE_UM, True, start)
     return packs
@@ -117,6 +122,8 @@ def _read_library(source: Source, gdstk: Any) -> tuple[Any, str]:
             path.write_bytes(data)
             return _read_library(path, gdstk)[0], "the chip bytes"
     path = Path(source).expanduser()
+    if not path.is_file():              # gdstk reports a missing file as a plain OSError with no name
+        raise FileNotFoundError(f"no such file: {path}")
     read = gdstk.read_oas if path.suffix.lower() in (".oas", ".oasis") else gdstk.read_gds
     with warnings.catch_warnings():
         # gdstk's "Missing reference." names no cell; _world_placements warns with the names

@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 from optodraw.gds import copy_viewer_files
-from optodraw.gds.chip_pack import TRIANGLE_BUDGET, chip_pack, chip_packs, read_chip_pack
+from optodraw.gds.chip_packing import TRIANGLE_BUDGET, chip_pack, chip_packs, read_chip_pack
 from optodraw.gds.chip_view import _import_map, main, stack_json
 from optodraw.renderers.capture3d import find_chrome
 from optodraw.renderers.gds_lens import gds_lens_path, gds_lens_worker_source
