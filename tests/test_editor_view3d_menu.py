@@ -44,7 +44,10 @@ def test_the_view_menu_chooses_the_chip_view_of_a_scene_with_a_gds_part():
     menu = re.search(r"function buildView3dMenu\(\).*?\n}\n", source, re.S).group(0)
     # only a scene with a GDS part has the entry
     assert re.search(r'if \(gdsParts\(\)\.length\) \{[^\n]*\n\s*divider\(\);\n\s*head\("Chip view"\);', menu)
-    assert '[["distinct", "Colours"], ["materials", "Materials"]]' in source and "viewState.chipLook = look" in menu
+    assert '[["distinct", "Colours"], ["materials", "Materials"]]' in source
+    # each entry's own handler keeps the look and sends it to the page
+    handler = re.search(r"for \(const \[look, label\] of CHIP_LOOKS\) \{\s*item\(label, \(\) => \{([^}]*)\}", menu)
+    assert handler and handler.group(1).split() == ["viewState.chipLook", "=", "look;", "postChipLook();"]
     assert 'chipLook: "distinct"' in source                             # Colours to begin with
     post = re.search(r"function postChipLook\(\) \{.*?\}", source).group(0)
     assert '"optodraw-chip-look"' in post and "viewState.chipLook" in post

@@ -328,7 +328,15 @@ _LOOK_SWITCH = """const view = mountChipView(root, options);
   view.setColor("1/0", "#123456");
   const back = { event: await press("Colours"), ...seen() };
   const refused = await view.setLook("glass").then(() => "resolved", (err) => err.message);
-  capture({ first, start, lit, back, refused, role: group.getAttribute("role"),
+  view.dispose();                                       // a dead view: setLook resolves and changes nothing
+  let dead;
+  try {
+    await view.setLook("materials");
+    dead = { look: view.look, room: Boolean(view.environment) };
+  } catch (err) {
+    dead = { error: String(err.message) };
+  }
+  capture({ first, start, lit, back, refused, dead, role: group.getAttribute("role"),
             label: group.getAttribute("aria-label") });
 """
 
@@ -354,17 +362,36 @@ def test_the_look_switch_changes_materials_in_place(tmp_path):
     assert back["event"] == info["look"] == "distinct" and info["shading"] == "fixed" and not back["environment"]
     assert info["colors"] == {**first["colors"], "1/0": "#123456"} and back["layerTypes"] == ["MeshBasicMaterial"]
     assert back["geometries"] == start["geometries"] and back["pressed"] == start["pressed"]
-    assert "glass" in out["refused"]
+    assert "glass" in out["refused"] and out["dead"] == {"look": "distinct", "room": False}
+
+
+# A page message posted in the build's first slice, which the listener makes longer than a slice: a build that
+# yields as a normal task lets the message run before its next entry.
+_LONG_CHIP = """const view = mountChipView(root, options);
+  let during = null;
+  window.addEventListener("message", () => { during = view.state; }, { once: true });
+  view.addEventListener("progress", () => {
+    window.postMessage("od-probe", "*");
+    const since = performance.now();
+    while (performance.now() - since < 20);
+  }, { once: true });
+  capture({ ...(await view.ready), during });
+"""
 
 
 @needs_chrome
 def test_a_long_chip_with_many_cells_fits_the_frame_and_builds_at_once(tmp_path):
-    # 400 cells, each one taper on 1/0 placed twice: an outline of x -0.004..18.004 and y -1.5..1597.5 um, a column
-    # about 89 times as long as it is wide, drawn as 400 instanced meshes (1,393,600 stored triangles, an 11 MB pack)
-    out = _capture(chip_html(dense_chip_gds(tmp_path, cells=400, copies=2, tapers_per_cell=1, tiny=False)))
+    # 400 cells, each one taper on 1/0 placed twice: an outline of x 0..18 and y -1.5..1597.5 um, a column about 89
+    # times as long as it is wide, drawn as 400 instanced meshes; at a 100 nm step the ripple falls on its zeros, so
+    # each taper thins to its 4 corners (4,800 stored triangles, a 124 KB pack, a 3.2 MB page)
+    html = chip_html(dense_chip_gds(tmp_path, cells=400, copies=2, tapers_per_cell=1, step_nm=100, tiny=False))
+    lines = "const view = mountChipView(root, options);\n  capture(await view.ready);\n"
+    assert html.count(lines) == 1
+    out = _capture(html.replace(lines, _LONG_CHIP))
     assert out["ok"] and out["instancedMeshes"] == 400
-    assert 0.7 <= out["fill"] <= 0.95                     # a fit that scaled the distance in rounds gave 0.006
+    assert out["fill"] == pytest.approx(0.85, abs=0.01)  # exact on the limiting axis; a fit in rounds gave 0.006
     assert out["ms"]["build"] < 900                       # a yield after every entry waited at least 400 x 4 ms
+    assert out["during"] == "building"                    # scheduler.yield() made the page's messages wait for the end
 
 
 def _drawn(header, keys):

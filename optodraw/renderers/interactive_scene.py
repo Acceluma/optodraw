@@ -312,6 +312,9 @@ function applyAuthoringState(componentId) {
             obj.visible = state.visible;
             obj.traverse((child) => {
                 if (!child.isMesh || !child.material) return;
+                // a selected mesh wears a tinted copy: the change goes to its own material, then the tint is made again
+                const selected = odHighlightOriginals.has(child);
+                if (selected) odHighlightMaterial(child, false);
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
                 for (const material of materials) {
                     if (material.color) {
@@ -336,6 +339,7 @@ function applyAuthoringState(componentId) {
                         material.needsUpdate = true;
                     }
                 }
+                if (selected) odHighlightMaterial(child, true);
             });
         }
     }
@@ -470,39 +474,22 @@ let selectedComponentId = null;
 {dimension_block}
 {authoring_block}
 
-// each material's own emissive, kept per material: meshes share materials (a GDS part's layer key, a look switch
-// gives the same meshes new ones), and a second mesh must not keep the highlight as its own
-const originalEmissives = new WeakMap();
+// the selection through odHighlightMaterial, as in the editor: each mesh of the part wears a tinted copy of its
+// material (an emissive glow on a lit one, a colour mix on an unlit one: a GDS part's chip preview) and gets its own
+// back; meshes share materials, so a copy keeps the highlight off every other mesh
+function highlightObjects(objects, enabled) {{
+  for (const obj of objects) obj.traverse((child) => {{ if (child.isMesh) odHighlightMaterial(child, enabled); }});
+}}
+
 function clearSelectionHighlight() {{
-  for (const id of Object.keys(componentHighlightSets)) {{
-    for (const obj of componentHighlightSets[id]) {{
-      obj.traverse((child) => {{
-        if (!child.isMesh || !originalEmissives.has(child.material)) return;
-        const original = originalEmissives.get(child.material);
-        child.material.emissive.copy(original.color);
-        child.material.emissiveIntensity = original.intensity;
-        child.material.needsUpdate = true;
-      }});
-    }}
-  }}
+  for (const id of Object.keys(componentHighlightSets)) highlightObjects(componentHighlightSets[id], false);
 }}
 
 function applySelectionHighlight(componentId) {{
   clearSelectionHighlight();
   selectedComponentId = componentId;
   const targets = componentHighlightSets[componentId];
-  if (!targets) return;
-  for (const obj of targets) {{
-    obj.traverse((child) => {{
-      if (!child.isMesh || !child.material || !child.material.emissive) return;
-      if (!originalEmissives.has(child.material)) {{
-        originalEmissives.set(child.material, {{ color: child.material.emissive.clone(), intensity: child.material.emissiveIntensity ?? 1 }});
-      }}
-      child.material.emissive.set('#2563eb');
-      child.material.emissiveIntensity = 1.4;
-      child.material.needsUpdate = true;
-    }});
-  }}
+  if (targets) highlightObjects(targets, true);
 }}
 
 for (const btn of document.querySelectorAll('.component-row')) {{

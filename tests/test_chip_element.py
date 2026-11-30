@@ -486,16 +486,19 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
     swatchesAfterLook[swatch.closest('[part~="row"]').dataset.key] = swatch.value;
   }
   const lookGroup = part("look");
+  const look = { attribute: el.getAttribute("look"), sameView: el.view === darkView, info: afterLook,
+                 swatches: swatchesAfterLook, pressed: part("look-materials").getAttribute("aria-pressed"),
+                 group: [lookGroup.getAttribute("role"), lookGroup.getAttribute("aria-label"),
+                         lookGroup.classList.contains("only3d")] };
+  const keptRows = { show10: part("show", row("1/0")).checked, color47: part("color", row("47/0")).value };
+  await el.view.setLook("distinct");                    // a page's own call: the attribute follows the view
+  const pageCall = { attribute: el.getAttribute("look"), pressed: part("look-distinct").getAttribute("aria-pressed") };
+  pageCall.afterPress = (await press(part("look-materials"))).look;
   capture({ first, swatches, stackRows, noHeightBefore, afterHide, afterSolo, afterShowAll, afterScale5,
             heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter, background, canvasToken,
-            afterTheme, newView: darkView !== lightView,
-            keptRows: { show10: part("show", row("1/0")).checked, color47: part("color", row("47/0")).value },
+            afterTheme, newView: darkView !== lightView, keptRows,
             darkBackground: getComputedStyle(part("stage")).backgroundColor,
-            darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim(),
-            look: { attribute: el.getAttribute("look"), sameView: el.view === darkView, info: afterLook,
-                    swatches: swatchesAfterLook, pressed: part("look-materials").getAttribute("aria-pressed"),
-                    group: [lookGroup.getAttribute("role"), lookGroup.getAttribute("aria-label"),
-                            lookGroup.classList.contains("only3d")] } });
+            darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim(), look, pageCall });
 """
 
 
@@ -527,6 +530,8 @@ def test_the_element_controls_change_the_view(tmp_path):
     colors = info["colors"]                                             # the swatches show the look's colours
     assert colors["47/0"] == "#123456" and colors != dark["colors"]
     assert {key: value for key, value in look["swatches"].items() if key in colors} == colors
+    # the page's own view.setLook("distinct"): the attribute follows, so a press on Materials acts again
+    assert out["pageCall"] == {"attribute": "distinct", "pressed": "true", "afterPress": "materials"}
 
 
 # Two elements on one page: what each stage holds before and after "Show in 3D" on the second.

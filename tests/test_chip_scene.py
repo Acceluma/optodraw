@@ -223,6 +223,43 @@ def test_an_edit_rebuilds_only_the_changed_chip_and_refits(tmp_path):
 
 
 @needs_chrome
+def test_the_editor_messages_of_the_first_build_take_effect_in_their_order(tmp_path):
+    # the editor's older rebuild comes during the first build, which keeps it; a newer one comes in the page's last
+    # synchronous run after that build, before the kept messages are given again: the newer one must win
+    html = editable_page(_part(mzi_mesh_gds(tmp_path, modes=4), label="one"))
+    first, rebuild = "await odChipsPrepare(sceneData);\n", "window.__odRebuild = odRebuild;\n"
+    assert html.count(first) == html.count(rebuild) == 1
+    send = ("const odTestSend = (color) => {\n"
+            "  const items = JSON.parse(JSON.stringify(odExpandSceneData(sceneData)));\n"
+            "  items.find((item) => item.label === 'one').geometry.stack.layers['1/0'].color = color;\n"
+            "  window.postMessage({ type: 'optodraw-rebuild', items }, '*');\n"
+            "};\n")
+    html = html.replace(first, send + "odTestSend('#2040ff');\n" + first + "odTestSend('#20c040');\n")
+    # the colour of each rebuild the editor bridge makes
+    html = html.replace(rebuild, rebuild + (
+        "const odTestRebuilds = [];\n"
+        "{\n"
+        "  const real = window.__odRebuild;\n"
+        "  window.__odRebuild = (items, ...rest) => {\n"
+        "    odTestRebuilds.push(items.find((item) => item.label === 'one').geometry.stack.layers['1/0'].color);\n"
+        "    return real(items, ...rest);\n"
+        "  };\n"
+        "}\n"))
+    seen = page_script(html, r"""
+      await frames(3);
+      const drawn = (color) => {           // the colour the page draws for 1/0 given this one
+        const items = JSON.parse(JSON.stringify(odExpandSceneData(sceneData)));
+        const geo = items.find((item) => item.label === 'one').geometry;
+        geo.stack.layers['1/0'].color = color;
+        return odDistinctStack(geo.stack).layers['1/0'].color;
+      };
+      const shown = JSON.parse(document.getElementById('od-chip-info').value)[0].colors['1/0'];
+      return { rebuilds: odTestRebuilds, shown, newer: drawn('#20c040'), older: drawn('#2040ff') };""")
+    assert seen["rebuilds"] == ["#2040ff", "#20c040"]                   # in their order, each once
+    assert seen["shown"] == seen["newer"] != seen["older"]
+
+
+@needs_chrome
 def test_the_chip_frame_matches_the_polygons_for_scale_offset_and_rotation(tmp_path, monkeypatch):
     import gdstk
 
@@ -254,9 +291,11 @@ def test_the_chip_frame_matches_the_polygons_for_scale_offset_and_rotation(tmp_p
 def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
     scene = Scene(title="looks", width=400, height=200, platform="free_space")
     scene.add(_part(mzi_mesh_gds(tmp_path, modes=4)))
-    seen = page_script(ThreeJsRenderer(scene).render(), r"""
+    # the page of export_interactive_html: the 3D page's bar, with the sidebar that selects and colours a part
+    seen = page_script(export_interactive_html(scene), r"""
       const holder = odChipList[0].holder;
-      const look = () => JSON.parse(document.getElementById('od-chip-info').value)[0].look;
+      const info = () => JSON.parse(document.getElementById('od-chip-info').value)[0];
+      const look = () => info().look;
       const meshes = () => { const out = []; holder.traverse((o) => { if (o.isMesh) out.push(o); }); return out; };
       const ids = () => meshes().map((m) => m.geometry.uuid).sort().join();
       const instanced = () => meshes().filter((m) => m.isInstancedMesh).length;
@@ -267,25 +306,64 @@ def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
         for (const m of list) sum[m.userData.key] = (sum[m.userData.key] || 0) + vertices(m);
         return sum;
       };
+      const pressed = () => document.getElementById('btn-chip-look').getAttribute('aria-pressed');
       const base = await geometries(), first = ids(), copies = instanced();
 
       await odChipsLook('materials');
       const materials = { look: look(), lit: meshes().every((m) => m.material.isMeshStandardMaterial),
-                          same: ids() === first, geometries: await geometries() };
+                          same: ids() === first, geometries: await geometries(), pressed: pressed() };
       odChipsLook(null);
       const preview = { look: look(), groups: holder.children.length,
                         unlit: meshes().every((m) => m.material.isMeshBasicMaterial), same: ids() === first,
                         geometries: await geometries() };
 
       const want = perKey(meshes());
-      const undo = odChipsFlatten();
+      const undo = odChipsFlatten();      // from the Colours view: the file takes the stack's lit materials
       const flat = meshes();
-      const attributes = (m) => m.geometry.attributes.position && m.geometry.attributes.color
+      const attributes = (m) => m.geometry.attributes.position && !m.geometry.attributes.color
                                 && m.geometry.attributes.normal.array instanceof Float32Array;
-      const flattened = { instanced: instanced(), want, got: perKey(flat), attributes: flat.every(attributes) };
+      const flattened = { instanced: instanced(), want, got: perKey(flat), attributes: flat.every(attributes),
+                          lit: flat.every((m) => m.material.isMeshStandardMaterial) };
       await frames(2);
       undo();
-      const back = { instanced: instanced(), same: ids() === first, geometries: await geometries() };
+      const back = { instanced: instanced(), same: ids() === first, geometries: await geometries(), look: look(),
+                     unlit: meshes().every((m) => m.material.isMeshBasicMaterial) };
+
+      // while an export holds the chips, a look switch, then a colour edit, waits for its undo: no mesh keeps a
+      // material that a relook of the plain meshes freed
+      const freed = new Set(), free = THREE.Material.prototype.dispose;
+      THREE.Material.prototype.dispose = function () { freed.add(this); return free.call(this); };
+      const kept = () => meshes().every((m) => !freed.has(m.material));
+      let release = odChipsFlatten();
+      odChipsUserLook('distinct');
+      release();
+      const switched = { look: look(), kept: kept(), unlit: meshes().every((m) => m.material.isMeshBasicMaterial) };
+      odChipsUserLook(null);
+      const items = JSON.parse(JSON.stringify(odExpandSceneData(sceneData)));
+      const part = items.find((item) => item.geometry && item.geometry.shape === 'chip');
+      part.geometry.stack.layers['1/0'].color = '#2040ff';
+      release = odChipsFlatten();
+      __odRebuild(items);
+      release();
+      const recoloured = { kept: kept(), drawn: info().colors['1/0'],
+                           want: odDistinctStack(part.geometry.stack).layers['1/0'].color };
+      THREE.Material.prototype.dispose = free;
+
+      // Photoreal while the chip builds again (a new height): the render waits for it, and takes the Materials look
+      const tall = JSON.parse(JSON.stringify(odExpandSceneData(sceneData)));
+      tall.find((item) => item.geometry && item.geometry.shape === 'chip').geometry.stack.layers['1/0'].thickness = 8;
+      __odRebuild(tall);
+      const photoreal = { building: odChipList.some((c) => !c.done) }, studio = odStudio.render;
+      odStudio.render = async () => {                // in place of the studio renderer's workers
+        Object.assign(photoreal, { done: odChipList.every((c) => c.done),
+                                   lit: meshes().every((m) => m.material.isMeshStandardMaterial) });
+        return 'data:,';
+      };
+      await odStartRender();
+      odStudio.render = studio;
+      odExitRender();
+      photoreal.look = look();
+
       // the editor's selection highlight on an unlit chip material: the colour changes, and comes back
       const picked = meshes()[0], hex = () => picked.material.color.getHexString();
       const plain = hex();
@@ -293,15 +371,42 @@ def test_photoreal_look_and_glb_flatten_restore_the_chips(tmp_path):
       const lit = hex();
       odHighlightMaterial(picked, false);
       const highlight = { changed: lit !== plain, restored: hex() === plain };
-      return { base, copies, materials, preview, flattened, back, highlight };""")
+
+      // the sidebar: the part's row tints its chip; a colour given while it is selected stays when the selection goes
+      const id = Object.keys(componentHighlightSets)
+        .find((key) => [...componentHighlightSets[key]].some((o) => o.children.includes(holder)));
+      const row = [...document.querySelectorAll('.component-row')].find((r) => r.dataset.componentId === id);
+      const shown = () => meshes()[0].material.color.getHexString();
+      const sidebar = { before: shown() };
+      row.click();
+      sidebar.selected = shown();
+      applySelectionHighlight(null);
+      sidebar.deselected = shown();
+      row.click();
+      const colour = document.getElementById('author-color');
+      colour.value = '#10a0e0';
+      colour.dispatchEvent(new Event('input'));
+      applySelectionHighlight(null);
+      sidebar.authored = shown();
+      return { base, copies, materials, preview, flattened, back, switched, recoloured, photoreal, highlight,
+               sidebar };""")
     base = seen["base"]
     assert seen["copies"] > 0                                          # the mesh's cell is drawn by instances
-    assert seen["materials"] == {"look": "materials", "lit": True, "same": True, "geometries": base}   # no rebuild
+    assert seen["materials"] == {"look": "materials", "lit": True, "same": True, "geometries": base,
+                                 "pressed": "false"}                   # no rebuild; the button keeps the user's view
     assert seen["preview"] == {"look": "distinct", "groups": 1, "unlit": True, "same": True, "geometries": base}
     flattened = seen["flattened"]
     assert flattened["instanced"] == 0 and flattened["attributes"] and flattened["got"] == flattened["want"]
-    assert seen["back"] == {"instanced": seen["copies"], "same": True, "geometries": base}
+    assert flattened["lit"]                                            # the GLB has the Materials look, no shades
+    assert seen["back"] == {"instanced": seen["copies"], "same": True, "geometries": base, "look": "distinct",
+                            "unlit": True}
+    assert seen["switched"] == {"look": "distinct", "kept": True, "unlit": True}
+    recoloured = seen["recoloured"]
+    assert recoloured["kept"] and recoloured["drawn"] == recoloured["want"]
+    assert seen["photoreal"] == {"building": True, "done": True, "lit": True, "look": "distinct"}
     assert seen["highlight"] == {"changed": True, "restored": True}
+    sidebar = seen["sidebar"]                                          # the unlit chip shows the sidebar's selection
+    assert sidebar["selected"] != sidebar["before"] == sidebar["deselected"] and sidebar["authored"] == "10a0e0"
 
 
 # The chip view of the page: the look on screen of each step, through its toolbar button (a page of its own) or the
@@ -315,11 +420,14 @@ _CHIP_VIEW = r"""
       };
       const ids = () => meshes().map((m) => m.geometry.uuid).sort().join();
       const first = ids();
+      const toggle = () => {              // the toolbar button: its name and its pressed state
+        const b = document.getElementById('btn-chip-look');
+        return b && [b.textContent.trim(), b.getAttribute('aria-pressed')];
+      };
       const step = async (change) => {
         await change();
         return { look: info().look, same: ids() === first,
-                 lit: meshes().every((m) => m.material.isMeshStandardMaterial),
-                 text: document.getElementById('btn-chip-look')?.textContent.trim() ?? null };
+                 lit: meshes().every((m) => m.material.isMeshStandardMaterial), button: toggle() };
       };
       CHANGES"""
 _BY_BUTTON = """const button = document.getElementById('btn-chip-look');
@@ -338,20 +446,22 @@ def test_the_page_lets_the_user_choose_the_chip_view(tmp_path):
     scene = Scene(title="views", width=200, height=100, platform="free_space")
     scene.add(_part(gds))
     html = ThreeJsRenderer(scene).render()
-    assert html.count('id="btn-chip-look"') == 1 and "let odChipUserLook = null;" in html
-    assert "let odChipUserLook = \"materials\";" in ThreeJsRenderer(scene, chip_look="Materials").render()
+    assert html.count('id="btn-chip-look" aria-pressed="false"') == 1 and "let odChipUserLook = null;" in html
+    materials = ThreeJsRenderer(scene, chip_look="Materials").render()
+    assert "let odChipUserLook = \"materials\";" in materials and 'id="btn-chip-look" aria-pressed="true"' in materials
     with pytest.raises(ValueError, match="chip_look"):
         ThreeJsRenderer(scene, chip_look="glass")
     plain = ThreeJsRenderer(Scene(title="plain", width=100, height=100, platform="free_space")).render()
     assert 'id="btn-chip-look"' not in plain and "odChipUserLook" not in plain        # no GDS part, no control
 
     seen = page_script(html, _CHIP_VIEW.replace("CHANGES", _BY_BUTTON))
-    assert seen["start"] == {"look": "distinct", "same": True, "lit": False, "text": "Colours"}
-    assert seen["materials"] == {"look": "materials", "same": True, "lit": True, "text": "Materials"}
+    # a toggle with a fixed name, as Labels: pressed in the Materials view
+    assert seen["start"] == {"look": "distinct", "same": True, "lit": False, "button": ["Materials", "false"]}
+    assert seen["materials"] == {"look": "materials", "same": True, "lit": True, "button": ["Materials", "true"]}
     assert seen["distinct"] == seen["start"]
     sent = page_script(editable_page(_part(gds)), _CHIP_VIEW.replace("CHANGES", _BY_MESSAGE))
-    assert sent["materials"] == {"look": "materials", "same": True, "lit": True, "text": None}
-    assert sent["distinct"] == {"look": "distinct", "same": True, "lit": False, "text": None}
+    assert sent["materials"] == {"look": "materials", "same": True, "lit": True, "button": None}
+    assert sent["distinct"] == {"look": "distinct", "same": True, "lit": False, "button": None}
 
 
 def test_the_page_script_parses(tmp_path):
@@ -365,7 +475,7 @@ def test_the_page_script_parses(tmp_path):
     chip.add(_part(gds))
     plain = Scene(title="plain", width=100, height=100, platform="free_space")
     pages = {"chip": ThreeJsRenderer(chip).render(), "editable chip": editable_page(_part(gds)),
-             "no gds part": ThreeJsRenderer(plain).render()}
+             "no gds part": ThreeJsRenderer(plain).render(), "interactive chip": export_interactive_html(chip)}
     for name, html in pages.items():
         modules = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
         assert modules, name

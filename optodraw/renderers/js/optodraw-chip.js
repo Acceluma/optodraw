@@ -366,9 +366,10 @@ export class OptodrawChip extends HTMLElement {
   }
 
   // the look attribute changed: the live view takes it in place (its "look" event redraws the swatches); a view
-  // mounted later takes it from the attribute
+  // mounted later takes it from the attribute; the view's own look, copied in by its "look" event, needs no call
   applyLook() {
-    if (this.view && !this.view.dead) this.track(this.view.setLook(this.look()));
+    const view = this.view;
+    if (view && !view.dead && view.look !== this.look()) this.track(view.setLook(this.look()));
     this.updateControls();
   }
 
@@ -447,6 +448,8 @@ export class OptodrawChip extends HTMLElement {
     view.addEventListener("progress", ({ detail }) => { if (this.view === view) this.emit("progress", detail); });
     view.addEventListener("look", () => { // from any caller: the swatches show the look's colours
       if (this.view !== view) return;
+      // a page's own view.setLook too: else a press on the button the stale attribute names would change nothing
+      if (this.look() !== view.look) this.setAttribute("look", view.look);
       this.renderPanel();
       this.updateControls();
     });

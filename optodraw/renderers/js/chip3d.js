@@ -708,12 +708,11 @@ function disposeMeshes(meshes) {
   }
 }
 
-// The page's turn (input, a frame), then the caller's: scheduler.yield() where the browser has it, else a
-// MessageChannel message. Neither gets the clamp of about 4 ms of a nested setTimeout, which made a chip of
-// hundreds of cells wait seconds.
+// The page's turn (input, a frame, its messages and timers), then the caller's, through a MessageChannel message:
+// a normal task, so the page's other tasks take turns with the build, and no clamp of about 4 ms as a nested
+// setTimeout has (that made a chip of hundreds of cells wait seconds). Not scheduler.yield(): in Chrome its
+// continuation runs before tasks of normal priority, so a page message that aborts a build waited for its end.
 function breathe() {
-  const scheduler = globalThis.scheduler;
-  if (scheduler && typeof scheduler.yield === "function") return scheduler.yield();
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     channel.port1.onmessage = () => {
@@ -1479,9 +1478,11 @@ class ChipView extends EventTarget {
    * bodies take the look's materials, and no geometry is built or freed; the room map is there in "materials"
    * only; the colours are the look's, with the ones setColor picked over them. While the chip loads, start() takes
    * the look; a running build's meshes take it when they land; after a Stop, what is built takes it. It sends a
-   * "look" event and resolves when the view is idle; another value rejects; the look the view has resolves at once. */
+   * "look" event and resolves when the view is idle; another value rejects; the look the view has resolves at once.
+   * On a view whose WebGL start failed, or after dispose(), it does nothing and resolves. */
   setLook(look) {
     if (!Object.hasOwn(LOOK_NAMES, look)) return Promise.reject(lookError(look));
+    if (this.dead) return this.idle();
     if (look === this.look) return Promise.resolve();
     this.look = look;
     this.setRoom(look === "materials");
