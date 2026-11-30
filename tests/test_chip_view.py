@@ -130,6 +130,9 @@ def _oklab(css: str) -> tuple[float, float, float]:
     return tuple(sum(w * c for w, c in zip(row, lms)) for row in m2)
 
 
+_HEX_SLACK = 2e-3   # one step of a hex channel moves the OKLab lightness by up to about 0.002
+
+
 def _color_distance(a: str, b: str) -> float:
     """The preview's distance: OKLab with the lightness difference weighted 0.3."""
     (la, aa, ba), (lb, ab, bb) = _oklab(a), _oklab(b)
@@ -180,10 +183,18 @@ def test_the_preview_gives_every_component_its_own_colour(tmp_path):
     colors = out["colors"]
     assert set(colors) == set(out["layers"]) | set(out["bodies"])
     assert min(_color_distance(a, b) for a, b in itertools.combinations(colors.values(), 2)) >= 0.08 - 1e-6
-    assert colors["1/0"].lower() == "#ff9d9d"                 # a stack colour that is distinct stays
+    assert all(0.5 - _HEX_SLACK <= _oklab(c)[0] <= 0.88 + _HEX_SLACK for c in colors.values())  # seen on either page
+    assert colors["1/0"].lower() == "#ff9d9d"                 # a stack colour that is distinct and in the band stays
     assert colors["41/0"].lower() == "#7f8c8d"                # M1 keeps its grey: the layers choose before the bodies
     assert _color_distance(colors["cladding"], colors["1/0"]) >= 0.15   # the big see-through body is off its hue
     assert min(_color_distance(c, page) for c in colors.values() for page in ("#f5f7fb", "#13171c")) >= 0.08 - 1e-6
+    # a stack colour too dark or too light takes a lightness in the band; the dark one keeps its hue
+    dark, light = "#3a0028", "#fff0a0"
+    hand = _capture(chip_html(gds, {"1/0": {"zmin": 0, "thickness": 0.22, "color": dark},
+                                    "3/0": {"zmin": 0, "thickness": 0.09, "color": light}}))["colors"]
+    (l0, a0, b0), (l1, a1, b1) = _oklab(dark), _oklab(hand["1/0"])
+    assert l0 < 0.5 - _HEX_SLACK <= l1 and abs(math.atan2(b1, a1) - math.atan2(b0, a0)) <= 0.05
+    assert _oklab(light)[0] > 0.88 + _HEX_SLACK >= _oklab(hand["3/0"])[0]
     assert out["meshes"] == len(out["layers"])                # one mesh a layer here: the bodies are not counted
     assert out["bodyBox"]["cladding"][1] == pytest.approx(0.0) and out["bodyBox"]["cladding"][4] == pytest.approx(3.0)
     assert out["bodyBox"]["box"][1] == pytest.approx(-3.0) and out["bodyBox"]["substrate"][1] == pytest.approx(-5.0)

@@ -1,9 +1,9 @@
 // chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_pack.py) or GDS Lens's parse result, and a
 // layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
-// guessLayer, coverKeys, triangleCount, oklab, colorDistance, distinctColors) are pure; loadChip reads a pack or a
-// raw GDS/OASIS file (through GDS Lens's parse worker); buildChip turns chip data into three.js meshes and knows no
-// DOM; mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D page's extruded
-// polygons after rotateX(-PI / 2).
+// guessLayer, coverKeys, triangleCount, oklab, fromOklab, readable, colorDistance, distinctColors) are pure; loadChip
+// reads a pack or a raw GDS/OASIS file (through GDS Lens's parse worker); buildChip turns chip data into three.js
+// meshes and knows no DOM; mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D
+// page's extruded polygons after rotateX(-PI / 2).
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -20,15 +20,17 @@ const COVER_OPACITY = 0.35;
 const MATTE_ROUGHNESS = 0.75;
 const MIN_DISTANCE = 0.08;
 const LIGHTNESS_WEIGHT = 0.3; // two colours of one hue that differ only in lightness count as close
+// the preview's OKLab lightness band: a darker colour is lost on the dark world, a lighter one on the light canvas
+const LIGHTNESS_BAND = [0.5, 0.88];
 const BODY_OPACITY = { substrate: 0.3, box: 0.16, cladding: 0.1 };
 // A layer at least this opaque writes depth, so it hides what is behind it (a mostly solid layer); a fainter one, and
 // every body (BODY_OPACITY), is see-through.
 const SOLID_OPACITY = 0.5;
-// 16 colours round the hue circle, light and dark in turn, at least 0.1 apart by colorDistance and at least 0.1
-// from white and from either page background, none a grey
-export const DISTINCT_PALETTE = ["#ff95bf", "#9f253a", "#ff8a60", "#755035", "#fab52a", "#858000", "#9adf70",
-                                 "#00804a", "#00eac5", "#056a7a", "#00d4ff", "#0055af", "#9fbaff", "#655585",
-                                 "#d495ff", "#8a2a7a"];
+// 16 colours round the hue circle, light and dark in turn, at least 0.099 apart by colorDistance and at least 0.11
+// from white and from either page background, none a grey, each in LIGHTNESS_BAND (to the hex rounding)
+export const DISTINCT_PALETTE = ["#ff95bf", "#aa3043", "#ff8a60", "#7f5a3e", "#fab52a", "#858000", "#9adf70",
+                                 "#00804a", "#00eac5", "#116f7f", "#00d4ff", "#1461bc", "#9fbaff", "#695989",
+                                 "#d495ff", "#973786"];
 const ISOMETRIC = new THREE.Vector3(0.75, 0.62, 1.0).normalize(); // the 3D page's isometric camera
 const FILL_SHARE = 0.85; // the start view: the chip's projected box fills this share of the canvas's limiting axis
 // The 3D page's light: the key, fill and rim lights of its "studio" preset (threejs_renderer.py
@@ -193,22 +195,62 @@ export function oklab(css) {
 const labDistance = (p, q) => Math.hypot(LIGHTNESS_WEIGHT * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]);
 const hexColor = (color) => `#${new THREE.Color(color).getHexString()}`; // a CSS colour or a THREE.Color
 
+// the linear sRGB [r, g, b] of OKLab [L, a, b], not clipped (inverse matrices: bottosson.github.io/posts/oklab)
+function linearRgb([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+          -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+          -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+}
+
+/** The "#rrggbb" of OKLab [L, a, b], the inverse of oklab: linear sRGB as THREE.Color's working colour, which
+ * getHexString turns into sRGB and rounds. */
+export function fromOklab(lab) {
+  return hexColor(new THREE.Color().setRGB(...linearRgb(lab)));
+}
+
+/** `css` as "#rrggbb" with its OKLab lightness moved into [minL, maxL] and its a and b kept (the same hue and
+ * colourfulness). Where that leaves the sRGB gamut, a and b shrink by one factor until every channel is in 0..1:
+ * clipping a channel would turn the hue. A colour already in the band comes back as it is. */
+export function readable(css, { minL = LIGHTNESS_BAND[0], maxL = LIGHTNESS_BAND[1] } = {}) {
+  const [L, a, b] = oklab(css);
+  if (L >= minL && L <= maxL) return hexColor(css);
+  const l = Math.min(Math.max(L, minL), maxL);
+  const inside = (k) => linearRgb([l, k * a, k * b]).every((c) => c >= 0 && c <= 1);
+  let k = 1;
+  if (!inside(k)) { // bisect the factor between 0 (a grey of lightness l, always inside) and 1
+    let out = 1;
+    k = 0;
+    for (let i = 0; i < 12; i++) {
+      const mid = (k + out) / 2;
+      if (inside(mid)) k = mid;
+      else out = mid;
+    }
+  }
+  return fromOklab([l, k * a, k * b]);
+}
+
 /** The preview's distance of two CSS colours: OKLab with the lightness difference weighted 0.3,
  * sqrt((0.3 dL)^2 + da^2 + db^2), so two colours of one hue count as close and two greys always collide. */
 export function colorDistance(a, b) {
   return labDistance(oklab(a), oklab(b));
 }
 
-/** One "#rrggbb" per entry of `entries` ([{color: css or null}], in draw order). An entry keeps its colour when it
+/** One "#rrggbb" per entry of `entries` ([{color: css or null}], in draw order). An entry's colour first takes a
+ * lightness in `band` ([minL, maxL], see readable; null leaves it as it is). The entry keeps that colour when it
  * lies at least `minDistance` (colorDistance) from every colour given before it; else it takes the colour of
  * DISTINCT_PALETTE farthest from those (the largest distance to the nearest of them). With more entries than the
  * palette can keep apart, that pick lies nearer than `minDistance`: the rule then gives colours as far apart as it
  * can. The colours of `avoid` (the two page backgrounds) count as given from the start. */
-export function distinctColors(entries, { minDistance = MIN_DISTANCE, avoid = PAGE_COLORS } = {}) {
+export function distinctColors(entries,
+                               { minDistance = MIN_DISTANCE, avoid = PAGE_COLORS, band = LIGHTNESS_BAND } = {}) {
   const given = avoid.map((css) => [css, oklab(css)]); // [css, OKLab] pairs; a component never matches the page
   const nearest = (lab) => Math.min(...given.map(([, other]) => labDistance(lab, other)));
   for (const { color } of entries) {
-    const own = color ? [hexColor(color), oklab(color)] : null;
+    const css = color && band ? readable(color, { minL: band[0], maxL: band[1] }) : color;
+    const own = css ? [hexColor(css), oklab(css)] : null;
     if (own && nearest(own[1]) >= minDistance) {
       given.push(own);
       continue;
