@@ -72,6 +72,48 @@ def test_the_page_draws_cad_glass_as_clear_glass():
     assert glass and all(t >= 0.9 and i == pytest.approx(1.5168, abs=1e-3) for t, i in glass)
 
 
+@needs_chrome
+def test_the_sidebar_page_selects_colours_and_hides_a_cad_mounted_part():
+    """A mirror's look is all CAD now (mount, glass, post, holder): the sidebar page's row, colour and Visible act on
+    those models, and on this mirror alone though both mirrors share the models' materials."""
+
+    from test_chip_scene import page_script
+
+    from optodraw import Mirror
+
+    scene = Scene(title="two mirrors", width=80, height=40, platform="free_space")
+    scene.add(Mirror(center=(-20, 0), label="one"))
+    scene.add(Mirror(center=(20, 0), label="two"))
+    seen = page_script(scene.render_interactive_html(), r"""
+      await odModelsReady();
+      const meshes = (id) => { const out = [];
+        for (const o of componentHighlightSets[id]) o.traverse((c) => { if (c.isMesh) out.push(c); }); return out; };
+      const rows = [...document.querySelectorAll('.component-row')];
+      const [one, two] = ['one', 'two'].map((label) => rows.find((r) => r.textContent.includes(label)));
+      const a = one.dataset.componentId, b = two.dataset.componentId;
+      const glow = (id) => meshes(id).filter((m) => m.material.emissive && m.material.emissive.getHex() === 0x2563eb).length;
+      const body = (id) => meshes(id).find((m) => m.material.name === 'anodized_black');
+      const out = { drawn: [meshes(a).length, meshes(b).length], other: body(b).material.color.getHexString() };
+      one.click();
+      out.selected = [glow(a), glow(b)];
+      const colour = document.getElementById('author-color');
+      colour.value = '#10a0e0';
+      colour.dispatchEvent(new Event('input'));
+      applySelectionHighlight(null);
+      out.coloured = [body(a).material.color.getHexString(), body(b).material.color.getHexString()];
+      one.click();
+      const visible = document.getElementById('author-visible');
+      visible.checked = false;
+      visible.dispatchEvent(new Event('change'));
+      const shown = (id) => [...componentHighlightSets[id]].filter((o) => o.visible && o.children.length).length;
+      out.shown = [shown(a), shown(b)];
+      return out;""")
+    assert min(seen["drawn"]) >= 4                                         # mount, glass, post, holder
+    assert seen["selected"][0] > 0 and seen["selected"][1] == 0            # the row tints this mirror's models
+    assert seen["coloured"] == ["10a0e0", seen["other"]]                   # a colour stays on this mirror
+    assert seen["shown"][0] == 0 and seen["shown"][1] > 0                  # Visible hides its mount and post too
+
+
 def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
     from optodraw.hardware import catalog
 

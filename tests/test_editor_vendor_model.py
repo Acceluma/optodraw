@@ -117,3 +117,13 @@ def test_the_3d_view_picks_a_mount_with_its_part_and_drags_it_along(editor):
       stack.updateMatrixWorld(true);
       return stack.children[0].matrixWorld.elements[12] - before; }})()""")
     assert moved == pytest.approx(5.0)                                     # the mount rides along with the part
+    lit = editor.js(f"""(async () => {{ const w = {FRAME};
+      const {{ items, models }} = await (await fetch('/api/scene3d?light=0')).json();
+      w.postMessage({{ type: 'optodraw-rebuild', items, models }}, '*');     // what the editor sends after an edit
+      await new Promise((r) => setTimeout(r, 300));
+      await w.__odModelsReady();
+      let lit = 0;
+      for (const p of w.__odPickables) if (p.userData.componentId === '{mid}') p.traverse((o) => {{
+        if (o.isMesh && [].concat(o.material).some((m) => m.emissive && m.emissive.getHex() === 0x2563eb)) lit += 1; }});
+      return lit; }})()""")
+    assert lit > 0                                                         # the selected mirror keeps its highlight

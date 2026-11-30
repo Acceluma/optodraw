@@ -303,6 +303,17 @@ function setMaterialOpacity(material, opacity, wasTransparent) {
     material.needsUpdate = true;
 }
 
+// the copies of one CAD model share its materials: a mesh inside a model takes its own before its first change
+function ownModelMaterial(mesh) {
+    if (mesh.userData.odOwnMaterial) return;
+    for (let o = mesh.parent; o; o = o.parent) {
+        if (!o.userData.odModel) continue;
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
+        mesh.userData.odOwnMaterial = true;
+        return;
+    }
+}
+
 function applyAuthoringState(componentId) {
     const state = authoringState[componentId];
     if (!state) return;
@@ -315,6 +326,7 @@ function applyAuthoringState(componentId) {
                 // a selected mesh wears a tinted copy: the change goes to its own material, then the tint is made again
                 const selected = odHighlightOriginals.has(child);
                 if (selected) odHighlightMaterial(child, false);
+                ownModelMaterial(child);
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
                 for (const material of materials) {
                     if (material.color) {
@@ -540,6 +552,10 @@ def _inject_anchor_registration(html: str) -> str:
         (
             "      scene.add(plane);\n      if (item.label) addLabel(plane, item.label, item.id);",
             "      if (item.id) registerComponentObject(item.id, plane);\n      scene.add(plane);\n      if (item.label) addLabel(plane, item.label, item.id);",
+        ),
+        (   # a part's CAD stack (mount, glass, post, holder) is its look: the row selects, colours and hides it too
+            "        scene.add(stackGroup);",
+            "        if (item.id) registerComponentObject(item.id, stackGroup);\n        scene.add(stackGroup);",
         ),
         (
             "      scene.add(tube);",

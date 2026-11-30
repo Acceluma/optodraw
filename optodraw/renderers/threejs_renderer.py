@@ -2602,6 +2602,7 @@ function odWhenLoaded(holder) {{
     }});
     fill(holder);
     fill(odContent);
+    if (window.__odHighlightAgain) window.__odHighlightAgain();   // the editor's selection takes the new meshes
   }}, (error) => console.warn('[optodraw] ' + error.message));
 }}
 function odCellsNode(geo) {{
