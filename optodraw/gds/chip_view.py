@@ -171,8 +171,9 @@ def _bodies(spec: LayerStackSpec, catalog: Mapping[str, Any]) -> list[dict[str, 
     """The wafer of ``spec`` (:func:`stack_wafer`, the one the cross-section reads) as the viewer's bodies, bottom
     first: the substrate (key ``substrate``), each film (``box``, ``box2``, ...; the first is the buried oxide) and
     the fill over the highest film (``cladding``), each with its ``zmin`` and ``thickness`` in um, material preset
-    and that preset's catalogue colour (None when it has none). A body that is not thicker than 0 is left out, and a
-    stack whose oxide envelope is only the default has none."""
+    and that preset's catalogue colour (None when it has none), and ``source``: "explicit" when the stack file gives
+    its oxide envelope, "derived" when the parser worked it out from the layers. A body that is not thicker than 0
+    is left out, and a stack whose oxide envelope is only the default has none."""
 
     if spec.oxide_source == "default":
         return []
@@ -187,10 +188,13 @@ def _bodies(spec: LayerStackSpec, catalog: Mapping[str, Any]) -> list[dict[str, 
     bodies = []
     for key, label, own, material, zmin, thickness in parts:
         preset = material_preset_from_name(material)
+        if key == "box" and preset != "sio2":
+            label = "Film"                            # the first film is a buried oxide only when it is an oxide
+        named = own and own.lower() != label.lower()
         bodies.append({
-            "key": key, "name": f"{label} ({own})" if own and own.lower() != label.lower() else label,
-            "zmin": float(zmin), "thickness": float(thickness), "material": preset,
-            "color": catalog.get(preset, {}).get("color") if preset else None,
+            "key": key, "name": (own if label == "Film" else f"{label} ({own})") if named else label,
+            "zmin": round(float(zmin), 6), "thickness": round(float(thickness), 6), "material": preset,
+            "color": catalog.get(preset, {}).get("color") if preset else None, "source": spec.oxide_source,
         })
     return [body for body in bodies if body["thickness"] > 0]
 

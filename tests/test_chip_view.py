@@ -88,6 +88,13 @@ def test_a_stack_with_an_oxide_envelope_gives_its_bodies(tmp_path):
     assert [(b["key"], b["zmin"], b["thickness"], b["material"]) for b in bodies] == [
         ("substrate", -5.0, 2.0, "silicon"), ("box", -3.0, 3.0, "sio2"), ("cladding", 0.0, 3.0, "sio2")]
     assert [b["name"] for b in bodies] == ["Substrate", "Buried oxide (BOX)", "Cladding"]
+    assert {b["source"] for b in bodies} == {"explicit"}
+    assert not stack_json("inp_generic")["bodies"][1]["name"].startswith("Buried oxide")      # an InP buffer film
+    assert all(b["zmin"] == round(b["zmin"], 6) for name in ("bto_generic", "lnoi400")
+               for b in stack_json(name)["bodies"])                                      # no float noise in a height
+    (tmp_path / "bare.yaml").write_text('name: bare\nunits: um\nlayers:\n  "1/0": {name: WG, zmin: 0.0, '
+                                        'thickness: 0.22, material: silicon}\n')
+    assert {b["source"] for b in stack_json(tmp_path / "bare.yaml")["bodies"]} == {"derived"}  # no oxide block
     cat = material_catalog()
     assert [b["color"] for b in bodies] == [cat["silicon"]["color"], cat["sio2"]["color"], cat["sio2"]["color"]]
     assert "sio2" in out["materials"]                                    # no layer of the stack is oxide
@@ -167,6 +174,8 @@ def test_the_preview_gives_every_component_its_own_colour(tmp_path):
     assert colors["1/0"].lower() == "#ff9d9d"                 # a stack colour that is distinct stays
     assert colors["41/0"].lower() == "#7f8c8d"                # M1 keeps its grey: the layers choose before the bodies
     assert _color_distance(colors["cladding"], colors["1/0"]) >= 0.15   # the big see-through body is off its hue
+    assert min(_color_distance(c, page) for c in colors.values() for page in ("#f5f7fb", "#13171c")) >= 0.08 - 1e-6
+    assert out["meshes"] == len(out["layers"])                # one mesh a layer here: the bodies are not counted
     assert out["bodyBox"]["cladding"][1] == pytest.approx(0.0) and out["bodyBox"]["cladding"][4] == pytest.approx(3.0)
     assert out["bodyBox"]["box"][1] == pytest.approx(-3.0) and out["bodyBox"]["substrate"][1] == pytest.approx(-5.0)
     assert out["triangles"] == _drawn(read_chip_pack(chip_packs(gds)["overview"]), set(out["layers"]))  # no bodies
@@ -209,6 +218,7 @@ _DRIVE = """const view = mountChipView(root, options);
   const step = () => ({ info: view.info(), built: view.built() });
   await view.ready;
   const out = { first: step() };
+  out.first.matte = { environment: view.scene.environment, metalness: view.chipGroup.children[0].material.metalness };
   await view.showBox(BOX);
   out.box = { ...step(), planes: view.chipGroup.children.map((mesh) => (mesh.material.clippingPlanes || []).length) };
   const [bx0, by0, bx1, by1] = BOX, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
@@ -262,6 +272,10 @@ def test_the_count_the_box_and_hide_match_what_is_built(tmp_path):
     assert boxed["info"]["layers"] == first["info"]["layers"]               # the box holds the whole placement
     assert boxed["info"]["clippingPlanes"] == 4 and set(boxed["planes"]) == {4}
     assert boxed["inside"] and boxed["outside"]                             # the planes keep the box and cut around it
+    x0, y0, x1, y1 = header["bbox"]                                         # a body spans the chip's box; three z is -y
+    slab = first["info"]["bodyBox"]["cladding"]
+    assert (slab[0], slab[2], slab[3], slab[5]) == pytest.approx((x0, -y1, x1, -y0), abs=1e-3) and y0 != -y1
+    assert first["matte"] == {"environment": None, "metalness": 0}          # the preview: no room map, no metal shine
     for xmin, _, zmin, xmax, _, zmax in boxed["info"]["bbox"].values():   # three z is -y
         assert box[0] - 1e-3 <= xmin and xmax <= box[2] + 1e-3 and -box[3] - 1e-3 <= zmin and zmax <= -box[1] + 1e-3
     assert "47/0" not in out["hidden"] and out["shown"] == boxed["info"]["layers"]

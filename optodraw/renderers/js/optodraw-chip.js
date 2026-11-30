@@ -602,7 +602,9 @@ export class OptodrawChip extends HTMLElement {
       this.colors[body.key] = colors[body.key] || own(body);
     }
     this.fillGroup("layers", layers.map((key) => this.componentRow(key)));
-    this.fillGroup("stack", bodies.map((body) => this.componentRow(body.key)));
+    // a body's key says nothing more than its name; what a reader needs is whether the stack file gave its heights
+    const note = (body) => (body.source === "derived" ? "derived" : "");
+    this.fillGroup("stack", bodies.map((body) => this.componentRow(body.key, note(body))));
     this.fillGroup("noHeight", noHeight.map((key) => this.guessRow(key, nameOf(key))));
   }
 
@@ -617,7 +619,7 @@ export class OptodrawChip extends HTMLElement {
   }
 
   // a layer or a body: shown or hidden, its colour, its name and key, and Solo
-  componentRow(key) {
+  componentRow(key, note = null) {
     const view = this.view, name = this.names[key], label = labelOf(key, name);
     const show = make("input", { type: "checkbox", part: "show", "aria-label": `Show ${label}` });
     show.checked = !view.hidden.has(key);
@@ -631,7 +633,8 @@ export class OptodrawChip extends HTMLElement {
     const solo = make("button", { type: "button", part: "solo", "aria-label": `Solo ${label}`,
                                   "aria-pressed": String(view.solo === key) }, "Solo");
     solo.addEventListener("click", () => this.solo(key));
-    return make("li", { part: "row", "data-key": key }, show, color, ...this.rowText(key, name), solo);
+    const text = note === null ? this.rowText(key, name) : this.bodyText(name, note);
+    return make("li", { part: "row", "data-key": key }, show, color, ...text, solo);
   }
 
   guessRow(key, name) {
@@ -639,6 +642,13 @@ export class OptodrawChip extends HTMLElement {
                                    "aria-label": `Guess height of ${labelOf(key, name)}` }, "Guess height");
     guess.addEventListener("click", () => this.track(this.view.guess(key).then(() => this.renderPanel())));
     return make("li", { part: "row", "data-key": key }, ...this.rowText(key, name), guess);
+  }
+
+  bodyText(name, note) { // a body: its name, and "derived" when the stack file did not give its heights
+    const spans = [make("span", { class: "name" }, name)];
+    const why = "The stack file gives no oxide heights: these come from its layers.";
+    if (note) spans.push(make("span", { class: "key", title: why }, note));
+    return spans;
   }
 
   rowText(key, name) { // the name, then the key; a name that is the key, once

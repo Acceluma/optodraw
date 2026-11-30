@@ -46,6 +46,7 @@ const THEMES = {
            hemiSky: "#ffffff", hemiGround: "#d8dee6", hemi: 0.6, ambient: "#ffffff", ambientIntensity: 0.3,
            env: 0.4, exposure: 1.0 },
 };
+const PAGE_COLORS = [THEMES.light.background, THEMES.dark.background];
 const FONT = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 const TRUNCATED = "the chip pack is truncated";
 const PACK_MAGIC = "ODCHIP01";
@@ -199,9 +200,9 @@ export function colorDistance(a, b) {
  * lies at least `minDistance` (colorDistance) from every colour given before it; else it takes the colour of
  * DISTINCT_PALETTE farthest from those (the largest distance to the nearest of them). With more entries than the
  * palette can keep apart, that pick lies nearer than `minDistance`: the rule then gives colours as far apart as it
- * can. */
-export function distinctColors(entries, { minDistance = MIN_DISTANCE } = {}) {
-  const given = []; // [css, OKLab] pairs
+ * can. The colours of `avoid` (the two page backgrounds) count as given from the start. */
+export function distinctColors(entries, { minDistance = MIN_DISTANCE, avoid = PAGE_COLORS } = {}) {
+  const given = avoid.map((css) => [css, oklab(css)]); // [css, OKLab] pairs; a component never matches the page
   const nearest = (lab) => Math.min(...given.map(([, other]) => labDistance(lab, other)));
   for (const { color } of entries) {
     const own = color ? [hexColor(color), oklab(color)] : null;
@@ -217,7 +218,7 @@ export function distinctColors(entries, { minDistance = MIN_DISTANCE } = {}) {
     }
     given.push(best.pick);
   }
-  return given.map(([css]) => css);
+  return given.slice(avoid.length).map(([css]) => css);
 }
 
 /** The layer keys whose fill (every placement counted) covers more than half of the chip's box: a die or
