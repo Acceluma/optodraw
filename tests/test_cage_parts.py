@@ -129,6 +129,23 @@ def test_a_part_keeps_its_height_through_a_save_and_a_2d_move():
     assert moved["center"] == [30.0, 5.0] and moved["z"] == 12.0
 
 
+def test_a_group_keeps_its_tilt_through_a_saved_scene():
+    from optodraw.core.component import Group
+
+    scene = Scene()
+    group = scene.group(label="arm")
+    group.add(CageCube(center=(0, 0)))
+    group.add(CageRods(center=(20, 0)))
+    group.rotation_x, group.z = 90, 5
+    spec = scene.to_spec()
+    entry = spec["components"][0]
+    # mutant: delete the _emit_height_and_turns call in the Group branch of component_to_spec
+    assert (len(entry["center"]), entry["z"], entry["rotation_x"]) == (2, 5.0, 90.0)
+    again = next(n for n in Scene.from_spec(spec).walk() if isinstance(n, Group))
+    # mutant: delete the _apply_height_and_turns call in the Group branch of component_from_spec
+    assert (again.rotation_x, again.z, len(again.children)) == (90.0, 5.0, 2)
+
+
 def test_every_part_takes_a_height_and_tilts_whatever_its_constructor_reads():
     from optodraw import Camera, Lamp
 

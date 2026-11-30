@@ -125,6 +125,39 @@ def _center_from_component(component: Component) -> list[float]:
     return [position.x, position.y, position.z]
 
 
+def _emit_height_and_turns(component: Component, spec: dict[str, Any]) -> None:
+    """Write the part's height as its own ``z`` key beside a two-value ``center``, and its turns out of the table
+    plane, each only when it is not 0."""
+
+    if isinstance(spec.get("center"), list) and len(spec["center"]) == 3:
+        spec["center"] = spec["center"][:2]                       # the height is its own key, kept by a 2D move
+    height = float(component.transform.position.z)
+    if abs(height) > 1e-9:
+        spec["z"] = height
+    for axis in ("x", "y"):                                       # a turn out of the table plane (3D)
+        turn = float(getattr(component.transform.rotation_deg, axis))
+        if abs(turn) > 1e-9:
+            spec[f"rotation_{axis}"] = turn
+
+
+def _apply_height_and_turns(component: Component, spec: dict[str, Any]) -> None:
+    """Set the height and the turns out of the table plane that a spec gives, after the part is built. A ``z`` key
+    wins over the third value of a ``center`` from an older file."""
+
+    if spec.get("z") is not None:
+        height = spec["z"]
+        if isinstance(height, bool) or not isinstance(height, (int, float)):
+            raise ValueError(f"z is a height in scene units, got {height!r}")
+        component.z = float(height)
+    for key in ("rotation_x", "rotation_y"):
+        turn = spec.get(key)
+        if turn is None:
+            continue
+        if isinstance(turn, bool) or not isinstance(turn, (int, float)):
+            raise ValueError(f"{key} is a number of degrees, got {turn!r}")
+        setattr(component, key, float(turn))
+
+
 def _resolve_component_id(component: Component, assigned: dict[int, str]) -> str:
     if component._id:
         return component._id
@@ -277,17 +310,18 @@ def component_to_spec(
             "label": component.label,
             "center": _center_from_component(component),
             "angle": component.transform.angle,
-            "children": [
-                component_to_spec(
-                    child,
-                    component_id=assigned_ids.get(id(child)) if assigned_ids is not None else None,
-                    assigned_ids=assigned_ids,
-                    _part_tables=_part_tables,
-                    base=base,
-                )
-                for child in component.children
-            ],
         }
+        _emit_height_and_turns(component, spec)
+        spec["children"] = [
+            component_to_spec(
+                child,
+                component_id=assigned_ids.get(id(child)) if assigned_ids is not None else None,
+                assigned_ids=assigned_ids,
+                _part_tables=_part_tables,
+                base=base,
+            )
+            for child in component.children
+        ]
         if component_id:
             spec["id"] = component_id
         return spec
@@ -305,6 +339,11 @@ def component_to_spec(
                 "variant": component.variant if isinstance(component, UserPart) else definition.default_variant,
                 "parameters": dict(component.parameters if isinstance(component, UserPart)
                                    else component._part_parameters)}
+        _emit_height_and_turns(component, spec)
+        if getattr(component, "look", None) is not None:             # the user's CAD file: its path and frame
+            from optodraw.hardware.vendor import as_vendor
+
+            spec["look"] = as_vendor(component.look).to_dict()
         if component_id:
             spec["id"] = component_id
         if component.label:
@@ -341,15 +380,7 @@ def component_to_spec(
     for flag in ("flip_horizontal", "flip_vertical"):
         if getattr(component, flag, False):
             spec[flag] = True
-    if isinstance(spec.get("center"), list) and len(spec["center"]) == 3:
-        spec["center"] = spec["center"][:2]                       # the height is its own key, kept by a 2D move
-    height = float(component.transform.position.z)
-    if abs(height) > 1e-9 and component_type != "Group":
-        spec["z"] = height
-    for axis in ("x", "y"):                                       # a turn out of the table plane (3D)
-        turn = float(getattr(component.transform.rotation_deg, axis))
-        if abs(turn) > 1e-9:
-            spec[f"rotation_{axis}"] = turn
+    _emit_height_and_turns(component, spec)
     beam_height = getattr(component, "beam_height", None)
     if beam_height is not None and not getattr(component, "_scene_beam", False):
         spec["beam_height"] = float(beam_height)
@@ -623,11 +654,16 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         if component_type != definition.name:
             raise ValueError(f"Component type {component_type} does not match definition {definition.name}")
         allowed = {"type", "id", "part_definition", "part_definitions", "assets", "center", "angle", "label",
-                   "scale", "variant", "parameters"}
+                   "scale", "variant", "parameters", "z", "rotation_x", "rotation_y", "look"}
         if spec.keys() - allowed:
             raise ValueError(f"Unknown user definition instance fields: {sorted(spec.keys() - allowed)}")
         component = UserPart(definition, **{key: value for key, value in spec.items()
                                            if key in {"center", "angle", "label", "scale", "variant", "parameters"}})
+        _apply_height_and_turns(component, spec)
+        if spec.get("look") is not None:
+            from optodraw.hardware.vendor import as_vendor
+
+            component.look = as_vendor(spec["look"])
         if "id" in spec:
             component._id = spec["id"]
             refs[spec["id"]] = component
@@ -645,6 +681,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         )
         if len(center) > 2:
             group.transform.position.z = float(center[2])
+        _apply_height_and_turns(group, spec)
         if "id" in spec:
             group._id = spec["id"]
             refs[spec["id"]] = group
@@ -692,18 +729,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
     # incl. devices whose constructors don't take them): 3D mount + animation choices.
     if "base_mount" in spec:
         component.base_mount = str(spec["base_mount"])
-    if spec.get("z") is not None:
-        height = spec["z"]
-        if isinstance(height, bool) or not isinstance(height, (int, float)):
-            raise ValueError(f"z is a height in scene units, got {height!r}")
-        component.z = float(height)
-    for key in ("rotation_x", "rotation_y"):
-        turn = spec.get(key)
-        if turn is None:
-            continue
-        if isinstance(turn, bool) or not isinstance(turn, (int, float)):
-            raise ValueError(f"{key} is a number of degrees, got {turn!r}")
-        setattr(component, key, float(turn))
+    _apply_height_and_turns(component, spec)
     if isinstance(spec.get("anim_params"), dict):
         component.anim_params = dict(spec["anim_params"])
     if spec.get("label_side"):

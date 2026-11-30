@@ -191,3 +191,44 @@ def test_active_or_external_svg_is_rejected(markup):
 def test_invalid_ports_cannot_enter_a_definition(ports):
     with pytest.raises(ValueError, match="port"):
         make_part(ports=ports)
+
+
+def test_a_user_part_keeps_its_height_tilt_and_look_through_a_saved_scene():
+    from optodraw.app.session import EditorSession
+    from optodraw.hardware.vendor import as_vendor
+    from optodraw.schema import scene_from_spec
+
+    def placed(spec):
+        return next(n for n in scene_from_spec(spec).walk() if isinstance(n, optodraw.UserPart))
+
+    factory = optodraw.define_part("user:example/Holder", platform="free_space", library=optodraw.PartLibrary(),
+                                   ports=PORTS, symbol_2d=SVG)
+    scene = optodraw.Scene()
+    part = scene.add(factory(center=(0, 0), label="holder"))
+    part.z, part.rotation_y, part.look = 12, 30, as_vendor("holder.glb")
+    spec = scene.to_spec()
+    entry = spec["components"][0]
+    # mutant: delete the _emit_height_and_turns call in the user-part branch of component_to_spec
+    assert (len(entry["center"]), entry["z"], entry["rotation_y"]) == (2, 12.0, 30.0)
+    assert entry["look"] == {"path": "holder.glb"}
+    again = placed(spec)
+    # mutant: delete the _apply_height_and_turns call in the user-part branch of component_from_spec
+    assert (again.z, again.rotation_y, again.look) == (12.0, 30.0, part.look)
+
+    entry["center"] = [0, 0, 12]                                    # a file from before z had its own key
+    del entry["z"]
+    # mutant: delete "self.transform.position.z = position.z" in UserPart.__init__ (optodraw/parts/__init__.py)
+    assert placed(spec).z == 12.0
+
+    flat = optodraw.Scene()
+    flat.add(factory(center=(0, 0), label="holder"))
+    flat_spec = flat.to_spec()
+    # mutant: in _emit_height_and_turns, write spec["z"] = height with no "if abs(height) > 1e-9"
+    assert set(flat_spec["components"][0]) == {"type", "part_definition", "center", "angle", "scale", "variant",
+                                               "parameters", "id", "label"}
+    session = EditorSession()
+    session.load(flat_spec)
+    # mutant: remove "z" from the allowed keys of a user part in component_from_spec (the editor's lift is refused)
+    session.update("holder", {"z": 5, "rotation_x": 90})
+    lifted = placed(session.spec)
+    assert (lifted.z, lifted.rotation_x) == (5.0, 90.0)
