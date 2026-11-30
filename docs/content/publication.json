@@ -131,6 +131,13 @@
   "description": "Drive optodraw from an AI assistant through MCP."
  },
  {
+  "route": "guides/embed-chip-viewer",
+  "source": "guides/embed-chip-viewer.md",
+  "group": "Guides",
+  "title": "Embed the chip viewer",
+  "description": "Show a chip in 3D on your own web site, from files your server serves."
+ },
+ {
   "route": "reference/api",
   "source": "reference/api.md",
   "group": "Reference",

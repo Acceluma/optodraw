@@ -322,6 +322,13 @@ export async function loadChip(source, { signal = null, onProgress = null, worke
     if (signal && signal.aborted) throw stopped();
     if (String.fromCharCode(...byteView(bytes).subarray(0, 8)) === PACK_MAGIC) return readPack(bytes);
     if (!workerUrl) throw new Error("this page has no parse worker: give it a chip pack");
+    try { // GDS Lens's worker compiles WebAssembly; a page whose policy blocks it gets GDS Lens's misleading error
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); // the empty module: magic and version
+    } catch (err) {
+      throw new Error("This page's content security policy blocks WebAssembly, which reading a GDS file in the "
+                      + "browser needs. Allow 'wasm-unsafe-eval' in script-src, or give the viewer a chip pack.",
+                      { cause: err });
+    }
     const fileData = bytes === source ? byteView(bytes).slice().buffer : bytes;
     return fromLensResult(await parseInWorker(fileData, { signal, onProgress, workerUrl }));
   } catch (err) {

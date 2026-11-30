@@ -4,19 +4,23 @@ every stack source optodraw accepts. :func:`chip_html` is the viewer in one HTML
 ``#od-capture`` input once the chip is drawn (``{"ok": false, "error": message}`` on a failure), for headless
 checks. :func:`copy_viewer_files` writes the viewer as plain static files for any web site, where it also reads a
 raw GDS or OASIS file through GDS Lens's parse worker, and where one tag, ``<optodraw-chip>``, shows a chip with its
-controls."""
+controls. :func:`main` is the command that prepares such a site: ``python -m optodraw.gds.chip_view copy`` and
+``pack``."""
 
 from __future__ import annotations
 
+import argparse
 import base64
 import html as _html
 import json
+import sys
+import time
 from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
 from typing import Any
 
-from optodraw.gds.chip_pack import TRIANGLE_BUDGET, Source, chip_packs
+from optodraw.gds.chip_pack import TRIANGLE_BUDGET, Source, chip_packs, read_chip_pack
 from optodraw.gds.layout_view import LayoutPreview
 from optodraw.gds.parsers import LayerStackSpec, load_layer_stack, parse_klayout_lyp, stack_wafer
 from optodraw.gds.styles import (
@@ -322,3 +326,73 @@ def chip_preview(source: Source, stack: Any = None, *, width: int = 900, height:
     """The page of :func:`chip_html` (which takes ``kwargs``) in a notebook cell, ``width`` x ``height`` pixels."""
 
     return LayoutPreview(chip_html(source, stack, **kwargs), width=width, height=height)
+
+
+def _fail(message: str) -> int:
+    print(f"chip_view: {message}", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The command ``python -m optodraw.gds.chip_view`` that prepares a web site for the viewer. ``copy FOLDER``
+    writes the viewer's files (:func:`copy_viewer_files`). ``pack CHIP`` writes the chip packs of :func:`chip_packs`
+    as ``<stem>.odchip`` and ``<stem>.detail.odchip``, and with ``--stack`` its Stack JSON (:func:`stack_json`) as
+    ``<stem>.stack.json``, into ``-o DIR`` or the chip's own folder. Each prints the files it wrote with their sizes.
+    Returns 0, or 2 when no command is given or the chip, its cell or the stack does not load."""
+
+    parser = argparse.ArgumentParser(prog="python -m optodraw.gds.chip_view",
+                                     description="Prepare a web site for the optodraw chip viewer.")
+    commands = parser.add_subparsers(dest="command", metavar="{copy,pack}")
+    copy = commands.add_parser("copy", help="write the viewer's static files into FOLDER")
+    copy.add_argument("folder", metavar="FOLDER")
+    pack = commands.add_parser("pack", help="write the chip packs of a GDS or OASIS file")
+    pack.add_argument("chip", metavar="CHIP")
+    pack.add_argument("-o", dest="out", metavar="DIR", help="the folder for the files (default: the chip's folder)")
+    pack.add_argument("--cell", metavar="NAME", help="the cell to draw as the top")
+    pack.add_argument("--stack", metavar="NAME_OR_PATH",
+                      help="a bundled stack name or a stack file (.yaml, or a KLayout .lyp) for <stem>.stack.json")
+    pack.add_argument("--budget", type=int, default=TRIANGLE_BUDGET, metavar="N",
+                      help=f"the triangle budget of the overview pack (default: {TRIANGLE_BUDGET:,})")
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help(sys.stderr)
+        return 2
+    if args.command == "copy":
+        sizes = {path.name: path.stat().st_size for path in copy_viewer_files(args.folder)}
+        for name, size in sizes.items():
+            print(f"{name}: {size / 1000:,.1f} kB")
+        print(f"total: {sum(sizes.values()) / 1000:,.1f} kB in {len(sizes)} files")
+        return 0
+
+    chip = Path(args.chip)
+    try:
+        stack = None if args.stack is None else stack_json(args.stack)   # first: a bad stack fails before the read
+    except (FileNotFoundError, ValueError) as err:
+        return _fail(f"the stack {args.stack} does not load: {err}")
+    start = time.perf_counter()
+    try:
+        packs = chip_packs(chip, cell=args.cell, budget=args.budget)
+    except FileNotFoundError:
+        return _fail(f"no chip file {chip}")
+    except ValueError as err:                                         # the file has no cell of that name
+        return _fail(str(err))
+    seconds = time.perf_counter() - start
+    out = Path(args.out) if args.out else chip.parent
+    out.mkdir(parents=True, exist_ok=True)
+    for kind, data in packs.items():
+        path = out / f"{chip.stem}{'' if kind == 'overview' else '.' + kind}.odchip"
+        path.write_bytes(data)
+        header = read_chip_pack(data)
+        over = ", over the budget" if header["over_budget"] else ""
+        print(f"{path.name}: {len(data) / 1000:,.1f} kB, tolerance {header['tolerance_um']:g} um, "
+              f"{header['triangles']['drawn']:,} triangles drawn{over}")
+    if stack is not None:
+        path = out / f"{chip.stem}.stack.json"
+        path.write_text(json.dumps(stack, separators=(",", ":")), encoding="utf-8")
+        print(f"{path.name}: {path.stat().st_size / 1000:,.1f} kB")
+    print(f"{seconds:.2f} s to read and pack {chip.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

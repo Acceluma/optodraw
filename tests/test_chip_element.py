@@ -2,7 +2,8 @@
 turns its result into the same chip data a chip pack gives. The copied viewer (copy_viewer_files) loads a raw file
 through the worker on a plain web page, Stop ends the read, and a chip over the triangle budget waits for an area.
 The <optodraw-chip> element's controls change the view, only one element holds a live view, and "Detail here"
-builds the area from the detail pack."""
+builds the area from the detail pack. The chip_view command writes the viewer and the packs, and the markup of the
+docs page "Embed the chip viewer" works under a strict Content Security Policy."""
 
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ import json
 import math
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +22,7 @@ import pytest
 
 from optodraw.gds import copy_viewer_files
 from optodraw.gds.chip_pack import TRIANGLE_BUDGET, chip_pack, chip_packs, read_chip_pack
-from optodraw.gds.chip_view import _import_map, stack_json
+from optodraw.gds.chip_view import _import_map, main, stack_json
 from optodraw.renderers.capture3d import find_chrome
 from optodraw.renderers.gds_lens import gds_lens_path, gds_lens_worker_source
 
@@ -247,13 +250,14 @@ _OVER_BUDGET = """  const view = mountChipView(root, options);
 
 
 def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None, stack: Any = None,
-              extra: dict[str, bytes] | None = None, packs: int | None = None, body: str | None = None) -> dict:
+              extra: dict[str, bytes] | None = None, packs: int | None = None, body: str | None = None,
+              headers: dict[str, str] | None = None) -> dict:
     """The capture of a served page that mounts the copied viewer (copy_viewer_files) on the file ``chip``, given as
     a URL: ``script`` is "normal", "stop" or the text of a script that mounts the view itself. ``extra`` files are
     served beside it, and a ``stack`` as ``stack.json`` too. With ``packs`` (a triangle budget), the chip_packs of
     ``chip`` are served as ``<stem>.odchip`` and, when there is one, ``<stem>.detail.odchip``. With ``body``, the
     page holds that HTML and the element's module (optodraw-chip.js) in place of the view's container, and comes
-    with a strict Content Security Policy."""
+    with a strict Content Security Policy. ``headers`` replace the response headers of either page."""
     site = tmp_path / "site"
     copy_viewer_files(site)
     shutil.copy(chip, site / chip.name)
@@ -271,7 +275,8 @@ def load_page(tmp_path: Path, chip: Path, script: str, budget: int | None = None
     (site / "page.html").write_text(_PAGE.replace("BODY", page, 1), encoding="utf-8")
     capture = _CAPTURE.replace("SCRIPT", _SCRIPTS.get(script, script), 1).replace("OPTIONS", json.dumps(options), 1)
     (site / "capture.js").write_text(capture, encoding="utf-8")
-    raw = serve_and_capture(site, headers=None if body is None else _STRICT_CSP)
+    strict = None if body is None else _STRICT_CSP
+    raw = serve_and_capture(site, headers=strict if headers is None else headers)
     assert raw, "the page wrote no capture"
     out = json.loads(raw)
     assert "error" not in out, out.get("error")
@@ -356,6 +361,14 @@ def test_over_budget_builds_nothing(tmp_path):
     assert after["state"] == "ready" and after["meshes"] >= 1
 
 
+def _bare_imports(folder: Path) -> list[str]:
+    """The .js files in ``folder`` that keep a bare three.js import outside their block comments (the three.js addons
+    name their bare path in a JSDoc @three_import line)."""
+    bare = re.compile(r"from\s*[\"']three|import\s*[\"']three")
+    return [path.name for path in sorted(folder.glob("*.js"))
+            if bare.search(re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S))]
+
+
 def test_the_copied_viewer_has_only_relative_imports(tmp_path):
     paths = copy_viewer_files(tmp_path / "site")
     assert [path.name for path in paths] == [
@@ -363,17 +376,39 @@ def test_the_copied_viewer_has_only_relative_imports(tmp_path):
         "gds-lens.js", "gds-lens-host.js", "gds-lens-parse-worker.js", "LICENSE-three.txt", "LICENSE-gds-lens.md",
         "THIRD-PARTY-LICENSES-gds-lens.md", "NOTICE.txt"]
     assert all(path.is_file() for path in paths)
-    bare = re.compile(r"from\s*[\"']three|import\s*[\"']three")
-    for path in (tmp_path / "site").glob("*.js"):
-        # without block comments: the three.js addons name their bare path in a JSDoc @three_import line
-        code = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
-        assert not bare.search(code), f"{path.name} keeps a bare three import"
+    assert _bare_imports(tmp_path / "site") == []
     lens = gds_lens_path().parent
     worker = (lens / "gds-lens-engine.js").read_bytes() + b"\n" + (lens / "gds-lens-worker.js").read_bytes()
     assert (tmp_path / "site" / "gds-lens-parse-worker.js").read_bytes() == worker   # the engine's NUL bytes too
     first = [path.read_bytes() for path in paths]
     assert copy_viewer_files(tmp_path / "site") == paths
     assert [path.read_bytes() for path in paths] == first
+
+
+_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _chip_view(*args: str) -> subprocess.CompletedProcess:
+    """``python -m optodraw.gds.chip_view ARGS`` run from the repository root, so that this tree's optodraw runs."""
+    return subprocess.run([sys.executable, "-m", "optodraw.gds.chip_view", *args], capture_output=True, text=True,
+                          cwd=_ROOT)
+
+
+def test_the_commands_write_the_viewer_and_the_packs(tmp_path):
+    site = tmp_path / "site"
+    copied = _chip_view("copy", str(site))
+    assert copied.returncode == 0, copied.stderr
+    assert (site / "optodraw-chip.js").is_file() and _bare_imports(site) == []
+    packed = _chip_view("pack", str(mzi_mesh_gds(tmp_path, modes=4)), "-o", str(site), "--stack", "gdsfactory_generic")
+    assert packed.returncode == 0, packed.stderr
+    assert sorted(path.name for path in site.glob("mzi_mesh.*")) == ["mzi_mesh.odchip", "mzi_mesh.stack.json"]
+    assert read_chip_pack((site / "mzi_mesh.odchip").read_bytes())["groups"]
+    stack = json.loads((site / "mzi_mesh.stack.json").read_text(encoding="utf-8"))
+    assert stack["heights"] == "stack" and stack["bodies"]
+    assert "mzi_mesh.odchip" in packed.stdout
+    missing = _chip_view("pack", str(tmp_path / "no_such_chip.gds"))
+    assert missing.returncode == 2 and "Traceback" not in missing.stderr
+    assert len(missing.stderr.splitlines()) == 1, missing.stderr       # one line: no runpy warning either
 
 
 def _rgb(color: str) -> str:
@@ -525,3 +560,39 @@ def test_detail_here_builds_only_the_area(tmp_path):
     assert inside["clippingPlanes"] == 4 and inside["triangles"] == _box_triangles(detail, box) > 0
     assert out["wholeEnabled"] and back["detail"] is False and back["tolerance"] == whole["tolerance"]
     assert back["clippingPlanes"] == 0
+
+
+_DOCS_PAGE = _ROOT / "docs" / "content" / "guides" / "embed-chip-viewer.md"
+
+
+def _documented_markup() -> str:
+    """The first html code block of the docs page "Embed the chip viewer", its paths made the test site's names."""
+    block = re.search(r"^```html\n(.*?)^```", _DOCS_PAGE.read_text(encoding="utf-8"), flags=re.S | re.M).group(1)
+    assert block.count("/static/optodraw-chip/") == 1 and block.count("/static/chips/chip.") == 4
+    return block.replace("/static/optodraw-chip/", "").replace("/static/chips/chip.", "mzi_mesh.")
+
+
+# One element, once it is idle: its view's info() and the element's status text.
+_ELEMENT_STATE = """  const el = document.querySelector("optodraw-chip");
+  await el.settled;
+  capture({ ...el.view.info(), status: el.shadowRoot.querySelector('[part~="status"]').textContent });
+"""
+
+
+@needs_chrome
+def test_the_viewer_works_under_a_strict_policy(tmp_path):
+    policy = _STRICT_CSP["Content-Security-Policy"]
+    assert f"Content-Security-Policy: {policy}\n" in _DOCS_PAGE.read_text(encoding="utf-8")   # the documented one
+    gds = mzi_mesh_gds(tmp_path, modes=9)
+    assert main(["pack", str(gds), "-o", str(tmp_path / "site"), "--stack", "gdsfactory_generic"]) == 0
+    # the docs page's script tag and load_page's own name one module, which the browser runs once
+    documented = load_page(tmp_path, gds, _ELEMENT_STATE, body=_documented_markup())
+    assert documented["ok"] and documented["instancedMeshes"] >= 1 and not documented["guessed"]
+
+    raw = '<optodraw-chip src="mzi_mesh.gds"></optodraw-chip>'
+    blocked = load_page(tmp_path, gds, _ELEMENT_STATE, body=raw)
+    assert blocked["state"] == "error" and "blocks WebAssembly" in blocked["status"], blocked["status"]
+    assert policy.count("script-src 'self';") == 1
+    wasm = {"Content-Security-Policy": policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")}
+    allowed = load_page(tmp_path, gds, _ELEMENT_STATE, body=raw, headers=wasm)
+    assert allowed["ok"] and allowed["instancedMeshes"] >= 1

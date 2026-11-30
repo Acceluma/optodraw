@@ -40,7 +40,6 @@ from optodraw.gds.styles import (
     normalize_layer_stack,
 )
 from optodraw.gds.layout_view import layout_html
-from optodraw.gds.chip_view import chip_html, chip_preview, copy_viewer_files, stack_json
 from optodraw.gds.technology import Technology, TechnologyLayer
 
 _XSECTION_EXPORTS = {
@@ -63,14 +62,20 @@ _XSECTION_EXPORTS = {
 }
 
 
+# loaded on first use, so that `python -m optodraw.gds.chip_view` runs that module once (runpy warns otherwise)
+_CHIP_VIEW_EXPORTS = {"chip_html", "chip_preview", "copy_viewer_files", "stack_json"}
+
+
 def __getattr__(name: str):
     if name in _XSECTION_EXPORTS:
-        from optodraw.gds import xsection
-
-        value = getattr(xsection, name)
-        globals()[name] = value
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        from optodraw.gds import xsection as module
+    elif name in _CHIP_VIEW_EXPORTS:
+        from optodraw.gds import chip_view as module
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(module, name)
+    globals()[name] = value
+    return value
 
 __all__ = [
     "bundled_stack_names",
