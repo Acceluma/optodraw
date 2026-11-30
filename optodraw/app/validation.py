@@ -12,7 +12,7 @@ from typing import Any
 
 from optodraw.core.component import LINK_TYPES
 
-_SKIP = LINK_TYPES | {"Group", "Grid", "PM"}
+_SKIP = LINK_TYPES | {"Group", "Assembly", "Grid", "PM"}
 # Mounting hardware / carriers are never *in* the beam, so the free-space
 # ray / polarization chain validators must not report them.
 _CARRIERS = {"OpticalTable", "Breadboard", "Baseplate", "ChipSubstrate", "OpticalPost"}

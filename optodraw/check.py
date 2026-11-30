@@ -392,7 +392,7 @@ def _on_a_pad(port: Any, pads: list[tuple[float, float, float, float]]) -> bool:
     return any(abs(x - cx) <= w / 2.0 and abs(y - cy) <= h / 2.0 for cx, cy, w, h in pads)
 
 
-_BACKGROUND = {"Grid", "Baseplate", "OpticalTable", "Breadboard", "ChipSubstrate", "OpticalPost", "Group"}
+_BACKGROUND = {"Grid", "Baseplate", "OpticalTable", "Breadboard", "ChipSubstrate", "OpticalPost", "Group", "Assembly"}
 _PT = 0.3528                         # millimetres per point
 
 

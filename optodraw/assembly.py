@@ -227,9 +227,11 @@ def add_links(scene: Scene, component: Component) -> None:
     for use in [node for node in nodes if isinstance(node, Assembly)]:
         frame = use.world_transform
         try:
-            for route in use.definition.spec.get("routes", []):
-                _add_route_from_spec(scene, _in_frame(route, frame), dict(use._inner), owner=use)
-            for beam in use.definition.spec.get("beams", []):
-                _add_beam_from_spec(scene, _in_frame(beam, frame), dict(use._inner), owner=use)
+            for index, route in enumerate(use.definition.spec.get("routes", [])):
+                named = {**route, "id": route.get("id") or f"route{index}"}
+                _add_route_from_spec(scene, _in_frame(named, frame), dict(use._inner), owner=use)
+            for index, beam in enumerate(use.definition.spec.get("beams", [])):
+                named = {**beam, "id": beam.get("id") or f"beam{index}"}
+                _add_beam_from_spec(scene, _in_frame(named, frame), dict(use._inner), owner=use)
         except (KeyError, ValueError, TypeError) as error:
             raise _named(use.definition.name, error) from error

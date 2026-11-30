@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from optodraw.core.beam import Beam, FocusingBeam
-from optodraw.core.component import Component, Group
+from optodraw.core.component import Component, Group, port_owner
 from optodraw.core.routing import Route
 
 from .behaviours import polyline_length
@@ -77,14 +77,16 @@ def build_graph(scene: Any) -> SignalGraph:
 
 
 def _route_link(route: Route, ids: dict[int, str]) -> Link | None:
-    start, end = route.start_component, route.end_component
-    if start is None or end is None or id(start) not in ids or id(end) not in ids:
-        return None
     if not route.start_port or not route.end_port:
+        return None
+    # a shown port of an assembly is a port of one of its inner parts: the link ends there
+    (start, start_port), (end, end_port) = (port_owner(route.start_component, route.start_port),
+                                            port_owner(route.end_component, route.end_port))
+    if start is None or end is None or id(start) not in ids or id(end) not in ids:
         return None
     medium, index = _MEDIUM.get(route.kind, ("waveguide", N_SILICON))
     points = tuple((float(p[0]), float(p[1])) for p in route.resolve_points())
-    return Link(route_id(ids[id(route)]), (ids[id(start)], route.start_port), (ids[id(end)], route.end_port),
+    return Link(route_id(ids[id(route)]), (ids[id(start)], start_port), (ids[id(end)], end_port),
                 points, medium, index)
 
 
@@ -94,7 +96,7 @@ def _beam_links(beam: Beam | FocusingBeam, ids: dict[int, str]) -> list[Link]:
     anchors = []
     for anchor in beam.anchors if isinstance(beam, Beam) else (beam.anchor1, beam.anchor2):
         if isinstance(anchor, (tuple, list)) and len(anchor) == 2 and isinstance(anchor[0], Component):
-            anchors.append((anchor[0], str(anchor[1])))
+            anchors.append(port_owner(anchor[0], str(anchor[1])))     # into an assembly, to the part with the port
         elif isinstance(anchor, Component):
             anchors.append((anchor, None))
         else:

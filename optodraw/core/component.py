@@ -436,6 +436,14 @@ class Group(Component):
     def add(self, child: Component) -> Component:
         child._parent = self
         self.children.append(child)
+        top = self
+        while top._parent is not None:
+            top = top._parent
+        scene = getattr(top, "_scene", None)       # the root of a scene: an assembly brings its inner links at once
+        if scene is not None and isinstance(child, Group):
+            from optodraw.assembly import add_links
+
+            add_links(scene, child)
         return child
 
     def __iter__(self):

@@ -1808,7 +1808,7 @@ def download_scene() -> JSONResponse:
 
 # -- simulate (analytical physics) ------------------------------------------ #
 
-_POL_SKIP_TYPES = {"Beam", "Route", "FiberRoute", "WaveguideRoute", "MetalRoute", "Group"}
+_POL_SKIP_TYPES = {"Beam", "Route", "FiberRoute", "WaveguideRoute", "MetalRoute", "Group", "Assembly"}
 
 
 def _component_by_id(component_id: str) -> Any:

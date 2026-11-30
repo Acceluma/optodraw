@@ -402,3 +402,52 @@ def test_a_tube_counts_its_heights_from_the_table_top():
         tube = {solid.id for solid in built.solids if solid.kind == "tube_path"}
         lowest.append(min(float(face.ring[:, 1].min()) for face in built.faces if face.solid in tube))
     assert lowest[1] - lowest[0] == pytest.approx(4.0)
+
+
+def test_removing_a_use_takes_the_outer_links_on_it_and_the_file_still_loads():
+    # mutant: in Scene.remove keep the links that end on a removed node: the saved beam names a part that is gone
+    scene = Scene(width=200, height=200)
+    use = scene.add(Assembly(_bench(), name="source", center=(100, 50), label="source"))
+    fold = scene.add(Mirror(center=(100, 120), angle=-90, label="fold"))
+    scene.add(Beam((use, "lens.out"), (fold, "io")))
+    scene.remove(use)
+    saved = json.loads(json.dumps(scene.to_spec()))
+    assert not saved.get("beams") and "assemblies" not in saved
+    assert [node.label for node in scene_from_spec(saved).root.children] == ["fold"]
+
+
+def test_an_assembly_added_to_a_group_brings_its_inner_beam_at_once():
+    # mutant: bring an assembly's links only in Scene.add: a use put into a scene's group draws no inner beam until
+    # the scene is saved and loaded
+    scene = Scene(width=200, height=200)
+    rig = scene.add(Group(label="rig"))
+    rig.add(Assembly(_bench(), name="source", label="source"))
+    owned = [node for node in scene.root.children if getattr(node, "owner", None) is not None]
+    assert len(owned) == len(scene_from_spec(scene.to_spec()).root.children) - 1 > 0
+
+
+def test_the_inner_links_of_two_uses_have_ids_of_their_own():
+    # mutant: give an owned link with no inner id the id "": the editor's retained scene files both uses' inner beam
+    # under one key, draws one twice and loses the other
+    scene = Scene(width=300, height=200)
+    scene.add(Assembly(_bench(), name="source", center=(0, 0), label="one"))
+    scene.add(Assembly(_bench(), name="source", center=(150, 0), label="two"))
+    loaded = scene_from_spec(scene.to_spec())
+    ids = [node._id for node in loaded.root.children if getattr(node, "owner", None) is not None]
+    assert ids and all(ids) and len(set(ids)) == len(ids)
+    assert all(link_id.startswith(("one/", "two/")) for link_id in ids)
+
+
+def test_the_light_players_graph_follows_a_beam_into_an_assembly():
+    # mutant: in animation_engine/graph.py name a link's end by the assembly, not by the inner part that carries the
+    # shown port: the light of an outer laser stops at the assembly
+    from optodraw.animation_engine.graph import build_graph
+
+    scene = Scene(width=200, height=200)
+    laser = scene.add(Laser(center=(-80, 0), label="pump"))
+    use = scene.add(Assembly(_fold(), name="fold", center=(0, 0), label="fold"))
+    scene.add(Beam((laser, "out"), (use, sorted(use.ports())[0])))
+    graph = build_graph(scene)
+    outer = [link for link in graph.links if "laser" in link.a[0] or "laser" in link.b[0]]
+    assert len(outer) == 1                                   # the laser's beam is a link, and it ends on the lens
+    assert {outer[0].a[0].rstrip("0123456789"), outer[0].b[0].rstrip("0123456789")} == {"laser", "lens"}
