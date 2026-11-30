@@ -857,7 +857,8 @@ class ThreeJsRenderer:
                 sx, _, sz = item.get("localScale") or (1.0, 1.0, 1.0)     # the editor's Flip mirrors the part
                 optic = centre + _turn(rotation) @ (np.array(hardware["optic"], dtype=float) * (sx, 1.0, sz))
                 if sx < 0:                               # the coated face turns round: the mount goes behind it
-                    rotation, yaw = (rotation[0], rotation[1] + math.pi, rotation[2]), yaw + math.pi
+                    # R Ry(pi) for any Euler XYZ triple: with no tilt the third angle is 0, as before
+                    rotation, yaw = (rotation[0], rotation[1] + math.pi, -rotation[2]), yaw + math.pi
                 glass = hardware.get("glass")            # the catalogue glass in the mount: the part draws none
                 turned = rotation if item.get("tilted") else None    # out of the table plane: the mount and glass too
                 if look is not None:

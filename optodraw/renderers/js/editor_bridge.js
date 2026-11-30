@@ -265,8 +265,8 @@
 
   function attachGizmo(id) {
     if (!gizmo) return;
-    const anchor = id ? pk().find((p) => p.userData.componentId === id) : null;
-    if (anchor && anchor.userData.movable !== false) gizmo.attach(anchor); else gizmo.detach();
+    const anchor = id ? anchorFor(id) : null;         // the part's own anchor: never its CAD stack
+    if (anchor) gizmo.attach(anchor); else gizmo.detach();
   }
   const _origApplyHighlight = applyHighlight;
   applyHighlight = function (ids) { _origApplyHighlight(ids); attachGizmo(highlightId); };

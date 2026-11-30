@@ -357,6 +357,7 @@ function applyAuthoringState(componentId) {
     }
     if (componentLabelElements[componentId]) componentLabelElements[componentId].textContent = state.label;
     updateSidebarLabel(componentId, state.label);
+    if (window.odWake) window.odWake();     // a colour picker sends no pointer or key event: ask the still view for a frame
 }
 
 function recordAuthoringPatch(componentId) {

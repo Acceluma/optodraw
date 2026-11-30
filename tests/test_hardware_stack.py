@@ -223,6 +223,14 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
     assert flipped[0]["position"][2] == pytest.approx(-plain[0]["position"][2])
     for a, b in ((plain[0], flipped[0]), (plain[1], flipped[1])):               # the coated face turns round too
         assert math.cos(b["rotation"][1] - a["rotation"][1]) == pytest.approx(-1.0)
+    # a tilted mirror, flipped: the mount and the glass make the same half turn about the part's own vertical
+    import numpy as np
+
+    from optodraw.hardware.stack import _turn
+
+    tilted, back = stack(Mirror(center=(0, 0), rotation_y=30.0), False), stack(Mirror(center=(0, 0), rotation_y=30.0), True)
+    for a, b in zip(tilted[:2], back[:2]):
+        assert np.allclose(_turn(b["rotation"]), _turn(a["rotation"]) @ _turn((0.0, math.pi, 0.0)))
     lens, turned = stack(Lens(center=(0, 0), form="plano"), False), stack(Lens(center=(0, 0), form="plano"), True)
     assert lens[1]["model"].startswith("glass_lens_pcx_")
     assert math.cos(turned[1]["rotation"][1] - lens[1]["rotation"][1]) == pytest.approx(-1.0)   # the curve faces back
