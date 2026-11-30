@@ -209,6 +209,58 @@ def test_the_preview_gives_every_component_its_own_colour(tmp_path):
     assert materials["triangles"] == out["triangles"]
 
 
+# A view straight down on the centre of the upper 49/0 pad of docs_device_gds, (0, 1) to (20, 11): the pixel at the
+# canvas centre is the pad's top face. view.draw() renders at once, so the drawing buffer is read in the same task,
+# before the page shows (and clears) it. A second view, in the "materials" look, gives its shading.
+_TOP_VIEW = """const view = mountChipView(root, options);
+  const info = await view.ready;
+  const top = info.bbox["49/0"][4];
+  view.controls.target.set(10, top, -6);                                   // three z is -y
+  view.camera.position.set(10, top + 40, -6);
+  view.controls.update();
+  view.draw();
+  const gl = view.renderer.getContext(), pixel = new Uint8Array(4);
+  gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  const pad = view.chipGroup.children.find((mesh) => mesh.userData.key === "49/0").geometry.attributes;
+  const kind = (a) => ({ type: a.array.constructor.name, normalized: a.normalized, itemSize: a.itemSize,
+                         values: [...a.array] });
+  const holder = document.body.appendChild(document.createElement("div"));
+  const lit = mountChipView(holder, { ...options, look: "materials" });
+  capture({ ...info, pixel: [...pixel.subarray(0, 3)], lit: (await lit.ready).shading, color: kind(pad.color),
+            normal: pad.normal ? kind(pad.normal) : null, positions: [...pad.position.array] });
+"""
+
+
+@needs_chrome
+def test_the_preview_shows_each_layer_in_its_listed_colour_in_any_light(tmp_path):
+    gds = docs_device_gds(tmp_path)
+    lines = "const view = mountChipView(root, options);\n  capture(await view.ready);\n"
+    for theme in ("dark", "light"):                          # two worlds, each with its own lights and exposure
+        html = chip_html(gds, "gdsfactory_generic", theme=theme)
+        assert html.count(lines) == 1
+        out = _capture(html.replace(lines, _TOP_VIEW))
+        assert out["ok"] and out["shading"] == "fixed" and out["lit"] == "lit"
+        listed = list(bytes.fromhex(out["colors"]["49/0"][1:]))
+        assert all(abs(p - c) <= 3 for p, c in zip(out["pixel"], listed)), (theme, out["pixel"], listed)
+    color, normal, xyz = out["color"], out["normal"], out["positions"]
+    assert (color["type"], color["normalized"], color["itemSize"]) == ("Uint8Array", True, 3)
+    assert normal and (normal["type"], normal["normalized"], normal["itemSize"]) == ("Int8Array", True, 3)
+    grey, nor = color["values"], normal["values"]
+    assert grey[:9] == [255] * 9 and grey[9:18] == [140] * 9   # the first top triangle, then its bottom (0.55)
+    assert nor[:9] == [0, 127, 0] * 3                          # the first top triangle faces up: (0, 1, 0) normalised
+    fills = grey.count(255) // 9                               # every top vertex is 255, and no other vertex is
+    walls = range(6 * fills, len(grey) // 3)                   # a wall: two triangles, six vertices
+    assert {tuple(nor[3 * v:3 * v + 3]) for v in walls} == {(127, 0, 0), (-127, 0, 0), (0, 0, 127), (0, 0, -127)}
+    facing_x = {}                                              # GDS x of each wall that runs along y: shade, normal
+    for v in walls[::6]:
+        xs = {xyz[3 * (v + k)] for k in range(6)}
+        if len(xs) == 1:
+            facing_x.setdefault(xs.pop(), set()).update(
+                (tuple(grey[3 * u:3 * u + 3]), tuple(nor[3 * u:3 * u + 3])) for u in range(v, v + 6))
+    # 0.74 -/+ 0.12: the -x walls darker, the +x ones lighter, each with its outward normal
+    assert facing_x == {0: {((158,) * 3, (-127, 0, 0))}, 20: {((219,) * 3, (127, 0, 0))}}
+
+
 @needs_chrome
 def test_stop_ends_the_build(tmp_path):
     html = chip_html(mzi_mesh_gds(tmp_path, modes=4))
@@ -238,7 +290,9 @@ _DRIVE = """const view = mountChipView(root, options);
   const step = () => ({ info: view.info(), built: view.built() });
   await view.ready;
   const out = { first: step() };
-  out.first.matte = { environment: view.scene.environment, metalness: view.chipGroup.children[0].material.metalness };
+  const materials = view.chipGroup.children.map((mesh) => mesh.material);         // the layers' and the bodies'
+  out.first.unlit = { environment: view.scene.environment, types: materials.map((m) => m.type),
+                      toneMapped: materials.map((m) => m.toneMapped) };
   await view.showBox(BOX);
   out.box = { ...step(), planes: view.chipGroup.children.map((mesh) => (mesh.material.clippingPlanes || []).length) };
   const [bx0, by0, bx1, by1] = BOX, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
@@ -295,7 +349,9 @@ def test_the_count_the_box_and_hide_match_what_is_built(tmp_path):
     x0, y0, x1, y1 = header["bbox"]                                         # a body spans the chip's box; three z is -y
     slab = first["info"]["bodyBox"]["cladding"]
     assert (slab[0], slab[2], slab[3], slab[5]) == pytest.approx((x0, -y1, x1, -y0), abs=1e-3) and y0 != -y1
-    assert first["matte"] == {"environment": None, "metalness": 0}          # the preview: no room map, no metal shine
+    unlit = first["unlit"]                                                  # the preview: no room map, no light at all
+    assert unlit["environment"] is None and set(unlit["types"]) == {"MeshBasicMaterial"}
+    assert set(unlit["toneMapped"]) == {False}
     for xmin, _, zmin, xmax, _, zmax in boxed["info"]["bbox"].values():   # three z is -y
         assert box[0] - 1e-3 <= xmin and xmax <= box[2] + 1e-3 and -box[3] - 1e-3 <= zmin and zmax <= -box[1] + 1e-3
     assert "47/0" not in out["hidden"] and out["shown"] == boxed["info"]["layers"]

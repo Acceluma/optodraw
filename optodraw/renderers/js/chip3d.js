@@ -15,10 +15,14 @@ const GUESS_STEP = 0.3;
 const GUESS_THICKNESS = 0.22;
 const COVER_SHARE = 0.5; // a layer whose fill covers more of the chip's box than this is a cover layer
 const COVER_OPACITY = 0.35;
-// The preview look ("distinct"): matte materials, a colour per layer and body at least MIN_DISTANCE apart by
-// colorDistance, and the stack's bodies see-through (a film after the first, box2 and on, as the box).
-const MATTE_ROUGHNESS = 0.75;
+// The preview look ("distinct"): unlit materials with a fixed shade per face (layerGeometry), a colour per layer
+// and body at least MIN_DISTANCE apart by colorDistance, and the stack's bodies see-through (a film after the first,
+// box2 and on, as the box).
 const MIN_DISTANCE = 0.08;
+// The fixed shade as a vertex colour byte, linear (three.js applies no transfer to a vertex colour): a top face 1,
+// a bottom face 0.55, a wall 0.74 + 0.12 nx + 0.08 ny (wallShade).
+const TOP_SHADE = 255;
+const BOTTOM_SHADE = Math.round(0.55 * 255);
 const LIGHTNESS_WEIGHT = 0.3; // two colours of one hue that differ only in lightness count as close
 // the preview's OKLab lightness band: a darker colour is lost on the dark world, a lighter one on the light canvas
 const LIGHTNESS_BAND = [0.5, 0.88];
@@ -538,51 +542,86 @@ function boxPlanes([x0, y0, x1, y1]) { // world planes keep x0 <= x <= x1 and y0
 
 // ---- meshes --------------------------------------------------------------------------------------------------
 
-// One layer entry from z0 to z1 as a non-indexed geometry, positions only: the top fill at z1, the bottom fill at
-// z0, two wall triangles on every ring edge. Null when the box keeps nothing.
+// The outward unit normal [nx, ny] in the GDS frame of the wall on the ring edge from a to b. Rings run
+// counter-clockwise (the chip pack stores them so), so (by - ay, ax - bx) points out of the shape; a zero-length edge
+// counts as a wall that faces +x.
+// shortcut: a clockwise ring from GDS Lens (a raw file) turns that wall's normal and shade round; test each ring's
+// turn here if a picture shows it.
+function outwardNormal(ax, ay, bx, by) {
+  const length = Math.hypot(bx - ax, by - ay);
+  return length ? [(by - ay) / length, (ax - bx) / length] : [1, 0];
+}
+
+// the shade byte of a wall with the outward normal (nx, ny); a mirrored placement turns its shade round
+const wallShade = (nx, ny) => Math.round(255 * Math.min(Math.max(0.74 + 0.12 * nx + 0.08 * ny, 0.5), 1));
+
+// One layer entry from z0 to z1 as a non-indexed geometry: the top fill at z1, the bottom fill at z0, two wall
+// triangles on every ring edge. `normal` holds each face's outward normal (the lit look's shaders and an ambient
+// occlusion pass read it), `color` each vertex's fixed shade (TOP_SHADE, BOTTOM_SHADE, wallShade), which only the
+// "distinct" look reads. Null when the box keeps nothing.
 function layerGeometry(layer, z0, z1, box) {
   const { fill, rings, starts } = layer;
   const kept = keptCounts(layer, box);
   const triangles = 2 * kept.fill + 2 * kept.edges;
   if (triangles === 0) return null;
   const pos = new Float32Array(triangles * 9);
+  const shade = new Uint8Array(triangles * 9); // 3 a vertex as pos, so the last k vertices are [n - 3 k, n)
+  const normal = new Int8Array(triangles * 9);
   let n = 0;
   const put = (x, y, z) => { pos[n++] = x; pos[n++] = z; pos[n++] = -y; };
+  const mark = (k, grey, x, y, z) => { // the last k vertices: their shade and their normal (x, y, z) in bytes
+    shade.fill(grey, n - 3 * k, n);
+    for (let i = n - 3 * k; i < n; i += 3) { normal[i] = x; normal[i + 1] = y; normal[i + 2] = z; }
+  };
   for (let t = 0; t < fill.length / 6; t++) {
     if (box && !triangleKept(fill, t, box)) continue;
     const o = 6 * t;
     put(fill[o], fill[o + 1], z1); put(fill[o + 2], fill[o + 3], z1); put(fill[o + 4], fill[o + 5], z1);
+    mark(3, TOP_SHADE, 0, 127, 0);
     put(fill[o], fill[o + 1], z0); put(fill[o + 4], fill[o + 5], z0); put(fill[o + 2], fill[o + 3], z0);
+    mark(3, BOTTOM_SHADE, 0, -127, 0);
   }
   forEachEdge(starts, (a, b) => {
     if (box && !edgeKept(rings, a, b, box)) return;
     const ax = rings[2 * a], ay = rings[2 * a + 1], bx = rings[2 * b], by = rings[2 * b + 1];
     put(ax, ay, z0); put(bx, by, z0); put(bx, by, z1);
     put(ax, ay, z0); put(bx, by, z1); put(ax, ay, z1);
+    const [nx, ny] = outwardNormal(ax, ay, bx, by);
+    mark(6, wallShade(nx, ny), Math.round(127 * nx), 0, Math.round(-127 * ny)); // three z is -y
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3, true)); // normalized: 127 reads as 1
+  geometry.setAttribute("color", new THREE.BufferAttribute(shade, 3, true)); // normalized: 255 reads as 1
   geometry.computeBoundingBox();
   geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere()); // spares a second scan
   return geometry;
 }
 
-// The material of a layer or a body: in the "distinct" look matte, so that its colour reads as given; in the
-// "materials" look with the catalogue's metalness and roughness of its preset.
+// The material of a layer or a body. In the "distinct" look it is unlit and not tone mapped: the colour on screen is
+// the listed colour times the geometry's shade, whatever the scene's lights, room map and exposure (a page that draws
+// through an OutputPass still tone maps the whole frame there). In the "materials" look it takes the catalogue's
+// metalness and roughness of its preset.
 function layerMaterial(spec, materials, planes, look) {
   const preset = (spec.material && materials[spec.material]) || {};
   const opacity = spec.opacity ?? 1;
-  const matte = look === "distinct";
-  return new THREE.MeshStandardMaterial({
+  const common = {
     color: spec.color || preset.color || GDS_PALETTE[0],
-    metalness: matte ? 0 : preset.metalness ?? 0.1,
-    roughness: matte ? MATTE_ROUGHNESS : preset.roughness ?? 0.6,
     opacity,
     transparent: opacity < 1,
     depthWrite: opacity >= SOLID_OPACITY, // a see-through layer must not hide the layers behind it
     side: THREE.DoubleSide, // a mirrored placement turns its faces round
-    flatShading: true, // the shader makes the face normal, so the geometry holds no normals
     clippingPlanes: planes,
+  };
+  if (look === "distinct") return new THREE.MeshBasicMaterial({ ...common, vertexColors: true, toneMapped: false });
+  return new THREE.MeshStandardMaterial({
+    ...common,
+    metalness: preset.metalness ?? 0.1,
+    roughness: preset.roughness ?? 0.6,
+    vertexColors: false, // the geometry's shade is the preview's
+    // the face normal from the screen: it faces the camera on a mirrored copy too, whose turned winding would flip
+    // the geometry's normal under DoubleSide
+    flatShading: true,
   });
 }
 
@@ -624,6 +663,7 @@ function makeBodies(stack, [x0, y0, x1, y1], { look, planes }) {
       .translate((x0 + x1) / 2, body.zmin + body.thickness / 2, -(y0 + y1) / 2);
     const spec = { ...body, opacity: BODY_OPACITY[body.key] ?? BODY_OPACITY.box };
     const mesh = new THREE.Mesh(geometry, layerMaterial(spec, stack.materials || {}, planes, look));
+    mesh.material.vertexColors = false; // a box has no shade: a see-through slab reads by its edges
     mesh.renderOrder = body.key === "cladding" ? 1 : i - stack.bodies.length;
     mesh.userData = { key: body.key, body: true };
     return mesh;
@@ -642,8 +682,9 @@ function disposeMeshes(meshes) {
 /** The chip's layers with a height in `stack` and not in `hidden`, as a Group of meshes, each with
  * userData.key; one material per layer key. It yields to the page between layer entries; when `signal` is
  * aborted it disposes what it built and throws an AbortError. `zScale` is the group's height scale. `look`
- * "distinct" makes every material matte in the stack's colours (the view first gives the stack distinct ones,
- * through distinctColors); "materials" takes the catalogue's look of each layer's preset. */
+ * "distinct" makes every material unlit in the stack's colours with the geometry's fixed shade (the view first
+ * gives the stack distinct colours, through distinctColors); "materials" takes the catalogue's look of each layer's
+ * preset. */
 export async function buildChip(chip, stack, {
   zScale = 1, hidden = new Set(), box = null, materials = stack.materials || {}, look = "distinct", signal = null,
   onProgress = null,
@@ -1382,7 +1423,8 @@ class ChipView extends EventTarget {
     for (const mesh of [...shown, ...bodies]) colors[mesh.userData.key] = hexColor(mesh.material.color);
     return {
       ok: this.state === "ready", state: this.state, layers: sortKeys(Object.keys(boxes)), noHeight: [...this.noHeight],
-      look: this.look, colors, bodies: bodies.map((mesh) => mesh.userData.key), bodyBox,
+      look: this.look, shading: this.look === "distinct" ? "fixed" : "lit", colors,
+      bodies: bodies.map((mesh) => mesh.userData.key), bodyBox,
       guessed: this.guessed, cover: [...this.cover], meshes: meshes.length,
       instancedMeshes: meshes.filter((mesh) => mesh.isInstancedMesh).length,
       drawCalls: this.renderer.info.render.calls, triangles: this.triangles(),
@@ -1426,9 +1468,10 @@ class ChipView extends EventTarget {
  * (ChipData or a pack's bytes), drawn with `stack` (Stack JSON, or null for guessed heights); `detail` is ChipData,
  * a pack's bytes, or a function that gives one (or a Promise of one), read on first use. A build that would show
  * more than `budget` triangles waits in "over-budget" for an area (showBox). `look` is "distinct", the preview
- * (every layer and body matte, each in a colour of its own, see distinctColors), or "materials" (the stack's
- * colours and the catalogue's materials); both draw the stack's bodies. Its `ready` resolves with info() after the
- * first frame with the chip, or with ok false after a Stop or in "over-budget". */
+ * (every layer and body unlit, each in a colour of its own, see distinctColors, with a fixed shade per face that no
+ * light or exposure changes), or "materials" (the stack's colours and the catalogue's materials); both draw the
+ * stack's bodies. Its `ready` resolves with info() after the first frame with the chip, or with ok false after a
+ * Stop or in "over-budget". */
 export function mountChipView(container, options) {
   return new ChipView(container, options);
 }
