@@ -37,8 +37,8 @@ Add the script tag and an element per chip:
 ```
 
 `src` is the chip pack or a raw GDS file. With `detail`, Detail here builds the area from the detail pack. For 2D,
-put the raw file beside the packs and name it in `gds`. Leave out `detail`, `stack` or `gds` when the site
-lacks its file; the element fails on a missing file.
+put the raw file beside the packs and name it in `gds`. Leave out `detail`, `stack` or `gds` when its file
+is missing.
 
 ## The stack
 
@@ -60,7 +60,7 @@ WebAssembly. The 2D view was run only with no policy. From GDS Lens's code, it n
 
 ## Limits
 
-The view's limit is 8,000,000 triangles; `budget` and `--budget` change it. `pack` thins the overview to
-fit, so a large chip shows whole, less detailed. A raw GDS `src`, or a pack over the limit at 1 um, waits
-for an area: press Detail here, or 3D of this area in 2D. A page holds one live 3D view, and Show in 3D on
-another element moves it.
+The view draws at most 8,000,000 triangles; `budget` changes that. `pack` thins the overview to fit
+`--budget`, so a large chip shows whole, coarser; keep `--budget` at or below the view's limit. A raw GDS
+`src` over the limit, or a pack over it at 1 um, waits for an area: zoom in and press Detail here, or 3D of
+this area in 2D. One 3D view is live on a page; Show in 3D moves it.
