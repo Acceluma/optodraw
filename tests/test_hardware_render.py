@@ -114,6 +114,29 @@ def test_the_sidebar_page_selects_colours_and_hides_a_cad_mounted_part():
     assert seen["shown"][0] == 0 and seen["shown"][1] > 0                  # Visible hides its mount and post too
 
 
+@needs_chrome
+def test_a_chip_on_a_bench_with_a_table_sits_on_its_die_and_the_die_on_the_table():
+    """Bench parts, a table and a chip part: the page draws a die and a carrier under the chip. The carrier stands
+    on the table top, not inside the table, and the chip's parts sit on the die, not above it."""
+
+    from test_chip_scene import page_script
+
+    from optodraw import Laser, OpticalTable, VerticalGratingCoupler
+
+    scene = Scene(title="chip on a table", width=200, height=120)
+    scene.add(OpticalTable(center=(0, 0), length=160, width=100))
+    scene.add(Laser(center=(-50, 0)))
+    scene.add(VerticalGratingCoupler(center=(20, 0)))
+    seen = page_script(ThreeJsRenderer(scene).render(), r"""
+      await odModelsReady(); await frames(3);
+      const box = (m) => new THREE.Box3().setFromObject(m);
+      const [die, carrier] = _onChipBase.map(box);
+      return { mixed: MIXED, table: BOARD_TOP, die: die.max.y, carrier: carrier.min.y, chip: window.__odChipBox.min.y };""")
+    assert seen["mixed"] and seen["table"] > 0
+    assert seen["carrier"] == pytest.approx(seen["table"], abs=0.01)
+    assert seen["chip"] == pytest.approx(seen["die"], abs=0.3)
+
+
 def test_a_model_draws_in_the_vector_export_from_its_lod_mesh(tmp_path):
     from optodraw.hardware import catalog
 

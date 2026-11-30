@@ -142,8 +142,17 @@ def _mixed() -> Scene:
     return scene
 
 
+def _mixed_on_a_table() -> Scene:
+    """The chip on a bench again, with an optical table under it: the die stands on the table top."""
+
+    scene = _mixed()
+    scene.add(build_component("OpticalTable", center=(-10, 30), length=220, width=120))
+    return scene
+
+
 # shortcut: the spike chip through a GDSModel waits for tests/fixtures/spike_ring.gds (Part B task 7); add it then
-SCENES = {"bench": _bench, "mounts": _mounts, "cables": _cables, "chip": _chip, "mixed": _mixed}
+SCENES = {"bench": _bench, "mounts": _mounts, "cables": _cables, "chip": _chip, "mixed": _mixed,
+          "mixed on a table": _mixed_on_a_table}
 
 
 @pytest.fixture(scope="module")

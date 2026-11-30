@@ -2386,8 +2386,8 @@ function odBuildOnChipBase(box) {{
   const stack = odChipStack(hx, hz), ch = Math.min(hx, hz) * 0.24;  // cut corner = die orientation
   if (MIXED) {{ stack.dieT = 5.0; stack.carT = 3.2; }}   // a chip on a bench: CHIP_LIFT (8.2) lifted its devices already
   const {{ dieT, carT, rim }} = stack;
-  // mixed: the stack stands ON the table (carrier bottom at 0, devices lifted onto the die top)
-  const top = MIXED ? CHIP_LIFT : Math.min(0, box.min.y);
+  // mixed: the stack stands ON the table (carrier bottom on the table top, devices lifted onto the die top)
+  const top = MIXED ? {k.board_top:.2f} + CHIP_LIFT : Math.min(0, box.min.y);
   if (!HAS_USER_DIE) {{
     const shape = new THREE.Shape();
     shape.moveTo(-hx, hz - ch); shape.lineTo(-hx, -hz); shape.lineTo(hx, -hz);

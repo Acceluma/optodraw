@@ -438,7 +438,7 @@ def chip_base(content: Box | None, k: PageConstants, catalog: dict, out: SolidSe
     ch = min(hx, hz) * 0.24
     if k.mixed:
         die_t, car_t = 5.0, 3.2
-    top = k.chip_lift if k.mixed else min(0, lo[1])
+    top = _board_top(k) + k.chip_lift if k.mixed else min(0, lo[1])
     boxes = []
     if not k.has_user_die:
         outline = [(-hx, hz - ch), (-hx, -hz), (hx, -hz), (hx, hz), (-hx + ch, hz)]
