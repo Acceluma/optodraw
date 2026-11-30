@@ -232,3 +232,14 @@ def test_a_user_part_keeps_its_height_tilt_and_look_through_a_saved_scene():
     session.update("holder", {"z": 5, "rotation_x": 90})
     lifted = placed(session.spec)
     assert (lifted.z, lifted.rotation_x) == (5.0, 90.0)
+
+    # a group that holds a part from My parts lifts and turns as one in the editor
+    grouped = optodraw.Scene()
+    group = grouped.add(optodraw.Group(label="rig"))
+    group.add(factory(center=(0, 0), label="holder"))
+    session.load(grouped.to_spec())
+    rig = session.spec["components"][0]["id"]
+    # mutant: validate a changed group with no part definitions in EditorSession.update ("Missing part definition")
+    session.update(rig, {"z": 7, "rotation_y": 15})
+    again = next(n for n in scene_from_spec(session.spec).walk() if isinstance(n, optodraw.Group))
+    assert (again.z, again.rotation_y) == (7.0, 15.0)

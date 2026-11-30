@@ -41,6 +41,20 @@ def test_a_shape_has_its_real_size_in_2d_and_3d(kind):
     assert part.ports() == {}
 
 
+def test_a_bent_tube_stays_on_its_legs_in_3d():
+    """The viewers draw a smooth curve through a tube's points. A bare corner made the curve swing out past both
+    legs (19 mm on 254 mm legs), outside the 2D path and the layout box."""
+
+    from optodraw.renderers.vector3d_scene import scene_solids
+
+    scene = Scene(width=300, height=300)
+    scene.add(Shape(center=(0, 0), kind="tube", size_mm=(20.0,), path=[(0, 0, 50), (254, 0, 50), (254, 254, 50)]))
+    points = np.vstack([np.asarray(face.ring) for face in scene_solids(scene).faces])
+    reach = (254.0 + 10.0) / 2.54                               # the far leg and the tube's radius, in view units
+    # mutant: in Shape.geometry_3d, give the viewers the bare path (held = list(path)): x reaches 111.3
+    assert points[:, 0].max() <= reach + 0.1 and points[:, 2].min() >= -reach - 0.1
+
+
 def test_a_plate_keeps_its_holes_through_a_saved_scene():
     # mutant: drop "holes" from the parameters of the Shape row in _BUILTIN_METADATA: the saved plate has no holes
     scene = Scene(width=200, height=120)

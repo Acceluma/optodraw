@@ -1123,7 +1123,9 @@ class EditorSession:
                                 item.update(merged)
                         scene_from_spec(candidate)  # reject variants that remove connected ports
                     else:
-                        component_from_spec(deepcopy(merged))  # validate
+                        from optodraw.parts.serialization import read_definitions
+                        # a group can hold parts from My parts: their definitions are the scene's
+                        component_from_spec(deepcopy(merged), _definitions=read_definitions(self._spec))  # validate
                     old, new = entry.get("center"), merged.get("center")
                     if entry.get("type") == "Inset" and _is_point(old) and _is_point(new):
                         self._follow_inset(item_id, float(new[0]) - float(old[0]), float(new[1]) - float(old[1]))

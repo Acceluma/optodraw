@@ -105,7 +105,20 @@ class Shape(Component):
             # an extruded outline: (u, v) lands at (u, -v), so v is the plan's y
             return {"shape": "extruded_polygon", "points": [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)],
                     "holes": holes, "height": size[2], "material": material}
-        points = [[x / MM_PER_UNIT, z / MM_PER_UNIT, -y / MM_PER_UNIT] for x, y, z in self.path]
+        # the viewers draw a smooth curve through the points, and a bare corner makes it swing out past both legs:
+        # a point a short way before and after each corner holds the curve on the legs
+        path, radius = self.path, self.size_mm[0] / 2.0
+
+        def toward(corner, end):
+            leg = math.dist(corner, end)
+            near = min(radius, leg / 3.0) / leg if leg > 0 else 0.0
+            return tuple(c + (e - c) * near for c, e in zip(corner, end))
+
+        held = [path[0]]
+        for before, corner, after in zip(path, path[1:], path[2:]):
+            held += [toward(corner, before), corner, toward(corner, after)]
+        held.append(path[-1])
+        points = [[x / MM_PER_UNIT, z / MM_PER_UNIT, -y / MM_PER_UNIT] for x, y, z in held]
         # 16 rings a step keep a bend round
         return {"shape": "tube_path", "points": points, "radius": size[0] / 2.0,
                 "segments": max(32, 16 * (len(points) - 1)), "material": material}
