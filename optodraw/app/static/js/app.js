@@ -512,7 +512,7 @@ function addItemsDialog() {
     card.append(head, body, foot);
     setTimeout(() => setTimeout(() => codes.focus(), 0), 0);   // after openModal's own timer, which focuses Add
   }).then((text) => {
-    const list = (text || "").split(/[\n,;]+/).map((code) => code.trim()).filter(Boolean);
+    const list = (text || "").split(/[\n\t,;]+/).map((code) => code.trim()).filter(Boolean);
     return list.length ? addItems(list).catch(() => {}) : undefined;   // withStatus has shown the error
   });
 }
