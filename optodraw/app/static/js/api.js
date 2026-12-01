@@ -82,6 +82,8 @@ export const api = {
   savePart: (body) => request("POST", "/api/parts", body),
   inspectPart: (body, view = "2d") => request("POST", `/api/parts/inspect?view=${view}`, body),
   partThreejs: (body) => request("POST", "/api/parts/threejs", body),
+  // Save as part: My parts keeps the group `id` as the assembly `name`; ports maps a shown name to [inner id, port]
+  saveAssembly: (id, name, ports) => request("POST", "/api/parts/assembly", { id, name, ports }),
   importPart: (file) => uploadFile("/api/parts/import", file),
   partExportUrl: (name) => `/api/parts/export?name=${encodeURIComponent(name)}`,
   presetPreview: (name) => request("GET", `/api/presets/${encodeURIComponent(name)}/preview`),

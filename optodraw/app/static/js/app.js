@@ -2,7 +2,7 @@
 
 import { api, changeHeaders, setLevel, setWorkspace } from "./api.js";
 import { FIGURE_ENTRIES, HIDDEN_CATEGORIES, HIDDEN_COMPONENTS, createPalette, fitSvgToContent, humanizeName } from "./palette.js";
-import { installPartsControls } from "./parts.js";
+import { installPartsControls, saveAsPartDialog } from "./parts.js";
 import { createCommandPalette } from "./cmdk.js";
 import { createCanvas } from "./canvas.js";
 import { createCodeTab } from "./code_tab.js";
@@ -703,6 +703,9 @@ function renderContextActions(ids) {
   if (parts.some((id) => entryFor(id)?.type === "Group")) {
     mk("Ungroup", "Ungroup: the parts come back, each where it is (Ctrl+Shift+G)", () => ungroupSelected());
   }
+  if (ids.length === 1 && entryFor(ids[0])?.type === "Group") {
+    mk("Save as part", "Keep this group as one part in My parts", () => saveSelectedAsPart());
+  }
   mk("Duplicate", "Duplicate (Ctrl+D)", () => duplicateSelected());
   mk("Delete", "Delete (Del)", () => deleteSelected(), "tb-btn tb-text ctx-danger");
 }
@@ -960,7 +963,10 @@ async function showSingle(id) {
   portsPromise = portsPromise || api.ports().catch(() => ({ ports: {} }));
   const ports = await portsPromise.then((r) => (r.ports || {})[entry.id] || null).catch(() => null);
   if (seq !== showSeq) return; // selection changed while fetching
-  properties.show(entry, describeCache.get(descriptionKey), materials, gdsLayers, ports);
+  const described = describeCache.get(descriptionKey);
+  // a use of an assembly: its name and shown ports, from the scene's copy of its definition
+  const assembly = entry.type === "Assembly" ? currentSpec?.assemblies?.[entry.assembly] : null;
+  properties.show(entry, assembly ? { ...described, assembly } : described, materials, gdsLayers, ports);
 }
 
 // -- spec-level multi operations (computed client-side, committed once) -----
@@ -1039,11 +1045,13 @@ function deleteSelected() {
   }, { reselect: [] });
 }
 
-// whether a beam stop or route end names one of the parts in `names`: "M", ["M", "out"], or {component: "M", ...}
+// whether a beam stop or route end names one of the parts in `names`: "M", ["M", "out"], or {component: "M", ...};
+// "U/M", a part inside the use U of an assembly, goes with U
 function refersTo(end, names) {
-  if (typeof end === "string") return names.has(end);
-  if (Array.isArray(end)) return typeof end[0] === "string" && names.has(end[0]);
-  if (end && typeof end === "object") return ["id", "component", "component_id"].some((f) => names.has(end[f]));
+  const named = (name) => typeof name === "string" && (names.has(name) || names.has(name.split("/")[0]));
+  if (typeof end === "string") return named(end);
+  if (Array.isArray(end)) return named(end[0]);
+  if (end && typeof end === "object") return ["id", "component", "component_id"].some((f) => named(end[f]));
   return false;
 }
 
@@ -1072,6 +1080,44 @@ function ungroupSelected() {
     const payload = await api.ungroup(id);
     commit(payload);
     canvas.selectMany(payload.ids);
+  });
+}
+
+// Save as part (one selected group): the box asks for a name and the ports to show, My parts keeps the group as an
+// assembly, and a use of it takes the group's place, in one undo step. The box lists the ports of the parts inside
+// that no link inside uses; one that a link outside ends on stays shown, so that link keeps its end.
+async function saveSelectedAsPart() {
+  const ids = selComponentIds();
+  const group = ids.length === 1 ? entryFor(ids[0]) : null;
+  if (group?.type !== "Group") { setStatus("Save as part: select one group first"); return; }
+  const parts = allEntries(group.children).filter((e) => e.id && e.type !== "Group");
+  const inside = new Set(parts.map((e) => e.id));
+  // the part id a link's end names (a bare id, or [id, port]); "<use id>/<inner id>" names a part inside a use
+  const named = (end) => (typeof end === "string" ? end
+    : Array.isArray(end) && typeof end[0] === "string" ? end[0] : null);
+  const within = (end) => {
+    const id = named(end);
+    return id !== null && (inside.has(id) || inside.has(id.split("/")[0]));
+  };
+  const usedInside = new Set(), usedOutside = new Set();
+  for (const link of [...(currentSpec.beams || []), ...(currentSpec.routes || [])]) {
+    const ends = (link.from !== undefined ? [link.from, link.to] : link.path || []).filter((end) => named(end));
+    const used = ends.length && ends.every(within) ? usedInside : usedOutside;
+    for (const end of ends) if (Array.isArray(end) && within(end)) used.add(`${end[0]}.${end[1]}`);
+  }
+  let ports;
+  try { ports = (await api.ports()).ports || {}; } catch (err) { setStatus(err.message, true); return; }
+  const free = parts.flatMap((e) => (ports[e.id] || []).map((p) => ({ part: e.id, port: p.name })))
+    .filter(({ part, port }) => !usedInside.has(`${part}.${port}`))
+    .map((p) => ({ ...p, outer: usedOutside.has(`${p.part}.${p.port}`) }));
+  const chosen = await saveAsPartDialog({ name: group.label || "", ports: free });
+  if (!chosen) return;
+  return withStatus("Save as part", async () => {
+    const payload = await api.saveAssembly(group.id, chosen.name, chosen.ports);
+    commit(payload);
+    canvas.select(payload.id);
+    catalogCache = (await api.catalog()).components || {};      // the new part in the palette, under My parts
+    palette.setCatalog(catalogCache);
   });
 }
 
@@ -3195,6 +3241,9 @@ function commandSources() {
     }
     if (parts.some((id) => entryFor(id)?.type === "Group")) {
       act("Ungroup", "The parts come back, each where it is", "i-layers", ungroupSelected, "⇧⌘G");
+    }
+    if (canvas.selectedIds.length === 1 && entryFor(canvas.selectedIds[0])?.type === "Group") {
+      act("Save as part…", "Keep the group as one part in My parts", "i-save", saveSelectedAsPart);
     }
     act("Duplicate selection", "", "i-duplicate", duplicateSelected, "⌘D");
     act("Delete selection", "", "i-trash", deleteSelected, "⌫");

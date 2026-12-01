@@ -295,3 +295,72 @@ def test_a_group_moves_as_one_in_2d_and_3d(editor):
     editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
     back = _poll(editor, lambda spec: any(entry.get("id") == gid for entry in spec["components"]))
     assert _entry(back, gid) == _entry(tilted, gid)
+
+
+@needs_chrome
+def test_the_palette_adds_a_saved_assembly(editor, tmp_path, monkeypatch):
+    """Save as part on a selected group, in the page: the box lists the free ports of the parts inside, the one that a
+    beam outside ends on locked on; the group becomes a use of the part, with the name and the ports the box gave,
+    and the outer beam ends on the use. Undo gives the group back in one step. The part is in the palette under My
+    parts, and a click on its card adds a use of it, which the Inspector names."""
+
+    # mutant: in saveSelectedAsPart (app.js) call applyPayload, not commit: Undo finds no step, and the group does not
+    # come back
+    # mutant: in saveSelectedAsPart drop the catalogue refresh: the palette has no card for the part until a reload
+    # mutant: in EditorSession.add_component look an "assembly:" name up as a user part: the card adds nothing
+    from optodraw.app import api
+    from optodraw.app.session import SessionStore
+    from optodraw.app.workspaces import WorkspaceStore
+
+    monkeypatch.setattr(api, "_store", SessionStore(WorkspaceStore(tmp_path)))      # an editor with an empty My parts
+    scene = _bench()
+    lens = next(node for node in scene.root.children if node.label == "lens")
+    fold = scene.add(Mirror(center=(20, -40), angle=45, label="fold"))
+    scene.add(Beam((lens, "out"), (fold, "io")))                 # from a part of the group to a part outside it
+    editor.api("POST", "/api/scene", {"spec": scene.to_spec(), "whole": True})
+    gid = editor.api("POST", "/api/group", {"ids": ["laser", "lens", "mirror"]})["id"]
+    before = _saved(editor)
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait(f"!!document.querySelector('#canvas [data-component-id=\"{gid}\"]')")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    editor.js("document.getElementById('tab-outline').click()")
+    row = f"document.querySelector('.ol-row[data-id=\"{gid}\"]')"
+    editor.wait(f"!!{row}")
+    editor.js(f"{row}.click()")
+    button = "[...document.querySelectorAll('#context-actions button')].find((b) => b.textContent === 'Save as part')"
+    editor.wait(f"!!{button}")
+    editor.js(f"{button}.click()")
+    box = "document.querySelector('.od-modal[aria-label=\"Save as part\"]')"
+    editor.wait(f"!!{box}")
+    listed = editor.js(f"[...{box}.querySelectorAll('[data-port]')].map((r) => "
+                       "[r.dataset.port, r.querySelector('input[type=checkbox]').disabled])")
+    assert sorted(listed) == [["laser.e1", False], ["lens.out", True], ["mirror.io", False]]
+    editor.js(f"""(() => {{ const box = {box};
+      box.querySelector('#od-part-name').value = 'source';
+      box.querySelector('[data-port="laser.e1"] input[type=checkbox]').click();
+      box.querySelector('[data-port="mirror.io"] input:not([type=checkbox])').value = 'side';
+      box.querySelector('.od-primary').click(); }})()""")
+    saved = _poll(editor, lambda spec: _entry(spec, gid).get("type") == "Assembly")
+    digest = _entry(saved, gid).get("assembly")
+    record = saved["assemblies"][digest]
+    assert record["name"] == "source" and record["ports"] == {"lens.out": ["lens", "out"], "side": ["mirror", "io"]}
+    assert [beam["path"] for beam in saved["beams"]] == [[[gid, "lens.out"], ["fold", "io"]]]   # the inner beam went in
+
+    card = "document.querySelector('.palette-item[data-name=\"assembly:source\"]')"
+    editor.wait(f"!!{card}")
+    section = editor.js(f"""(() => {{ let node = {card};
+      while (node && !node.classList.contains('palette-section-title')) node = node.previousElementSibling;
+      return node && node.querySelector('span:not(.pg-count)').textContent; }})()""")
+    assert section == "My parts"
+
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
+    undone = _poll(editor, lambda spec: _entry(spec, gid).get("type") == "Group")
+    assert (undone["components"], undone["beams"], undone.get("assemblies")) == (before["components"], before["beams"],
+                                                                                  None)
+    editor.js(f"{card}.click()")
+    added = _poll(editor, lambda spec: any(entry.get("type") == "Assembly" for entry in spec["components"]))
+    (use,) = [entry for entry in added["components"] if entry.get("type") == "Assembly"]
+    assert use["assembly"] == digest and added["assemblies"] == {digest: record}
+    inner = {node._id for node in scene_from_spec(copy.deepcopy(added)).walk()}
+    assert {f"{use['id']}/{part}" for part in ("laser", "lens", "mirror")} <= inner
+    editor.wait("[...document.querySelectorAll('#props-form input')].some((i) => i.readOnly && i.value === 'source')")

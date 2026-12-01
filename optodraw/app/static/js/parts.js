@@ -152,18 +152,75 @@ export function newPartDialog() {
   });
 }
 
+// The "Save as part" box of a group: a name, and each inner free port ({part, port, outer}) with a tick and the name
+// it shows under. A port that a beam or route outside the group ends on (outer) stays shown: its tick is locked on.
+// It resolves to {name, ports: {shown name: [part, port]}}, or null.
+export function saveAsPartDialog({ name = "", ports = [] }) {
+  return openModal((card, close) => {
+    card.style.width = "min(460px, calc(100vw - 32px))";
+    card.setAttribute("aria-label", "Save as part");
+    card.append(element("div", "Save as part", "od-modal-head"));
+    const body = element("div", null, "od-modal-body");
+    body.style.cssText = "max-height:min(60vh,520px);overflow:auto";
+    const nameField = element("label", "Name", "od-field");
+    const nameInput = element("input", null, "od-modal-input");
+    nameInput.id = "od-part-name"; nameInput.value = name;
+    nameField.append(nameInput); body.append(nameField);
+    body.append(element("p", ports.length
+      ? "The ports it shows. A port that a link outside the group ends on is always shown."
+      : "No port of the parts inside is free."));
+    const rows = ports.map(({ part, port, outer }) => {
+      const row = element("div"); row.dataset.port = `${part}.${port}`;
+      row.style.cssText = "display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,1fr);gap:8px;"
+        + "align-items:center;margin-bottom:6px";
+      const tick = element("input"); tick.type = "checkbox"; tick.checked = true; tick.disabled = !!outer;
+      tick.style.accentColor = "var(--accent)";
+      tick.setAttribute("aria-label", `Show ${part}.${port}`);
+      const shown = element("input", null, "od-modal-input"); shown.value = `${part}.${port}`;
+      shown.style.padding = "6px 9px"; shown.setAttribute("aria-label", `Shown name of ${part}.${port}`);
+      tick.addEventListener("change", () => { shown.disabled = !tick.checked; });
+      row.append(tick, element("span", outer ? `${part}.${port} (linked outside)` : `${part}.${port}`), shown);
+      body.append(row);
+      return { part, port, tick, shown };
+    });
+    const message = element("p"); message.setAttribute("role", "status"); message.style.padding = "0 18px";
+    card.append(body, message);
+    function submit() {
+      const chosen = rows.filter((row) => row.tick.checked);
+      const names = chosen.map((row) => row.shown.value.trim());
+      if (!nameInput.value.trim()) { message.textContent = "Give the part a name."; nameInput.focus(); return; }
+      if (names.some((shown) => !shown)) { message.textContent = "Give each shown port a name."; return; }
+      if (new Set(names).size !== names.length) { message.textContent = "Two shown ports have one name."; return; }
+      close({ name: nameInput.value.trim(),
+              ports: Object.fromEntries(chosen.map((row, i) => [names[i], [row.part, row.port]])) });
+    }
+    card.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || !event.target.matches("input:not([type='checkbox'])")) return;
+      event.preventDefault(); submit();
+    });
+    const footer = element("div", null, "od-modal-foot"); card.append(footer);
+    const cancel = element("button", "Cancel", "od-btn od-ghost"); cancel.type = "button";
+    cancel.addEventListener("click", () => close(null));
+    const save = element("button", "Save to My parts", "od-btn od-primary"); save.type = "button";
+    save.addEventListener("click", submit);
+    footer.append(cancel, save);
+  });
+}
+
 export function installPartsControls({ onChanged, onError, getCatalog }) {
   document.getElementById("btn-new-part").addEventListener("click", async () => {
     const saved = await newPartDialog(); if (saved) await onChanged();
   });
   const file = document.getElementById("file-part");
+  file.accept = ".odpart,.zip,.odassembly";      // an assembly comes as its own file kind
   document.getElementById("btn-import-part").addEventListener("click", () => file.click());
   file.addEventListener("change", async () => {
     try { if (file.files[0]) { await api.importPart(file.files[0]); await onChanged(); } }
     catch (reason) { onError(reason); } finally { file.value = ""; }
   });
   document.getElementById("btn-export-part").addEventListener("click", async () => {
-    const names = Object.keys(getCatalog() || {}).filter(name => name.startsWith("user:"));
+    const names = Object.keys(getCatalog() || {})
+      .filter(name => name.startsWith("user:") || name.startsWith("assembly:"));
     if (!names.length) { onError(Error("My parts is empty. Create or import a part first.")); return; }
     const values = await dialogForm({ title:"Export part", confirmText:"Download", fields:[
       {key:"name",label:"Part",type:"select",options:names,value:names[0]}] });

@@ -671,6 +671,21 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
 
     if (inset && entry.source) insetSourceSection(entry);
 
+    // -- a use of an assembly: the name of its part and the ports it shows, each with the inner port it is ------
+    if (entry.type === "Assembly" && describe && describe.assembly) {
+      const body = addSection(formEl, "Assembly");
+      const name = makeInput(String(describe.assembly.name ?? ""));
+      name.readOnly = true;
+      body.appendChild(field("Part", name));
+      const shown = Object.entries(describe.assembly.ports || {});
+      const hint = document.createElement("div");
+      hint.className = "field-hint";
+      hint.textContent = shown.length
+        ? `Shown ports: ${shown.map(([port, [part, inner]]) => `${port} (${part}.${inner})`).join(", ")}`
+        : "It shows no ports.";
+      body.appendChild(hint);
+    }
+
 
     // -- Parameters (typed from param_meta: toggles for bool, etc.) ---------
     const declared = (describe && describe.parameters || []).filter(
