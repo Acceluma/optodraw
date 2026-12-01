@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import inspect
 import math
+import re
 
 from dataclasses import dataclass, replace
 from typing import Any
@@ -78,28 +79,63 @@ def _stretched_place(value: float, low: float, high: float, scale: float) -> flo
     return inside * scale + value - inside
 
 
-def _stretched_2d(node: dict[str, Any], sx: float, sy: float) -> dict[str, Any]:
-    """A 2D drawing node stretched about the origin, ``sx`` along x and ``sy`` along y. A circle becomes an ellipse;
-    a line width and a text size stay as they are."""
+_PORT_MARK = 0.9          # the radius of the mark at a port of a plan: half the width of a bench port (1.8 units)
+_PLAN_TEXT_MIN = 2.25     # the smallest text of a plan: 6 pt where a part label (NOTE_HEIGHT) is 8 pt
 
-    kind, out = node.get("type"), dict(node)
-    if kind == "group":
-        out["children"] = [_stretched_2d(child, sx, sy) for child in node.get("children", [])]
-    elif kind == "rect":
-        out.update(cx=node.get("cx", 0.0) * sx, cy=node.get("cy", 0.0) * sy, w=node["w"] * sx, h=node["h"] * sy)
-    elif kind == "circle":
-        out = {key: value for key, value in node.items() if key != "r"}
-        out.update(type="ellipse", cx=node.get("cx", 0.0) * sx, cy=node.get("cy", 0.0) * sy, rx=node["r"] * sx,
-                   ry=node["r"] * sy)
-    elif kind == "line":
-        out.update(x1=node["x1"] * sx, y1=node["y1"] * sy, x2=node["x2"] * sx, y2=node["y2"] * sy)
-    elif kind in ("polyline", "polygon"):
-        out["points"] = [(x * sx, y * sy) for x, y in node["points"]]
-    elif kind == "text":
-        out.update(x=node.get("x", 0.0) * sx, y=node.get("y", 0.0) * sy)
-    else:
-        raise ValueError(f"a real size cannot stretch a 2D {kind!r} node")
-    return out
+
+def _plan_2d(part: Component, box: tuple[float, float, float, float], text: str) -> dict[str, Any]:
+    """The 2D drawing of a part with a real size, the same for an ``Equipment`` and a sized instrument: its plan, the
+    box ``(x0, y0, x1, y1)`` in the part's colour, ``text`` in the middle of it and a mark on it at each port. The
+    text has the size of a part label, or less when the box is narrow, with the room of a mark on each side; a box
+    with no room for ``_PLAN_TEXT_MIN`` shows no text. A mark is a dot inside the box that touches the place of the
+    box nearest its port, in the colour of what ends there on a bench: a cable for an electrical port, else the route
+    of the port's kind."""
+
+    from optodraw.components.misc import LETTER_SHARE, NOTE_HEIGHT
+    from optodraw.core.routing import CABLE_COLOR, _route_color
+
+    x0, y0, x1, y1 = box
+    width, depth = x1 - x0, y1 - y0
+    middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+    children: list[dict[str, Any]] = [
+        {"type": "rect", "cx": middle[0], "cy": middle[1], "w": width, "h": depth, "fill": part.color,
+         "stroke": "#9aa1ab", "stroke_width": 0.16, "opacity": part.opacity}]
+    r = min(_PORT_MARK, width / 4.0, depth / 4.0)
+    if text:
+        size = min(NOTE_HEIGHT, (width - 4.0 * r) / (LETTER_SHARE * len(text)), depth - 4.0 * r)
+        if size >= _PLAN_TEXT_MIN:
+            children.append({"type": "text", "text": text, "x": middle[0], "y": middle[1], "size": size,
+                             "font_pt": size, "fill": _ink(part.color), "text_anchor": "middle",
+                             "opacity": part.opacity})
+    for port in part.ports().values():
+        children.append({"type": "circle", "cx": min(max(float(port.center.x), x0 + r), x1 - r),
+                         "cy": min(max(float(port.center.y), y0 + r), y1 - r), "r": r,
+                         "fill": CABLE_COLOR if port.kind == "electrical" else _route_color(port.kind),
+                         "stroke": "#14181e", "stroke_width": 0.12, "opacity": part.opacity})
+    return {"type": "group", "children": children}
+
+
+def _ink(fill: Any) -> str:
+    """A text colour that reads on ``fill``: light on a dark ``#rrggbb`` colour, else dark."""
+
+    text = str(fill)
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        red, green, blue = (int(text[i:i + 2], 16) for i in (1, 3, 5))
+        if 0.299 * red + 0.587 * green + 0.114 * blue < 128.0:
+            return "#f2f4f6"
+    return "#1f2937"
+
+
+def _type_words(name: str) -> str:
+    """A part type in words, as the palette shows it: its display name (``optodraw.catalog``), else the type split
+    into words as the palette's ``humanizeName`` splits it ("FPGABoard" is "FPGA Board")."""
+
+    from optodraw.catalog import _DISPLAY_NAMES
+
+    if name in _DISPLAY_NAMES:
+        return _DISPLAY_NAMES[name]
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name.replace("_", " "))
+    return re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", words)
 
 
 def real_size(cls: type) -> type:
@@ -107,10 +143,11 @@ def real_size(cls: type) -> type:
     (``parse_size_mm``), None by default; an empty text, as the inspector sends for an empty field, is no size too.
     With a size, the 3D look is stretched about the part's origin until its box (the box the 3D viewer measures) is
     the size: x the width, y the height and z the depth, which is -y in plan; it moves up or down so that its bottom
-    stays where the class has it. The 2D drawing is stretched about the origin until its box is the width by the
-    depth, the plan of that box. A port inside the drawing's box keeps its share of the box (a port on the front edge
-    stays on it); a port outside it keeps its distance from the nearest edge. The part's own details (a screen, the
-    knobs, the jacks) stretch with the box. With no size the part is exactly as the class draws it, and each
+    stays where the class has it. The 2D drawing is the plan (``_plan_2d``): the box of the class's drawing,
+    stretched about the origin to the width by the depth, with the kind of the part's item (else its type in words)
+    in the middle and a mark at each port; the class's own details (a screen, the knobs, the jacks) are not in it. A
+    port inside the drawing's box keeps its share of the box (a port on the front edge stays on it); a port outside
+    it keeps its distance from the nearest edge. With no size the part is exactly as the class draws it, and each
     drawing costs one check of ``size_mm`` more."""
 
     init, flat, solid, ports = cls.__init__, cls.geometry_2d, cls.geometry_3d, cls.ports
@@ -135,7 +172,10 @@ def real_size(cls: type) -> type:
             return drawing
         from optodraw.layout import _bounds_from_geometry
 
-        return _stretched_2d(drawing, *_plan_scale(self.size_mm, _bounds_from_geometry(drawing)))
+        x0, y0, x1, y1 = box = _bounds_from_geometry(drawing)
+        sx, sy = _plan_scale(self.size_mm, box)          # the box that ``sized_ports`` places the ports on
+        kind = self.item.kind if self.item is not None else ""
+        return _plan_2d(self, (x0 * sx, y0 * sy, x1 * sx, y1 * sy), kind or _type_words(self.component_type))
 
     @functools.wraps(solid)
     def geometry_3d(self):
@@ -1136,8 +1176,9 @@ class Equipment(Component):
     equal steps along the front edge (-y in plan), in their order from left to right, facing out. An ``optical`` port
     is a free-space beam port, as a bench optic's (``PORT_KINDS`` gives its ``Port`` kind), so a beam ends on it. As
     the inspector sends them, ``size_mm`` may be a text ("200, 160, 60" or "200 160 60") and ``ports`` one text
-    ("in:fiber, out:fiber" or "in:fiber; out:fiber"). In 2D it is the box in plan; in 3D the box on the table with a
-    darker front panel and a connector at each port."""
+    ("in:fiber, out:fiber" or "in:fiber; out:fiber"). In 2D it is its plan (``_plan_2d``): the box, the kind of its
+    item in the middle and a mark at each port; in 3D the box on the table with a darker front panel and a connector
+    at each port."""
 
     component_type = "Equipment"
     PORT_KINDS = PORT_KINDS
@@ -1174,10 +1215,7 @@ class Equipment(Component):
 
     def geometry_2d(self) -> dict[str, Any]:
         width, depth = (v / MM_PER_UNIT for v in self.size_mm[:2])
-        return {"type": "group", "children": [
-            {"type": "rect", "cx": 0.0, "cy": 0.0, "w": width, "h": depth, "fill": self.color, "stroke": "#9aa1ab",
-             "stroke_width": 0.16, "opacity": self.opacity},
-        ]}
+        return _plan_2d(self, (-width / 2.0, -depth / 2.0, width / 2.0, depth / 2.0), self.block_text)
 
     def geometry_3d(self) -> dict[str, Any]:
         # the viewer's frame: x, y up, z = -y of the plan, so the front edge of the plan is the face at z = depth / 2;

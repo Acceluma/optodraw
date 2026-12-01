@@ -18,6 +18,7 @@ import pytest
 
 from optodraw import (Assembly, Beam, Equipment, Group, Inventory, Item, Laser, Mirror, Oscilloscope, PartLibrary,
                       Scene, define_part)
+from optodraw.core.routing import CABLE_COLOR, _route_color
 from optodraw.inventory import InventoryError, load_models, needs_item
 from optodraw.layout import _bounds_from_geometry
 from optodraw.layout import estimate_component_bounds
@@ -150,6 +151,24 @@ def test_equipment_is_a_box_of_its_real_size_with_its_ports():
     bench.add(supply)
     assert scene_from_spec(bench.to_spec()).root.children[0].color == "#334455"
     assert ">DC power supply<" in lookup(supply).svg and "Equipment" not in lookup(part).svg
+
+    # in 2D it is its plan: the kind of its item in the middle (no item, no text) and a mark at each port, on the
+    # front edge where the port is, in the colour of a fibre or of a bench cable; a box too small for the kind holds
+    # no text
+    # mutant: in _plan_2d leave out the text: the supply's plan has no "DC power supply"
+    # mutant: in _plan_2d leave out the smallest size: the small supply's plan holds a text too small to read
+    # mutant: in _plan_2d give every mark one colour: the fibre ports and the dc port look alike
+    def plan(equipment):
+        children = equipment.geometry_2d()["children"]
+        return [n["text"] for n in children if n["type"] == "text"], [n for n in children if n["type"] == "circle"]
+
+    assert plan(supply)[0] == ["DC power supply"] and plan(part)[0] == []
+    marks = plan(part)[1]
+    assert [mark["fill"] for mark in marks] == [_route_color("fiber")] * 2 + [CABLE_COLOR]
+    assert all(np.hypot(mark["cx"] - port.center.x, mark["cy"] - port.center.y) <= mark["r"] + 1e-9
+               for mark, port in zip(marks, part.ports().values()))
+    small = Equipment(size_mm=(30, 20, 10), ports=("out:electrical",), item={"code": "E-2", "kind": "DC power supply"})
+    assert plan(small)[0] == [] and len(plan(small)[1]) == 1
 
 
 def test_equipment_refuses_a_port_with_no_kind():
@@ -336,6 +355,23 @@ def test_hardware_needs_no_item(name, needed):
     assert needs_item(build_component(name)) is needed
 
 
+# A fibre link of made-up items: a laser, two polarization controllers, a modulator and a supply as boxes of their
+# size, an amplifier, a splitter, a detector and an oscilloscope at its typical size
+LINK = [
+    {"code": "OPT-1", "name": "Tunable laser", "manufacturer": "Acme", "kind": "Tunable Laser"},
+    {"code": "OPT-2", "name": "Polarization controller A", "manufacturer": "Acme", "kind": "Polarization Controller"},
+    {"code": "OPT-3", "name": "Modulator", "manufacturer": "Acme", "kind": "Intensity Modulator", "width_mm": 90,
+     "depth_mm": 20, "height_mm": 12, "ports": ["in:fiber", "out:fiber", "rf:electrical", "dc:electrical"]},
+    {"code": "OPT-4", "name": "Amplifier", "manufacturer": "Acme", "kind": "EDFA"},
+    {"code": "OPT-5", "name": "Splitter", "manufacturer": "Acme", "kind": "Fiber Splitter"},
+    {"code": "OPT-6", "name": "Polarization controller B", "manufacturer": "Acme", "kind": "Polarization Controller"},
+    {"code": "OPT-7", "name": "Detector", "manufacturer": "Acme", "kind": "Photodetector"},
+    {"code": "OPT-8", "name": "Oscilloscope", "manufacturer": "Acme", "kind": "Oscilloscope"},
+    {"code": "OPT-9", "name": "DC supply", "manufacturer": "Acme", "kind": "DC Power Supply", "width_mm": 210,
+     "depth_mm": 260, "height_mm": 90, "ports": ["out:electrical"]},
+]
+
+
 def test_a_scene_from_items_holds_each_item_once_on_a_table():
     inventory = Inventory.load(ITEMS + [{"code": "PS-1", "kind": "DC Power Supply", "width_mm": 110, "depth_mm": 160,
                                          "height_mm": 260}])
@@ -365,6 +401,22 @@ def test_a_scene_from_items_holds_each_item_once_on_a_table():
     wide = boxes[0][2] - boxes[0][0]
     centres = [(lens.world_position.x, lens.world_position.y) for lens in lenses]
     assert all(np.hypot(a[0] - b[0], a[1] - b[1]) < wide for a, b in itertools.combinations(centres, 2))
+
+    # the nine items of a fibre link: the two boxes 80 mm tall or more (the oscilloscope at its typical size and the
+    # supply) stand behind every other part, so the 3D view from the front sees each part, on a made table and on a
+    # table given; the scene keeps the order given; the made table is near 3 by 2
+    # mutant: in scene_from_items lay out the parts in the order given: the oscilloscope stands in front of the laser
+    # mutant: in scene_from_items keep the first shelf width: the made table is deeper than wide
+    link = Inventory.load(LINK)
+    codes = [row["code"] for row in LINK]
+    for given in (None, build_component("OpticalTable", length=400, width=300)):
+        table, *parts = Scene.from_items(link, codes, table=given).root.children
+        assert [part.item.code for part in parts] == codes
+        tall = [part.drawn_box() for part in parts[7:]]                           # the oscilloscope and the supply
+        assert min(box[1] for box in tall) > max(part.drawn_box()[3] for part in parts[:7])
+        if given is None:
+            x0, y0, x1, y1 = table.drawn_box()
+            assert 1.2 <= (x1 - x0) / (y1 - y0) <= 1.9
 
 
 def test_connections_name_the_items_at_both_ends():
@@ -536,6 +588,22 @@ def test_an_instrument_takes_its_real_size_and_its_ports_follow(name):
     assert places(sized)[:2] == (names, facings) and places(sized)[2] == pytest.approx(shares)
     if name == "SMU":           # its HI jack stands 4.5 units in front of its drawing, with a size as with none
         assert shares[3] == pytest.approx(-4.5)
+
+    # the 2D drawing is the plan alone, as an Equipment's: the box, the type in words (as the palette names it) in the
+    # middle and a mark on the box at each port, touching the place of the box nearest the port; nothing of the
+    # class's front panel (its screen, its knobs and jacks, which a stretch drew as ellipses) is in it
+    # mutant: in real_size stretch the class's drawing into the plan again: the plan holds the screen and ellipses
+    # mutant: in _plan_2d leave out the marks: a port has no mark
+    # mutant: in _type_words leave out the display names: the ESA's text is "RF Spectrum Analyzer"
+    plan, text, *marks = drawing = sized.geometry_2d()["children"]
+    assert [node["type"] for node in drawing] == ["rect", "text", *["circle"] * len(sized.ports())]
+    assert (plan["w"], plan["h"]) == pytest.approx((size[0] / 2.54, size[1] / 2.54))
+    shown = {"Oscilloscope": "Oscilloscope", "FPGABoard": "FPGA Board", "RFSpectrumAnalyzer": "RF spectrum analyser"}
+    assert text["text"] != "" and text["text"] == shown.get(name, text["text"])
+    x0, y0, x1, y1 = _bounds_from_geometry(sized.geometry_2d())
+    for port, mark in zip(sized.ports().values(), marks):
+        nearest = (min(max(port.center.x, x0), x1), min(max(port.center.y, y0), y1))
+        assert np.hypot(mark["cx"] - nearest[0], mark["cy"] - nearest[1]) <= mark["r"] + 1e-9
 
     cls = type(plain)
     assert plain.size_mm is None and plain.ports() == cls.ports.__wrapped__(plain)

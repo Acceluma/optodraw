@@ -187,6 +187,10 @@ HARDWARE_TYPES = frozenset({
 
 _UNUSABLE = frozenset({"retired", "missing", "in_repair"})
 CELL_GAP = 10.0      # the free space between two parts on the shelves of ``shelves``, in scene units (1 in)
+# A part with a real size this tall (mm) or taller stands on the back shelves of ``scene_from_items``.
+BACK_ROW_MM = 80.0   # on a bench the instruments stand behind the optics, and the 3D start view looks from the front
+# The shelf widths that ``scene_from_items`` tries with no table, as shares of its first width
+_SHELF_SHARES = tuple(1.0 + step / 10.0 for step in range(11))
 
 
 def kind_for(text: str) -> str | None:
@@ -717,13 +721,29 @@ def shelves(boxes: Iterable[_Box], left: float, top: float, width: float,
     return steps
 
 
+def _back_first(boxes: list[_Box], back: list[bool], left: float, top: float,
+                width: float) -> list[tuple[float, float]]:
+    """The steps of ``shelves`` for ``boxes``, in their order: the boxes that ``back`` marks on the back shelves, from
+    ``top``, and the others on the shelves in front of them, each group in the order given."""
+
+    steps: dict[int, tuple[float, float]] = {}
+    for row in ([i for i, at_back in enumerate(back) if at_back], [i for i, at_back in enumerate(back) if not at_back]):
+        steps.update(zip(row, shelves([boxes[i] for i in row], left, top, width)))
+        if row:                     # the next shelves start one gap in front of these
+            top = min(boxes[i][1] + steps[i][1] for i in row) - CELL_GAP / 2.0
+    return [steps[i] for i in range(len(boxes))]
+
+
 def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Component | None = None,
                      title: str = "Setup") -> Scene:
-    """The scene of ``Scene.from_items``: the part of each item, each once in the order given, on ``shelves``. On
-    ``table`` the shelves start at the top left of its drawn box and are as wide as it. With no table, they are as wide
-    as a bench of about 3 by 2 for the parts' total area needs (at least the widest part), and an ``OpticalTable`` at
-    the origin holds them all, centred under them. A text as ``codes`` is one code; with no code, the table has its
-    default size."""
+    """The scene of ``Scene.from_items``: the part of each item, each once in the order given, on ``shelves``. A part
+    with a real size at least ``BACK_ROW_MM`` tall stands on the back shelves (the top of the plan) and the others on
+    the shelves in front of them, each group in the order given; the scene keeps the parts in the order given. On
+    ``table`` the shelves start at the top left of its drawn box and are as wide as it. With no table, the layout
+    tries a few widths (``_SHELF_SHARES`` of the width that a bench of about 3 by 2 for the parts' total area needs,
+    at least the widest part) and keeps the one whose box is nearest to 3 by 2; an ``OpticalTable`` at the origin
+    holds them all, centred under them. A text as ``codes`` is one code; with no code, the table has its default
+    size."""
 
     from optodraw.components.optics.optomech import OpticalTable
     from optodraw.core.scene import Scene
@@ -735,15 +755,24 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         used.add(part._id)
         parts.append(part)
     boxes = [part.drawn_box() for part in parts]
+    sizes_mm = [getattr(part, "size_mm", None) for part in parts]          # a Shape's size can have fewer values
+    back = [size is not None and len(size) == 3 and size[2] >= BACK_ROW_MM for size in sizes_mm]
     if table is not None:
         x0, y0, x1, y1 = table.drawn_box()
-        steps = shelves(boxes, x0, y1, x1 - x0)
+        steps = _back_first(boxes, back, x0, y1, x1 - x0)
     elif parts:
         sizes = [(x1 - x0 + CELL_GAP, y1 - y0 + CELL_GAP) for x0, y0, x1, y1 in boxes]
-        steps = shelves(boxes, 0.0, 0.0, max(math.sqrt(1.5 * sum(w * d for w, d in sizes)), *(w for w, _ in sizes)))
-        placed = [(x0 + dx, y0 + dy, x1 + dx, y1 + dy) for (x0, y0, x1, y1), (dx, dy) in zip(boxes, steps)]
-        x0, y0 = min(box[0] for box in placed), min(box[1] for box in placed)
-        x1, y1 = max(box[2] for box in placed), max(box[3] for box in placed)
+        first = max(math.sqrt(1.5 * sum(w * d for w, d in sizes)), *(w for w, _ in sizes))
+        best = None
+        for share in _SHELF_SHARES:         # shelves leave room free, so the first width gives a deeper bench
+            tried = _back_first(boxes, back, 0.0, 0.0, first * share)
+            placed = [(x0 + dx, y0 + dy, x1 + dx, y1 + dy) for (x0, y0, x1, y1), (dx, dy) in zip(boxes, tried)]
+            box = (min(b[0] for b in placed), min(b[1] for b in placed),
+                   max(b[2] for b in placed), max(b[3] for b in placed))
+            miss = abs(math.log(max(box[2] - box[0], 1e-9) / max(box[3] - box[1], 1e-9) / 1.5))
+            if best is None or miss < best[0]:
+                best = (miss, tried, box)
+        _, steps, (x0, y0, x1, y1) = best
         middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
         steps = [(dx - middle[0], dy - middle[1]) for dx, dy in steps]
         table = OpticalTable(length=x1 - x0 + CELL_GAP, width=y1 - y0 + CELL_GAP)

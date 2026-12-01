@@ -16,9 +16,10 @@ OPT-4,Splitter,Acme,FS-50,Fiber Splitter,in use,,,
 OPT-5,Power supply,Acme,PS-30,DC Power Supply,in repair,250,300,120
 """)
 inventory = Inventory.load(items)
-# one part per item, in a row from the top left of a 30 x 15 in table (10 units = 1 in), not connected yet
+# one part per item on a 30 x 20 in table (10 units = 1 in), not connected yet: the tall supply stands at the back,
+# the other parts in a row in front of it
 scene = Scene.from_items(inventory, ["OPT-1", "OPT-2", "OPT-3", "OPT-4", "OPT-5"],
-                         table=OpticalTable(length=300, width=150))
+                         table=OpticalTable(length=300, width=200))
 table, laser, detector, amplifier, splitter, supply = scene.root.children
 detector.transform.position.y = laser.transform.position.y      # a row lines up its tops; this puts it on the beam
 scene.route((amplifier, "out"), (splitter, "in1"), kind="fiber")
