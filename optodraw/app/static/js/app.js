@@ -11,6 +11,7 @@ import { createProperties, numbers, points } from "./properties.js";
 import { createWavelengthPicker, wavelengthHex } from "./wavelength.js";
 import { initTooltips } from "./tooltip.js";
 import { dialogPrompt, dialogConfirm, dialogForm, openModal } from "./dialog.js";
+import { showShortcuts } from "./shortcuts.js";
 
 initTooltips();
 
@@ -1576,6 +1577,10 @@ const HELP_ACTIONS = [
   {
     icon: "i-sparkles", label: "Quick start", sub: "Reopen the welcome screen",
     run: () => showWelcome(),
+  },
+  {
+    icon: "i-keyboard", label: "Keyboard shortcuts", sub: "All the keys in one list (press ?)",
+    run: () => showShortcuts(),
   },
 ];
 
@@ -3183,7 +3188,11 @@ document.addEventListener("keydown", (e) => {
   // focus inside its shadow root leaves document.activeElement on <gds-lens>, not on a field
   if (e.composedPath().some((node) => node.tagName === "GDS-LENS")) return;
 
-  if (e.key === "Escape" && connectMode) {
+  // ? opens the list of keys; not over another box, which the list would close
+  if (e.key === "?" && !mod && !inField && !document.querySelector(".od-modal-host:not([hidden])")) {
+    e.preventDefault();
+    showShortcuts();
+  } else if (e.key === "Escape" && connectMode) {
     e.preventDefault();
     setConnectMode(false);
   } else if (e.key === "Escape" && !inField && canvas.selectedIds.length) {
@@ -3278,6 +3287,7 @@ function commandSources() {
   act("Toggle snap", "Snap to grid", "i-magnet", clickById("btn-snap"));
   act("Toggle grid", "Show / hide the grid", "i-grid", clickById("btn-grid"));
   act("Select all", "", "i-fit", () => canvas.selectMany((currentSpec?.components || []).map((c) => c.id)), "⌘A");
+  act("Keyboard shortcuts", "All the keys in one list", "i-keyboard", showShortcuts, "?");
   if (canvas.selectedIds.length) {
     const parts = selComponentIds();
     if (groupable(parts)) {

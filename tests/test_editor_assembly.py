@@ -473,3 +473,79 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     latest = _entry(page, "two")["assembly"]
     assert latest not in (digest, newer) and _entry(page, "one")["assembly"] == latest
     assert mine() == latest                                                # Yes: My parts takes the new version
+
+
+@needs_chrome
+def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
+    """? opens the keyboard shortcuts panel. It holds a row for each key the editor handles, in the group of its view,
+    with Cmd in place of Ctrl on a Mac. It fits a 920 x 600 window, and the same window at 200 percent zoom, with its
+    list scrolling inside it. Esc closes it. The Help menu and the command palette open it too."""
+
+    # mutant: in the page's keydown handler (app.js) leave out the ? branch: no panel opens
+    # mutant: in shortcuts.js leave out the "ungroup" row: the rows differ
+    # mutant: in app.css leave out the max-height of .shortcuts-modal: at 920 x 600 the card runs past the window
+    # mutant: in shortcuts.js show Ctrl on every system: on a Mac the rows differ
+    editor.api("POST", "/api/scene", {"spec": _bench().to_spec(), "whole": True})
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait("!!document.querySelector('#canvas [data-component-id=\"lens\"]')")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    panel = "document.querySelector('.od-modal[aria-label=\"Keyboard shortcuts\"]')"
+
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true }))")
+    editor.wait(f"!!{panel}")
+    mod = "Cmd" if editor.js("/Mac|iPhone|iPad/.test(navigator.platform || '')") else "Ctrl"
+    rows = editor.js(f"Object.fromEntries([...{panel}.querySelectorAll('[data-shortcut]')].map((r) => "
+                     "[r.dataset.shortcut, [r.closest('[data-view]').dataset.view, "
+                     "r.querySelector('.sc-keys').textContent]]))")
+    wanted = {
+        "help": ["all", "?"], "palette": ["all", f"{mod}+K"],
+        "undo": ["all", f"{mod}+Z"], "redo": ["all", f"{mod}+Shift+Z or {mod}+Y"],
+        "copy": ["all", f"{mod}+C"], "paste": ["all", f"{mod}+V"], "duplicate": ["all", f"{mod}+D"],
+        "delete": ["all", "Delete or Backspace"], "select-all": ["all", f"{mod}+A"],
+        "group": ["all", f"{mod}+G"], "ungroup": ["all", f"{mod}+Shift+G"],
+        "escape": ["all", "Esc"], "centre-xy": ["all", "A"], "centre-xz": ["all", "S"], "centre-yz": ["all", "D"],
+        "nudge": ["all", "Arrow keys or Shift+Arrow keys"], "code-apply": ["all", f"{mod}+Enter"],
+        "shift-click": ["2d", "Shift+click"], "shift-click-3d": ["3d", "Shift+click"],
+        "move-3d": ["3d", "M or G or T"], "turn-vertical": ["3d", "Z or R"], "turn-x": ["3d", "X"],
+        "turn-y": ["3d", "Y"], "free-turn": ["3d", "Shift"],
+    }
+    assert {key: rows.get(key) for key in wanted} == wanted
+
+    try:
+        for width, height in ((920, 600), (460, 300)):       # the window, and the same window at 200 percent zoom
+            editor.pipe.call("Emulation.setDeviceMetricsOverride",
+                             {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
+                             editor.session)
+            seen = editor.wait(f"""(() => {{ if (innerWidth !== {width} || innerHeight !== {height}) return null;
+              const card = {panel}, list = card.querySelector('.shortcuts-body');
+              card.getAnimations().forEach((a) => a.finish());
+              const r = card.getBoundingClientRect();
+              return {{ box: [r.left, r.top, r.right, r.bottom], sideways: list.scrollWidth - list.clientWidth,
+                       scrolls: list.scrollHeight > list.clientHeight }}; }})()""")
+            left, top, right, bottom = seen["box"]
+            assert left >= 0 and top >= 0 and right <= width and bottom <= height, (width, height, seen["box"])
+            assert seen["sideways"] <= 0 and seen["scrolls"], (width, height, seen)
+    finally:
+        editor.pipe.call("Emulation.clearDeviceMetricsOverride", {}, editor.session)
+
+    editor.wait(f"{panel}.contains(document.activeElement)")                  # the box focuses its Close button
+    editor.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+    assert editor.js(f"!{panel}")
+
+    editor.js("document.getElementById('btn-help').click()")
+    editor.js("[...document.querySelectorAll('#help-menu .route-menu-item')]"
+              ".find((item) => item.textContent.includes('Keyboard shortcuts')).click()")
+    editor.wait(f"!!{panel}")
+    editor.js(f"{panel}.querySelector('.od-modal-foot button').click()")
+    assert editor.js(f"!{panel}")
+
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))")
+    editor.wait("!!document.getElementById('cmdk-input')")
+    editor.js("(() => { const input = document.getElementById('cmdk-input'); input.value = 'keyboard';"
+              " input.dispatchEvent(new Event('input')); })()")
+    entry = ("[...document.querySelectorAll('.cmdk-item')]"
+             ".find((row) => row.querySelector('.cmdk-label').textContent === 'Keyboard shortcuts')")
+    editor.wait(f"!!{entry}")
+    editor.js(f"{entry}.click()")
+    editor.wait(f"!!{panel}")
+    editor.js(f"{panel}.querySelector('.od-modal-foot button').click()")
