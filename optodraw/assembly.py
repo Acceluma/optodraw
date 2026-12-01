@@ -214,12 +214,14 @@ def refuse_hidden_ports(anchors: Any, top: Group) -> None:
                              f"{', '.join(sorted(shown)) or 'none'}")
 
 
-def edited(definition: AssemblyDefinition, opened: dict[str, Any], spec: dict[str, Any]) -> AssemblyDefinition | None:
+def edited(definition: AssemblyDefinition, opened: dict[str, Any],
+           spec: dict[str, Any]) -> tuple[AssemblyDefinition, frozenset[str]] | None:
     """``definition`` after an edit of its scene from the scene spec ``opened`` (as the editor opened it) to ``spec``,
-    or None when the edit changed no part, link or table: a scene's title, size and metadata are not part of an
-    assembly. A shown port whose inner part and port are still there keeps its name; one that went is left out. Each
-    port of a part new in the edit that no inner beam or route ends on is shown as ``"<part id>.<port>"``, as
-    :class:`Assembly` shows the ports of a scene with no port list."""
+    with the ids of the parts inside it (``"<use id>/<inner id>"`` for a part inside a nested use), or None when the
+    edit changed no part, link or table: a scene's title, size and metadata are not part of an assembly. A shown port
+    whose inner part and port are still there keeps its name; one that went is left out. Each port of a part new in
+    the edit that no inner beam or route ends on is shown as ``"<part id>.<port>"``, as :class:`Assembly` shows the
+    ports of a scene with no port list."""
 
     def kept(scene: dict[str, Any]) -> dict[str, Any]:
         return {key: scene[key] for key in _SPEC_KEYS if key in scene}
@@ -233,7 +235,7 @@ def edited(definition: AssemblyDefinition, opened: dict[str, Any], spec: dict[st
     for shown, end in after._free_ports(kept(spec)).items():
         if end[0] not in before:
             ports.setdefault(shown, end)
-    return AssemblyDefinition(definition.name, kept(spec), ports)
+    return AssemblyDefinition(definition.name, kept(spec), ports), frozenset(after._inner)
 
 
 def _in_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:

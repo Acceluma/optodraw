@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 
 from optodraw.app.workspaces import FILES
-from optodraw.assembly import AssemblyDefinition, edited, read_assemblies
+from optodraw.assembly import Assembly, AssemblyDefinition, edited, read_assemblies
 from optodraw.core.component import NON_PART_TYPES, Group
 from optodraw.core.scene import Scene
 from optodraw.core.transform import Transform, Vec3
@@ -180,11 +180,13 @@ def _inset_scene(entry: dict[str, Any]) -> dict[str, Any]:
 
 def _assembly_scene(spec: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """The scene a use ``entry`` of an assembly opens as in the editor: the parts, links and tables of its definition,
-    in a scene with the size and the platform of ``spec`` (the scene that holds the use), titled with its name."""
+    in a scene with the size, the platform, the beam height and the trace mode of ``spec`` (the scene that holds the
+    use), titled with its name."""
 
     definition = read_assemblies(spec)[entry["assembly"]]
     shell = empty_scene_spec(title=definition.name,
                              **{key: spec[key] for key in ("width", "height", "platform") if key in spec})
+    shell.update({key: spec[key] for key in ("beam_height", "trace_mode") if key in spec})
     return {**shell, **deepcopy(definition.spec)}
 
 
@@ -195,35 +197,125 @@ def _opened(level: tuple[dict[str, Any], str, dict[str, Any], int]) -> dict[str,
     return next(entry for entry in _entries(around.get("components")) if entry.get("id") == item_id)
 
 
-def _with_edit(around: dict[str, Any], use_id: str, scene: dict[str, Any],
-               opened: dict[str, Any]) -> tuple[dict[str, Any], AssemblyDefinition | None]:
-    """``around`` with the edit ``scene`` of the assembly whose use ``use_id`` opened as ``opened``, and the new
-    definition: it takes the old one's place in the table, and every use of the old one takes it, each with its id,
-    place, turns and label. With no change of a part, a link or a table: ``around`` as it is, and None. A shown port
-    that the edit removes and that a beam or a route outside ends on raises ValueError, which names the use, the port
-    and the link."""
+#: What an edit changed: each old digest with its new definition and the ids of the parts inside it.
+_Changed = dict[str, tuple[AssemblyDefinition, frozenset[str]]]
+
+
+def _records(table: Any) -> dict[str, dict[str, Any]]:
+    """Each record of an ``"assemblies"`` table and of the nested tables of its records, at any depth, by digest (the
+    first one met of each digest)."""
+
+    found: dict[str, dict[str, Any]] = {}
+    tables = [table]
+    while tables:
+        table = tables.pop()
+        for digest, record in table.items() if isinstance(table, dict) else ():
+            if digest not in found and isinstance(record, dict) and isinstance(record.get("spec"), dict):
+                found[digest] = record
+                tables.append(record["spec"].get("assemblies"))
+    return found
+
+
+def _new_holders(table: dict[str, Any], changed: _Changed) -> _Changed:
+    """The records of the assemblies ``table`` of a scene, and of the nested tables of its records at any depth, that
+    change because a record they hold changes; ``changed`` holds the changes that start it. The rule: a record whose
+    own table holds a changed digest takes the new definition there, and its uses of that digest take the new digest;
+    its shown ports whose part or port is gone go; it gets a new digest, which is one more change for the records that
+    hold it. It works bottom-up: a record changes after every record of its own table is final. Each record that
+    changes is built once (:class:`Assembly`), and one that no longer loads raises ValueError with its name. It ends:
+    each digest is worked out once, and a walk down that meets a digest again (a record that holds itself, which no
+    scene that loads has) raises ValueError. Returns each record that changed, by its old digest."""
+
+    records = _records(table)
+    found: dict[str, tuple[AssemblyDefinition, frozenset[str]] | None] = dict(changed)
+
+    def version(digest: str, down: tuple[str, ...]) -> tuple[AssemblyDefinition, frozenset[str]] | None:
+        if digest in found or digest not in records:
+            return found.get(digest)
+        if digest in down:
+            raise ValueError(f"assembly {records[digest].get('name')!r} holds itself")
+        record = records[digest]
+        nested = record["spec"].get("assemblies") or {}
+        news = {}
+        for old in nested:
+            new = version(old, (*down, digest))
+            if new is not None:
+                news[old] = new
+        if not news:
+            found[digest] = None
+            return None
+        spec = deepcopy(record["spec"])
+        for entry in _entries(spec.get("components")):
+            if entry.get("type") == "Assembly" and entry.get("assembly") in news:
+                entry["assembly"] = news[entry["assembly"]][0].digest
+        spec["assemblies"] = {**{key: value for key, value in nested.items() if key not in news},
+                              **{new.digest: new.to_dict() for new, _ in news.values()}}
+        built = Assembly(AssemblyDefinition(record["name"], spec, {}))
+        ports = {shown: (part, port) for shown, (part, port) in record["ports"].items()
+                 if part in built._inner and port in built._inner[part].ports()}
+        found[digest] = (AssemblyDefinition(record["name"], spec, ports), frozenset(built._inner))
+        return found[digest]
+
+    for digest in records:
+        version(digest, ())
+    return {digest: made for digest, made in found.items() if made is not None and digest not in changed}
+
+
+def _with_edit(around: dict[str, Any], use_id: str, scene: dict[str, Any], opened: dict[str, Any],
+               carried: _Changed | None = None) -> tuple[dict[str, Any], _Changed]:
+    """``around`` with the edit ``scene`` of the assembly whose use ``use_id`` opened as ``opened``, and what changed,
+    the opened assembly first. Its new definition takes the old one's place in the table, and every use of the old one
+    takes it, each with its id, place, turns and label; each record that holds it changes too (:func:`_new_holders`),
+    and so do the records that hold one of ``carried``, the changes of the open levels inside this one. With no change
+    of a part, a link or a table: ``around`` as it is, and nothing. A beam or a route outside that ends on a shown port
+    or a part of a changed use that the edit removes (``[use id, port]``, ``"<use id>/<inner id>"`` or
+    ``["<use id>/<inner id>", port]``) raises ValueError, which names the use, the port or the part, and the link."""
 
     spec = deepcopy(around)
     entries = _entries(spec.get("components"))
     old = next(entry for entry in entries if entry.get("id") == use_id)["assembly"]
-    was = read_assemblies(spec)[old]
-    definition = edited(was, opened, scene)
-    if definition is None:
-        return spec, None
-    uses = [entry for entry in entries if entry.get("type") == "Assembly" and entry.get("assembly") == old]
-    names, gone = {use.get("id") for use in uses}, set(was.ports) - set(definition.ports)
+    made = edited(read_assemblies(spec)[old], opened, scene)
+    if made is None:
+        return spec, {}
+    changed = {old: made}
+    changed.update(_new_holders(spec.get("assemblies") or {}, {**(carried or {}), **changed}))
+    versions = {**(carried or {}), **changed}
+    uses = [entry for entry in entries if entry.get("type") == "Assembly" and entry.get("assembly") in versions]
+    digests = {use.get("id"): use["assembly"] for use in uses}
+
+    def removed(end: Any) -> tuple[str, str, str] | None:
+        """What the edit removes that ``end`` names in a changed use: the words for it, "port" or "part", and the
+        assembly's name; None when it removes nothing there."""
+
+        use, _, inner = (_named_part(end) or "").partition("/")
+        if use not in digests:
+            return None
+        definition, ids = versions[digests[use]]
+        port = None if isinstance(end, str) else end[1]
+        if not inner:
+            gone = port is not None and port not in definition.ports
+            return (f"the port {port!r} of {use!r}", "port", definition.name) if gone else None
+        if inner not in ids:
+            return f"the part {inner!r} inside {use!r}", "part", definition.name
+        if port is not None and (inner, port) not in definition.ports.values():
+            return f"the port {port!r} of {inner!r} inside {use!r}", "port", definition.name
+        return None
+
     for key, word in (("beams", "beam"), ("routes", "route")):
         for link in spec.get(key) or []:
             for end in _link_ends(link):
-                if isinstance(end, (list, tuple)) and len(end) == 2 and end[0] in names and end[1] in gone:
-                    raise ValueError(f"the {word} {link.get('id')!r} ends on the port {end[1]!r} of {end[0]!r}, a use "
-                                     f"of {was.name!r}, and the edit removes that port: remove the {word} or put the "
-                                     f"port back")
+                what = removed(end)
+                if what is not None:
+                    named, kind, name = what
+                    raise ValueError(f"the {word} {link.get('id')!r} ends on {named}, a use of {name!r}, and the edit "
+                                     f"removes that {kind}: remove the {word} or put the {kind} back")
     for use in uses:
-        use["assembly"] = definition.digest
-    table = {digest: record for digest, record in spec["assemblies"].items() if digest != old}
-    spec["assemblies"] = {**table, definition.digest: definition.to_dict()}
-    return spec, definition
+        use["assembly"] = versions[use["assembly"]][0].digest
+    table = spec.get("assemblies") or {}
+    spec["assemblies"] = {**{digest: record for digest, record in table.items() if digest not in versions},
+                          **{versions[digest][0].digest: versions[digest][0].to_dict() for digest in table
+                             if digest in versions}}
+    return spec, changed
 
 
 def _plain(scene: dict[str, Any], refused: str) -> None:
@@ -389,9 +481,11 @@ class EditorSession:
     def workspace(self) -> str | None:
         return self._ws_name
 
-    def autosave(self) -> None:
-        """Persist the current spec to the bound workspace (best-effort). With an inset open, that is the page with
-        the scene in the inset's record; the inset draws again on the way back (:meth:`close_inset`)."""
+    def autosave(self) -> str | None:
+        """Persist the current spec to the bound workspace (best-effort), and return why it did not: None when it saved
+        or has no workspace. With an inset open, that is the page with the scene in the inset's record; the inset draws
+        again on the way back (:meth:`close_inset`). An open assembly whose edit is refused (:func:`_with_edit`) writes
+        nothing: the last good file stays."""
 
         if self._ws_store is not None and self._ws_name:
             try:
@@ -405,6 +499,8 @@ class EditorSession:
                 logging.getLogger("optodraw").warning(
                     "could not autosave workspace %r: %s", self._ws_name, error
                 )
+                return str(error)
+        return None
 
     # -- spec access -------------------------------------------------------- #
 
@@ -493,7 +589,8 @@ class EditorSession:
             try:
                 self.load(scene)                    # it raises before anything changes
             except Exception as error:
-                raise ValueError(f"the scene inside the inset does not load: {error}") from error
+                what = "assembly" if entry.get("type") == "Assembly" else "inset"
+                raise ValueError(f"the scene inside the {what} does not load: {error}") from error
             self._outer.append((around, inset_id, deepcopy(self._spec), counter))
 
     @property
@@ -504,10 +601,11 @@ class EditorSession:
 
     def close_inset(self, depth: int | None = None, *, update_library: bool = True) -> None:
         """Go back out to ``depth`` open insets (0 is the page; one level up with none). Each inset left draws again
-        from its scene. Each assembly left that changed takes a new definition, which every use of it takes; with
-        ``update_library``, My parts keeps it under its name too, in place of the old one. A scene that cannot draw, an
-        edit that removes a shown port a link outside ends on, and a page that does not build with the new drawing
-        raise ValueError, and the session stays where it was."""
+        from its scene. Each assembly left that changed takes a new definition, which every use of it takes, and so
+        does each assembly that holds it. A scene that cannot draw, an edit that removes a shown port or a part a link
+        outside ends on, and a page that does not build with the new drawing raise ValueError, and the session stays
+        where it was. Then, with ``update_library``, My parts takes the new version of the assembly the person leaves
+        (the level at ``depth``), and of each other changed assembly whose name it holds (:meth:`_keep_versions`)."""
 
         with self._lock:
             target = len(self._outer) - 1 if depth is None else int(depth)
@@ -521,27 +619,49 @@ class EditorSession:
                 insets = all(_opened(level).get("type") == "Inset" for level in self._outer[target:])
                 raise ValueError(f"{'the inset cannot draw the scene' if insets else 'going back is refused'}: "
                                  f"{error}") from error
-            if update_library and made:
-                parts = self._parts()
-                for definition in made:
-                    parts.save(definition, replace=True)
-            self._spec, self._counter = spec, self._outer[target][3]
+            level = self._outer[target]
+            left = (next(entry for entry in _entries(spec.get("components")) if entry.get("id") == level[1])["assembly"]
+                    if _opened(level).get("type") == "Assembly" else None)
+            self._spec, self._counter = spec, level[3]
             del self._outer[target:]
             if made:
                 self._refresh_traces()              # a new definition can move the light of a ray traced through it
+            if update_library and made:
+                self._keep_versions(made, left)
+
+    def _keep_versions(self, made: list[AssemblyDefinition], left: str | None) -> None:
+        """Save to My parts the new definition whose digest is ``left`` (added, or in the place of the one of its
+        name), and each other one of ``made`` whose name My parts holds already. A save that fails raises ValueError,
+        which says which new versions My parts took."""
+
+        parts, took = self._parts(), []
+        try:
+            held = set(parts.assemblies())
+            for definition in made:
+                if definition.digest == left or definition.name in held:
+                    parts.save(definition, replace=True)
+                    took.append(definition.name)
+        except (ValueError, OSError) as error:
+            kept = (f"it took the new version of {', '.join(map(repr, took))} only" if took
+                    else "it keeps every old version")
+            raise ValueError(f"the scene takes the change, but My parts could not save it ({error}): {kept}") from error
 
     def close_insets(self) -> None:
-        """Go back to the page from every open inset, and save it. An inset that cannot draw again keeps its scene and
-        its old drawing (a warning in the server log), so nothing is lost."""
+        """Go back to the page from every open level, and save it; My parts does not change (only a Back that carries
+        the person's answer changes it). An inset that cannot draw again keeps its scene and its old drawing (a warning
+        in the server log), so nothing is lost. An open assembly whose edit leaves no page that loads raises ValueError,
+        and the session stays inside (:meth:`_kept_page`)."""
 
         with self._lock:
             if not self._outer:
                 return
             try:
-                self.close_inset(0)
+                self.close_inset(0, update_library=False)
             except Exception as error:
-                logging.getLogger("optodraw").warning("an inset kept its old drawing: %s", error)
-                self._spec, self._counter = self._page(redraw=False), self._outer[0][3]
+                page = self._kept_page("going back is refused")
+                where = "with an open assembly, " if self._assembly_open else ""
+                logging.getLogger("optodraw").warning("%san inset kept its old drawing: %s", where, error)
+                self._spec, self._counter = page, self._outer[0][3]
                 self._outer.clear()
         self.autosave()
 
@@ -549,16 +669,18 @@ class EditorSession:
         """The spec at ``target`` open insets: the scene of each inset open below it put back in its record when it
         changed. With ``redraw``, each of those insets draws again from its record, also with no change: an autosave
         keeps a changed scene with its old drawing, so a session that stopped inside an inset leaves one. The scene of
-        an open assembly goes back as a new definition (:func:`_with_edit`); the new definitions come back too,
-        innermost first."""
+        an open assembly goes back as a new definition (:func:`_with_edit`), and the changes of the assembly levels
+        inside it reach the records of its scene too; the new definitions come back, innermost first."""
 
-        spec, made = deepcopy(self._spec), []
+        spec, made, carried = deepcopy(self._spec), [], {}
         for level in reversed(self._outer[target:]):
             around, item_id, opened, _ = level
             if _opened(level).get("type") == "Assembly":
-                spec, definition = _with_edit(around, item_id, spec, opened)
-                made += [definition] if definition is not None else []
+                spec, versions = _with_edit(around, item_id, spec, opened, carried)
+                made += [definition for definition, _ in versions.values()]
+                carried = {**carried, **versions}
                 continue
+            carried = {}                            # a scene inset holds a scene of its own: its versions stay there
             changed = spec != opened
             spec = (_with_scene(around, item_id, spec if changed else None, redraw=redraw) if changed or redraw
                     else deepcopy(around))
@@ -567,10 +689,31 @@ class EditorSession:
     def _page(self, *, redraw: bool) -> dict[str, Any]:
         return self._fold(0, redraw=redraw)[0]
 
+    @property
+    def _assembly_open(self) -> bool:
+        """Whether an open level is a use of an assembly."""
+
+        return any(_opened(level).get("type") == "Assembly" for level in self._outer)
+
+    def _kept_page(self, refused: str) -> dict[str, Any]:
+        """The page autosave keeps: each changed inset scene in its record with its old drawing, each open assembly's
+        edit as its new definition. With an open assembly it must load: when it does not, or the edit is refused
+        (:func:`_with_edit`), ValueError says why after ``refused`` (what does not happen)."""
+
+        if not self._assembly_open:
+            return self._page(redraw=False)
+        try:
+            page = self._page(redraw=False)
+            scene_from_spec(deepcopy(page))
+        except Exception as error:
+            words = error.args[0] if isinstance(error, KeyError) and error.args else error
+            raise ValueError(f"{refused}: {words}") from error
+        return page
+
     def whole_spec(self) -> dict[str, Any]:
         """The page with every open inset drawn again from its scene, for a save; the session stays where it is. A
         page that does not draw or build that way is the page autosave keeps: each changed scene with its old
-        drawing."""
+        drawing. With an open assembly, a page that does not load raises ValueError (:meth:`_kept_page`)."""
 
         with self._lock:
             try:
@@ -578,8 +721,10 @@ class EditorSession:
                 scene_from_spec(deepcopy(spec))
                 return spec
             except Exception as error:
-                logging.getLogger("optodraw").warning("the saved page keeps an old inset drawing: %s", error)
-                return self._page(redraw=False)
+                page = self._kept_page("the page does not save")
+                where = "with an open assembly, " if self._assembly_open else ""
+                logging.getLogger("optodraw").warning("%sthe saved page keeps an old inset drawing: %s", where, error)
+                return page
 
     @property
     def path(self) -> list[dict[str, str]]:
@@ -752,8 +897,9 @@ class EditorSession:
     def add_component(self, name: str, params: dict[str, Any] | None = None) -> str:
         """Append a component, returning its assigned id. Validates by building. A name from My parts places a user
         part (``"user:<group>/<name>"``) or a use of an assembly (``"assembly:<name>"``). One name has one version in a
-        scene: an assembly whose name the scene's table holds is placed as that definition, not as the one in My
-        parts."""
+        scene: an assembly whose name a table of the page holds, at any depth, is placed as that definition, not as the
+        one in My parts. An assembly that is open, or that holds one that is open, raises ValueError: an assembly
+        cannot hold itself."""
 
         from .parts import ASSEMBLY
 
@@ -762,8 +908,20 @@ class EditorSession:
             if name.startswith(ASSEMBLY):
                 wanted = name[len(ASSEMBLY):]
                 with self._lock:
-                    held = {definition.name: definition for definition in read_assemblies(self._spec).values()}
-                    return self.add_assembly(held[wanted] if wanted in held else parts.assembly(wanted), params)
+                    held: dict[str, dict[str, Any]] = {}
+                    for spec in [*(level[0] for level in self._outer), self._spec]:     # the page first
+                        for record in _records(spec.get("assemblies")).values():
+                            held.setdefault(record.get("name"), record)
+                    definition = (AssemblyDefinition.from_dict(held[wanted]) if wanted in held
+                                  else parts.assembly(wanted))
+                    opened = {level["name"] for level in self.path if level.get("kind") == "assembly"}
+                    inside = [definition.name, *(record.get("name") for record in
+                                                 _records(definition.spec.get("assemblies")).values())]
+                    looped = next((inner for inner in inside if inner in opened), None)
+                    if looped is not None:
+                        holds = "" if looped == definition.name else f", and {definition.name!r} holds it"
+                        raise ValueError(f"an assembly cannot hold itself: {looped!r} is open here{holds}")
+                    return self.add_assembly(definition, params)
             return self.add_part(parts.get(name), params)
 
         params = dict(params or {})
@@ -1908,6 +2066,7 @@ class SessionStore:
             # word. Save As is not allowed to destroy work under another name.
             if self.workspaces.exists(name):
                 raise FileExistsError(f"a workspace named '{self._safe(name)}' already exists")
+            self._session.close_insets()            # first: an open level that cannot go back leaves no new file
             stem = self.workspaces.save(name, spec or empty_scene_spec(title=self._safe(name)))
             return self.open(stem)
 

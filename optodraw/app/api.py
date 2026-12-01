@@ -272,11 +272,12 @@ def _editable_svg(session) -> str:
 
 
 def _svg_payload(session, svg: str | None = None) -> dict[str, Any]:
-    # Every mutating endpoint funnels through here, so this is the single autosave hook.
-    session.autosave()
+    # Every mutating endpoint funnels through here, so this is the single autosave hook; "unsaved" says why it did not
+    # save, and the page shows it.
+    unsaved = session.autosave()
     svg = _editable_svg(session) if svg is None else svg
     return {"svg": svg, "spec": _fragments.keyed(session.spec), "workspace": _store.current, "path": session.path,
-            "hardware": _hardware_payload(session)}
+            "hardware": _hardware_payload(session), **({"unsaved": unsaved} if unsaved else {})}
 
 
 _BOARDS = ("Breadboard", "Baseplate", "OpticalTable")        # a board on a table comes first: its holes are on top
@@ -400,6 +401,8 @@ def open_workspace(name: str) -> dict[str, Any]:
         _store.open(name)
     except KeyError as error:
         raise HTTPException(status_code=404, detail=f"no workspace '{name}'") from error
+    except ValueError as error:                     # an open assembly cannot go back: the session stays inside
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return _svg_payload(_session())
 
 
@@ -418,7 +421,10 @@ def rename_workspace(name: str, body: WorkspaceBody) -> dict[str, Any]:
 def delete_workspace(name: str) -> dict[str, Any]:
     if _safe_workspace_name(name) not in _store.list():
         raise HTTPException(status_code=404, detail=f"no workspace '{name}'")
-    _store.delete(name)
+    try:
+        _store.delete(name)
+    except ValueError as error:                     # an open assembly cannot go back: nothing is deleted
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return _svg_payload(_session())
 
 
