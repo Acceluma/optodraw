@@ -7,9 +7,11 @@ wire to modulator pads, TIAs, and drivers. Visualization only (no physics).
 
 from __future__ import annotations
 
+import functools
+import inspect
 import math
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from optodraw.core.component import Component
@@ -18,6 +20,136 @@ from optodraw.core.transform import Transform, Vec3
 from optodraw.hardware import MM_PER_UNIT
 
 from optodraw.components.optics import _set_common_free_space_fields
+
+# The kinds of an Equipment port: a "name:kind" text names one, in any case. An optical port is a beam port.
+PORT_KINDS = {"fiber": "fiber", "electrical": "electrical", "optical": "free_space"}
+
+
+def parse_size_mm(value: Any, owner: str) -> tuple[float, float, float]:
+    """``value`` as a real size (width, depth, height) in mm: three finite numbers above 0, as a list or as the text
+    the inspector sends ("200, 160, 60" or "200 160 60"). Anything else raises ValueError, which names ``owner``."""
+
+    try:
+        size = tuple(float(v) for v in (value.replace(",", " ").split() if isinstance(value, str) else value))
+    except (TypeError, ValueError):
+        size = ()
+    if len(size) != 3 or not all(math.isfinite(v) and v > 0 for v in size):
+        raise ValueError(f'{owner} takes size_mm = (width, depth, height), three finite numbers in mm above 0, '
+                         f'as a list or a text such as "200, 160, 60", not {value!r}')
+    return size
+
+
+def parse_ports(ports: Any, owner: str) -> dict[str, str]:
+    """The ``"name:kind"`` texts ``ports`` (a list, or one text such as "in:fiber; out:fiber") as a record of each
+    port's kind (``PORT_KINDS``, in lower case), in their order. A text with no name or another kind, or a name twice,
+    raises ValueError, which names ``owner``."""
+
+    if isinstance(ports, str):
+        ports = [port for port in ports.replace(";", ",").split(",") if port.strip()]
+    kinds: dict[str, str] = {}
+    for port in ports:
+        name, _, kind = (text.strip() for text in str(port).partition(":"))
+        kind = kind.lower()
+        if not name or kind not in PORT_KINDS:
+            raise ValueError(f'{owner} ports are "name:kind" texts, as a list or one text such as '
+                             f'"in:fiber; out:fiber", with kind one of {", ".join(PORT_KINDS)}, not {port!r}')
+        if name in kinds:
+            raise ValueError(f"{owner} has the port {name!r} twice")
+        kinds[name] = kind
+    return kinds
+
+
+def _plan_scale(size_mm: tuple[float, float, float], drawing: dict[str, Any]) -> tuple[float, float]:
+    """The stretch along x and along y that makes the box of the 2D ``drawing`` the width by the depth of
+    ``size_mm``."""
+
+    from optodraw.layout import _bounds_from_geometry
+
+    x0, y0, x1, y1 = _bounds_from_geometry(drawing)
+    return size_mm[0] / MM_PER_UNIT / (x1 - x0), size_mm[1] / MM_PER_UNIT / (y1 - y0)
+
+
+def _stretched_2d(node: dict[str, Any], sx: float, sy: float) -> dict[str, Any]:
+    """A 2D drawing node stretched about the origin, ``sx`` along x and ``sy`` along y. A circle becomes an ellipse;
+    a line width and a text size stay as they are."""
+
+    kind, out = node.get("type"), dict(node)
+    if kind == "group":
+        out["children"] = [_stretched_2d(child, sx, sy) for child in node.get("children", [])]
+    elif kind == "rect":
+        out.update(cx=node.get("cx", 0.0) * sx, cy=node.get("cy", 0.0) * sy, w=node["w"] * sx, h=node["h"] * sy)
+    elif kind == "circle":
+        out = {key: value for key, value in node.items() if key != "r"}
+        out.update(type="ellipse", cx=node.get("cx", 0.0) * sx, cy=node.get("cy", 0.0) * sy, rx=node["r"] * sx,
+                   ry=node["r"] * sy)
+    elif kind == "line":
+        out.update(x1=node["x1"] * sx, y1=node["y1"] * sy, x2=node["x2"] * sx, y2=node["y2"] * sy)
+    elif kind in ("polyline", "polygon"):
+        out["points"] = [(x * sx, y * sy) for x, y in node["points"]]
+    elif kind == "text":
+        out.update(x=node.get("x", 0.0) * sx, y=node.get("y", 0.0) * sy)
+    else:
+        raise ValueError(f"a real size cannot stretch a 2D {kind!r} node")
+    return out
+
+
+def real_size(cls: type) -> type:
+    """Give the part class ``cls`` an optional real size: the keyword ``size_mm`` = (width, depth, height) in mm
+    (``parse_size_mm``), None by default; an empty text, as the inspector sends for an empty field, is no size too.
+    With a size, the 3D look is stretched about the part's origin until its box (the box the 3D viewer measures) is
+    the size: x the width, y the height and z the depth, which is -y in plan. The 2D drawing and the ports are
+    stretched about the origin until the drawing's box is the width by the depth, the plan of that box, so each port
+    keeps its place on the drawing (a port on the front edge stays on it). The part's own details (a screen, the
+    knobs, the jacks) stretch with the box. With no size the part is exactly as the class draws it, and each
+    drawing costs one check of ``size_mm`` more."""
+
+    init, flat, solid, ports = cls.__init__, cls.geometry_2d, cls.geometry_3d, cls.ports
+
+    @functools.wraps(init)
+    def __init__(self, *args, size_mm=None, **kwargs):
+        empty = size_mm is None or (isinstance(size_mm, str) and not size_mm.strip())
+        size = None if empty else parse_size_mm(size_mm, cls.component_type)
+        init(self, *args, **kwargs)
+        self.size_mm = size
+
+    signature = inspect.signature(init)                     # the class's own keywords, then size_mm
+    params = list(signature.parameters.values())
+    at = next((i for i, p in enumerate(params) if p.kind is p.VAR_KEYWORD), len(params))
+    __init__.__signature__ = signature.replace(parameters=[
+        *params[:at], inspect.Parameter("size_mm", inspect.Parameter.KEYWORD_ONLY, default=None), *params[at:]])
+
+    @functools.wraps(flat)
+    def geometry_2d(self):
+        drawing = flat(self)
+        return drawing if self.size_mm is None else _stretched_2d(drawing, *_plan_scale(self.size_mm, drawing))
+
+    @functools.wraps(solid)
+    def geometry_3d(self):
+        tree = solid(self)
+        if self.size_mm is None:
+            return tree
+        import numpy as np
+
+        from optodraw.renderers.vector3d_solids import tree_box
+
+        low, high = tree_box(tree, np.eye(4), lenient=True)
+        width, depth, height = (v / MM_PER_UNIT for v in self.size_mm)
+        stretch = (width / (high[0] - low[0]), height / (high[1] - low[1]), depth / (high[2] - low[2]))
+        return {**tree, "scale": [float(a * b) for a, b in zip(tree.get("scale") or (1.0, 1.0, 1.0), stretch)]}
+
+    @functools.wraps(ports)
+    def sized_ports(self):
+        found = ports(self)
+        if self.size_mm is None:
+            return found
+        sx, sy = _plan_scale(self.size_mm, flat(self))
+        return {name: replace(port, center=Vec3(port.center.x * sx, port.center.y * sy, port.center.z))
+                for name, port in found.items()}
+
+    cls.__init__, cls.geometry_2d, cls.geometry_3d, cls.ports = __init__, geometry_2d, geometry_3d, sized_ports
+    cls.size_mm = None
+    return cls
+
 
 _BODY = "#2b3038"      # dark instrument chassis
 _FACE = "#3a4049"      # front-panel tone
@@ -143,6 +275,7 @@ def _on_screen(points, cx: float, cy: float, w: float, h: float) -> list[tuple[f
     return [(cx + u * w * 0.45, cy + v * h * 0.4) for u, v in points]
 
 
+@real_size
 @dataclass
 class Computer(Component):
     """Workstation: monitor on a stand with a keyboard, screen showing a plot."""
@@ -182,6 +315,7 @@ class Computer(Component):
         ]}
 
 
+@real_size
 @dataclass
 class Oscilloscope(Component):
     """Bench oscilloscope: screen with a waveform, knob column, the BNC inputs ``ch1`` and ``ch2`` and the ``usb``
@@ -256,6 +390,7 @@ class Oscilloscope(Component):
         ]}
 
 
+@real_size
 @dataclass
 class SMU(Component):
     """Source-measure unit: rack box with a readout display and HI/LO jacks."""
@@ -311,6 +446,7 @@ class SMU(Component):
         ]}
 
 
+@real_size
 @dataclass
 class FPGABoard(Component):
     """FPGA development board: PCB with the big chip, headers, and mounting holes."""
@@ -363,6 +499,7 @@ class FPGABoard(Component):
         ]}
 
 
+@real_size
 @dataclass
 class OSA(Component):
     """Optical spectrum analyzer: big screen with spectral peaks, fiber input. ``trace`` (points from
@@ -416,6 +553,7 @@ class OSA(Component):
         ]}
 
 
+@real_size
 @dataclass
 class OpticalPowerMeter(Component):
     """Optical power meter: big numeric readout, fiber input on top. ``reading`` (a short text, such as ``"1.20 mW"``)
@@ -478,6 +616,7 @@ class OpticalPowerMeter(Component):
         ]}
 
 
+@real_size
 @dataclass
 class WaveformGenerator(Component):
     """Arbitrary waveform generator: synthesized wave on screen, two outputs.
@@ -528,6 +667,7 @@ class WaveformGenerator(Component):
         ]}
 
 
+@real_size
 @dataclass
 class LaserDriver(Component):
     """Laser diode controller: current/TEC readouts, big adjust knob, key switch. Under the panel: ``mod`` (the
@@ -595,6 +735,7 @@ class LaserDriver(Component):
         ]}
 
 
+@real_size
 @dataclass
 class DAQ(Component):
     """Data-acquisition module: screw-terminal strip along the front, status LEDs."""
@@ -642,6 +783,7 @@ class DAQ(Component):
         return {"shape": "group", "children": children}
 
 
+@real_size
 @dataclass
 class VNA(Component):
     """Vector network analyzer: S-parameter dip on screen, two RF ports."""
@@ -687,6 +829,7 @@ class VNA(Component):
         ]}
 
 
+@real_size
 @dataclass
 class LockInAmplifier(Component):
     """Lock-in amplifier: the signal input, the demodulated output (X) and the reference input on the front panel.
@@ -763,6 +906,7 @@ class LockInAmplifier(Component):
         ]}
 
 
+@real_size
 @dataclass
 class VacuumPump(Component):
     """Vacuum pump: motor body, pump cylinder, inlet flange, feet. Hoses are
@@ -798,6 +942,7 @@ class VacuumPump(Component):
         ]}
 
 
+@real_size
 class CoincidenceCounter(Component):
     """Coincidence counter: a pulse input for each channel, a timing window, the counts out to a computer.
 
@@ -892,6 +1037,7 @@ def _beat_note(x: float, centre: float, floor: float) -> float:
             + 0.42 * math.exp(-(d / 0.012) ** 2))
 
 
+@real_size
 @dataclass
 class RFSpectrumAnalyzer(Component):
     """RF (electrical) spectrum analyser, the ESA: a screen with a beat note and the RF input under the panel. The
@@ -975,33 +1121,12 @@ class Equipment(Component):
     darker front panel and a connector at each port."""
 
     component_type = "Equipment"
-    PORT_KINDS = {"fiber": "fiber", "electrical": "electrical", "optical": "free_space"}
+    PORT_KINDS = PORT_KINDS
     lies_on_table = True
 
     def __init__(self, center=(0, 0), angle=0, size_mm=(300.0, 300.0, 150.0), ports=(), label="Equipment", **kwargs):
-        try:
-            size = tuple(float(v) for v in (size_mm.replace(",", " ").split() if isinstance(size_mm, str)
-                                            else size_mm))
-        except (TypeError, ValueError):
-            size = ()
-        if len(size) != 3 or not all(math.isfinite(v) and v > 0 for v in size):
-            raise ValueError(f'Equipment takes size_mm = (width, depth, height), three finite numbers in mm above 0, '
-                             f'as a list or a text such as "200, 160, 60", not {size_mm!r}')
-        if isinstance(ports, str):
-            ports = [port for port in ports.replace(";", ",").split(",") if port.strip()]
-        kinds: dict[str, str] = {}
-        for port in ports:
-            name, _, kind = (text.strip() for text in str(port).partition(":"))
-            kind = kind.lower()
-            if not name or kind not in self.PORT_KINDS:
-                raise ValueError(f'Equipment ports are "name:kind" texts, as a list or one text such as '
-                                 f'"in:fiber; out:fiber", with kind one of {", ".join(self.PORT_KINDS)}, '
-                                 f"not {port!r}")
-            if name in kinds:
-                raise ValueError(f"Equipment has the port {name!r} twice")
-            kinds[name] = kind
-        self.size_mm = size
-        self.port_kinds = kinds
+        self.size_mm = parse_size_mm(size_mm, "Equipment")
+        self.port_kinds = parse_ports(ports, "Equipment")
         _set_common_free_space_fields(self, center, angle, kwargs, color="#e8eaee", opacity=1.0,
                                       material_preset="aluminum", label=label)
 

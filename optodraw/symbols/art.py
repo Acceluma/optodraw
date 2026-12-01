@@ -248,9 +248,12 @@ def fit_art(component: Any, symbol: Symbol | None = None) -> Art | None:
 
 
 def art_2d(component: Any) -> dict[str, Any] | None:
-    """The art node that paints this part in 2D, or None (the renderer draws the geometry)."""
+    """The art node that paints this part in 2D, or None (the renderer draws the geometry). A part with a real size
+    (``size_mm``) is drawn as its plan, which the art, with its one scale, is not."""
 
     if str(getattr(component, "component_type", "")) not in _painted():
+        return None
+    if getattr(component, "size_mm", None) is not None:
         return None
     try:
         art = fit_art(component)

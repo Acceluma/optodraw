@@ -53,9 +53,10 @@ _loaded: _Loaded | None = None
 
 
 def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
-    """The list of ``wanted``, read now when it was not read for these settings (or with ``again``), else as it was
-    read; None with no list set. A list that cannot be read keeps its error until the next Refresh. Each item's part
-    is built once here, for its type: a request builds none."""
+    """The list of ``wanted`` with its model map, read now when it was not read for these settings (or with
+    ``again``), else as it was read; None with no list set. A list or a model map that cannot be read, or a map with a
+    fault, keeps its error until the next Refresh. Each item's part is built once here, for its type: a request builds
+    none."""
 
     global _loaded
     if not wanted.source:
@@ -64,7 +65,7 @@ def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
     with _lock:
         if again or _loaded is None or _loaded.key != key:
             try:
-                inventory = Inventory.load(wanted.source, timeout=LOAD_TIMEOUT)
+                inventory = Inventory.load(wanted.source, models=wanted.models or None, timeout=LOAD_TIMEOUT)
             except InventoryError as error:
                 _loaded = _Loaded(key, None, str(error), {})
             else:

@@ -1,6 +1,7 @@
 """A lab's real items in a scene: the item a part stands for, kept by the scene file for every kind of part; the
 height of a part above the table; Equipment, the box of real size for an item that has no part of its own; the item
-list, the part for an item, and the items and connections a scene gives back."""
+list, the part for an item, and the items and connections a scene gives back; the model map, one part and one size for
+every unit of a model; and the real size of an instrument."""
 
 from __future__ import annotations
 
@@ -12,13 +13,17 @@ import socket
 import threading
 import time
 
+import numpy as np
 import pytest
 
 from optodraw import (Assembly, Beam, Equipment, Group, Inventory, Item, Laser, Mirror, Oscilloscope, PartLibrary,
                       Scene, define_part)
-from optodraw.inventory import InventoryError, needs_item
+from optodraw.inventory import InventoryError, load_models, needs_item
+from optodraw.layout import _bounds_from_geometry
+from optodraw.layout import estimate_component_bounds
 from optodraw.registry import build_component
 from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+from optodraw.renderers.vector3d_solids import tree_box
 from optodraw.schema import load_scene, save_scene, scene_from_spec
 from optodraw.symbols import lookup
 
@@ -274,6 +279,14 @@ def test_an_item_with_a_size_and_no_part_is_a_box_of_that_size():
     part = inventory.part("PS-1")
     assert (part.component_type, part.size_mm, part.label) == ("Equipment", (110.0, 160.0, 260.0), "PS-1")
 
+    # a fibre amplifier is a symbol with its two leads: with a real size it is a box of that size with the same ports
+    inventory = Inventory.load([{"code": "FA-1", "kind": "EDFA"},
+                                {"code": "FA-2", "kind": "EDFA", "width_mm": 300, "depth_mm": 250, "height_mm": 90}])
+    symbol, box = inventory.part("FA-1"), inventory.part("FA-2")
+    assert (symbol.component_type, box.component_type, box.size_mm) == ("FiberAmplifier", "Equipment",
+                                                                        (300.0, 250.0, 90.0))
+    assert list(box.ports()) == list(symbol.ports()) and {port.kind for port in box.ports().values()} == {"fiber"}
+
 
 @pytest.mark.parametrize("part_type", ["OtherLineLens", "user:acme/Lens", "Grid", "CustomModel"])
 def test_an_unknown_part_type_is_a_box_and_a_warning(part_type):
@@ -364,3 +377,103 @@ def test_refresh_takes_a_new_name_and_status():
     assert (mirror.item, mirror.label) == (new["OPT-1"], "Mirror 25 mm")
     assert scene.root.children[3].size_mm == (200.0, 100.0, 50.0)          # the box of the old size takes the new
     assert scene.refresh_items(new) == 0
+
+
+def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
+    # every unit of a model takes the part, the values, the size, the ports and the look of the model's row; a
+    # relative look is a file in the map's folder; an item's own size wins over its model's
+    # mutant: in Inventory.part leave out the model: the supplies are boxes of the default size with no ports
+    # mutant: in load_models leave a relative look as it is: the look is not the file in the map's folder
+    from optodraw.hardware import catalog
+
+    folder = tmp_path / "lab"
+    (folder / "models").mkdir(parents=True)
+    (folder / "models" / "supply.glb").write_bytes(catalog.models()["table_cell_m6_25"].path("glb").read_bytes())
+    (folder / "models.json").write_text(json.dumps({
+        "AP-30": {"part": "Equipment", "size_mm": [110, 160, 260], "ports": ["out+:electrical", "out-:electrical"],
+                  "look": "models/supply.glb"},
+        "AM-2": {"part": "Mirror", "params": {"aperture": 20.0}},
+    }), encoding="utf-8")
+    inventory = Inventory.load([{"code": "PS-1", "model_number": "AP-30", "kind": "DC Power Supply"},
+                                {"code": "PS-2", "model_number": "AP-30", "width_mm": 100, "depth_mm": 150,
+                                 "height_mm": 50},
+                                {"code": "OPT-5", "model_number": "AM-2", "kind": "Lens"}],
+                               models=folder / "models.json")
+    first, second, mirror = (inventory.part(code) for code in ("PS-1", "PS-2", "OPT-5"))
+    assert (first.component_type, first.size_mm, first.port_kinds) == (
+        "Equipment", (110.0, 160.0, 260.0), {"out+": "electrical", "out-": "electrical"})
+    assert first.look.path == second.look.path == str(folder / "models" / "supply.glb")
+    assert second.size_mm == (100.0, 150.0, 50.0)                               # the item's own size
+    assert (mirror.component_type, mirror.aperture) == ("Mirror", 20.0)          # the model's part, not the kind's
+    assert inventory.warnings == []
+
+
+def test_the_model_map_names_a_parameter_the_part_does_not_have(tmp_path):
+    # many parts take an unknown keyword and do nothing with it: the map does not load, and says which model and key
+    # mutant: in _part_row take every key: the map loads, and the list row's lens has no warning
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"AL-50": {"part": "Lens", "params": {"focal_length": 50.0, "diameter": 25.4}}}),
+                    encoding="utf-8")
+    with pytest.raises(InventoryError, match=r"^model AL-50: .*'diameter'"):
+        load_models(path)
+
+    # a link is no part
+    path.write_text(json.dumps({"AB-1": {"part": "Beam"}}), encoding="utf-8")
+    with pytest.raises(InventoryError, match=r"^model AB-1: 'Beam' is not a part type"):
+        Inventory.load(ITEMS, models=path)
+
+    # a row of the list cannot stop the load: the value its part does not take is left out, with one warning
+    inventory = Inventory.load([{"code": "L-1", "kind": "Lens", "params": {"focal_length": 50.0, "diameter": 25.4}}])
+    lens = inventory.part("L-1")
+    assert (lens.component_type, lens.focal_length) == ("Lens", 50.0)
+    assert len(inventory.warnings) == 1 and "L-1" in inventory.warnings[0] and "'diameter'" in inventory.warnings[0]
+
+
+SIZED = ["Computer", "Oscilloscope", "SMU", "FPGABoard", "OSA", "OpticalPowerMeter", "WaveformGenerator",
+         "LaserDriver", "DAQ", "VNA", "LockInAmplifier", "VacuumPump", "CoincidenceCounter", "RFSpectrumAnalyzer"]
+
+
+@pytest.mark.parametrize("name", SIZED)
+def test_an_instrument_takes_its_real_size_and_its_ports_follow(name):
+    # the 3D box is the size (x the width, y the height, z the depth); the 2D drawing is the plan of that box, and each
+    # port keeps its place on it, so a port on the front edge stays on the front edge; with no size the part is as
+    # its class draws it
+    # mutant: in real_size leave out the stretch of the ports: a port leaves its place on the drawing
+    # mutant: in real_size stretch the 3D look by the plan's stretch: the 3D box is not the size
+    size = (200.0, 160.0, 60.0)
+    plain, sized = build_component(name), build_component(name, size_mm=size)
+    low, high = tree_box(sized.geometry_3d(), np.eye(4))                      # the box the 3D viewer measures
+    assert (high - low).tolist() == pytest.approx([size[0] / 2.54, size[2] / 2.54, size[1] / 2.54])
+    x0, y0, x1, y1 = _bounds_from_geometry(sized.geometry_2d())
+    assert (x1 - x0, y1 - y0) == pytest.approx((size[0] / 2.54, size[1] / 2.54))
+    x0, y0, x1, y1 = estimate_component_bounds(sized)       # what the 2D view draws and the layout measures: the plan
+    assert (x1 - x0, y1 - y0) == pytest.approx((size[0] / 2.54, size[1] / 2.54))
+
+    def places(part):
+        """The names and facings of the ports, and the place of each as a share of the drawing's width and depth."""
+
+        a0, b0, a1, b1 = _bounds_from_geometry(part.geometry_2d())
+        ports = part.ports()
+        shares = [v for p in ports.values() for v in ((p.center.x - a0) / (a1 - a0), (p.center.y - b0) / (b1 - b0))]
+        return list(ports), [p.orientation_deg for p in ports.values()], shares
+
+    names, facings, shares = places(plain)
+    assert places(sized)[:2] == (names, facings) and places(sized)[2] == pytest.approx(shares)
+
+    cls = type(plain)
+    assert plain.size_mm is None and plain.ports() == cls.ports.__wrapped__(plain)
+    assert plain.geometry_2d() == cls.geometry_2d.__wrapped__(plain)
+    assert plain.geometry_3d() == cls.geometry_3d.__wrapped__(plain)
+
+    if name == "Oscilloscope":
+        # a scene with no size saves no size_mm, as before; a size is saved; the inspector's text is the same size
+        scene = Scene(title="t")
+        scene.add(plain)
+        spec = scene.to_spec()
+        assert "size_mm" not in spec["components"][0] and scene_from_spec(spec).to_spec() == spec
+        bench = Scene(title="t")
+        bench.add(sized)
+        assert scene_from_spec(bench.to_spec()).root.children[0].size_mm == size
+        typed = build_component(name, size_mm="200, 160, 60")
+        assert (typed.size_mm, typed.geometry_2d(), typed.geometry_3d(), typed.ports()) == (
+            size, sized.geometry_2d(), sized.geometry_3d(), sized.ports())

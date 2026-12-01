@@ -1161,6 +1161,15 @@ def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient
     checks = [check for check in client.post("/api/validate").json()["checks"] if check["kind"] == "item"]
     assert checks == [{"kind": "item", "level": "warning", "message": f"part {lens_id} (Lens) has no item"}]
 
+    # the model map gives every unit of a model its part: the laser's model is a box
+    # mutant: in _load read the list with no model map: the laser's part is a Laser
+    import json
+
+    models = tmp_path / "models.json"
+    models.write_text(json.dumps({"AL-1550": {"part": "Equipment", "size_mm": [110, 160, 60]}}), encoding="utf-8")
+    monkeypatch.setenv("OPTODRAW_INVENTORY_MODELS", str(models))
+    assert [row["part"] for row in client.get("/api/inventory").json()["items"]][3] == "Equipment"
+
 
 def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypatch):
     """POST /api/inventory/add puts the part of each new item in rows on the table, apart, in one edit: a code given
