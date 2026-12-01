@@ -1449,11 +1449,16 @@ class EditorSession:
 
     def update(self, item_id: str, params: dict[str, Any]) -> dict[str, Any]:
         """Merge ``params`` into a component or beam/route, then revalidate. A new center of an inset brings its marks,
-        as in :meth:`move_component`."""
+        as in :meth:`move_component`. A lab ``item`` is stored as its clean record (``Item.to_dict``); None or ``{}``
+        removes it."""
 
         params = dict(params)
         params.pop("type", None)
         params.pop("id", None)
+        if "item" in params:
+            from optodraw.inventory import as_item
+
+            params["item"] = None if params["item"] in (None, {}) else as_item(params["item"]).to_dict()
         with self._lock:
             for entry in self._spec["components"]:
                 if entry.get("id") == item_id:
@@ -1461,7 +1466,8 @@ class EditorSession:
                     if params.get("part") and params.get("part") != entry.get("part"):
                         # a new part number brings its own sizes: the sizes set by hand on the old one go
                         merged = {k: v for k, v in merged.items() if not (k.endswith("_mm") and k not in params)}
-                    merged = {k: v for k, v in merged.items() if not (k.endswith("_mm") and v is None)}
+                    merged = {k: v for k, v in merged.items()
+                              if not ((k.endswith("_mm") or k == "item") and v is None)}
                     if "part_definition" in entry:
                         from optodraw.parts.serialization import read_definitions
                         if "parameters" in params:
@@ -1786,14 +1792,14 @@ class EditorSession:
                      keep: Callable[[AssemblyDefinition], Any]) -> AssemblyDefinition:
         """Make the plain group ``group_id`` the assembly ``name`` and put a use of it in the group's place, in one
         edit. The definition holds the group's parts where they stand in the group, and the beams and routes whose
-        ends are all inside it; the use keeps the group's id, place, turns and label (the assembly's name when the
-        group has none). ``ports`` maps a shown name to an inner ``(part id, port name)``. Each inner port that a beam
-        or a route outside ends on is shown too (as ``"<part id>.<port>"`` when ``ports`` leaves it out), and that link
-        then ends on the use. A ray traced from a part inside and a 1D place of one name the part by its new id,
-        ``"<use id>/<part id>"``. ``keep`` stores the definition (My parts) once the new scene loads; when either
-        fails, nothing changes. An id that is not at the top of the scene raises KeyError; another entry than a plain
-        group, a group that holds a link or a mark, a group on its edge with a link inside that has a point in the
-        plan, and a scene that does not load raise ValueError. Returns the definition."""
+        ends are all inside it; the use keeps the group's id, place, turns, lab item and label (the assembly's name
+        when the group has none). ``ports`` maps a shown name to an inner ``(part id, port name)``. Each inner port
+        that a beam or a route outside ends on is shown too (as ``"<part id>.<port>"`` when ``ports`` leaves it
+        out), and that link then ends on the use. A ray traced from a part inside and a 1D place of one name the part
+        by its new id, ``"<use id>/<part id>"``. ``keep`` stores the definition (My parts) once the new scene loads;
+        when either fails, nothing changes. An id that is not at the top of the scene raises KeyError; another entry
+        than a plain group, a group that holds a link or a mark, a group on its edge with a link inside that has a
+        point in the plan, and a scene that does not load raise ValueError. Returns the definition."""
 
         from optodraw.parts.serialization import add_definition, read_definitions
 
@@ -1867,7 +1873,8 @@ class EditorSession:
 
             use = {"type": "Assembly", "id": group_id, "assembly": definition.digest,
                    "label": group.get("label") or name,     # the parts inside show no names: the use names itself
-                   **{key: group[key] for key in ("center", "angle", "z", "rotation_x", "rotation_y") if key in group}}
+                   **{key: group[key] for key in ("center", "angle", "z", "rotation_x", "rotation_y", "item")
+                      if key in group}}
             candidate = deepcopy(self._spec)
             candidate["components"] = [use if entry.get("id") == group_id else entry
                                        for entry in candidate["components"]]

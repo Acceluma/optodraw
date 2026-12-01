@@ -328,6 +328,10 @@ class Component:
         anim_params = getattr(self, "anim_params", None)
         if anim_params:
             data["anim_params"] = dict(anim_params)
+        if self.item is not None:
+            from optodraw.inventory import as_item
+
+            data["item"] = as_item(self.item).to_dict()
         ports = self.world_ports()
         if ports:
             data["ports"] = {name: port.to_dict() for name, port in ports.items()}
@@ -439,6 +443,13 @@ class Group(Component):
     """A group of components sharing a common transform frame."""
 
     children: list[Component] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # the dataclass __init__ has no wrapper of __init_subclass__: the item is made an Item here, as for a part
+        if self.item is not None:
+            from optodraw.inventory import as_item
+
+            self.item = as_item(self.item)
 
     def add(self, child: Component) -> Component:
         child._parent = self

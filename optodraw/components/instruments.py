@@ -967,24 +967,35 @@ class RFSpectrumAnalyzer(Component):
 @dataclass
 class Equipment(Component):
     """Any item that optodraw has no part for: a box of its real size, ``size_mm`` = (width, depth, height) in mm,
-    with named ports. ``ports`` are ``"name:kind"`` strings, ``kind`` one of ``PORT_KINDS``; they stand at equal steps
-    along the front edge (-y in plan), in their order from left to right, facing out. In 2D it is the box in plan; in
-    3D the box on the table with a darker front panel and a connector at each port."""
+    with named ports. ``ports`` are ``"name:kind"`` strings, ``kind`` one of ``PORT_KINDS`` in any case; they stand at
+    equal steps along the front edge (-y in plan), in their order from left to right, facing out. An ``optical`` port
+    is a free-space beam port, as a bench optic's (``PORT_KINDS`` gives its ``Port`` kind), so a beam ends on it. As
+    the inspector sends them, ``size_mm`` may be a text ("200, 160, 60" or "200 160 60") and ``ports`` one text
+    ("in:fiber, out:fiber" or "in:fiber; out:fiber"). In 2D it is the box in plan; in 3D the box on the table with a
+    darker front panel and a connector at each port."""
 
     component_type = "Equipment"
-    PORT_KINDS = ("fiber", "electrical", "optical")
+    PORT_KINDS = {"fiber": "fiber", "electrical": "electrical", "optical": "free_space"}
     lies_on_table = True
 
     def __init__(self, center=(0, 0), angle=0, size_mm=(300.0, 300.0, 150.0), ports=(), label="Equipment", **kwargs):
-        size = tuple(float(v) for v in size_mm)
+        try:
+            size = tuple(float(v) for v in (size_mm.replace(",", " ").split() if isinstance(size_mm, str)
+                                            else size_mm))
+        except (TypeError, ValueError):
+            size = ()
         if len(size) != 3 or not all(math.isfinite(v) and v > 0 for v in size):
-            raise ValueError(f"Equipment takes size_mm = (width, depth, height), three finite numbers in mm above 0, "
-                             f"not {size_mm!r}")
+            raise ValueError(f'Equipment takes size_mm = (width, depth, height), three finite numbers in mm above 0, '
+                             f'as a list or a text such as "200, 160, 60", not {size_mm!r}')
+        if isinstance(ports, str):
+            ports = [port for port in ports.replace(";", ",").split(",") if port.strip()]
         kinds: dict[str, str] = {}
         for port in ports:
             name, _, kind = (text.strip() for text in str(port).partition(":"))
+            kind = kind.lower()
             if not name or kind not in self.PORT_KINDS:
-                raise ValueError(f'an Equipment port is "name:kind" with kind one of {", ".join(self.PORT_KINDS)}, '
+                raise ValueError(f'Equipment ports are "name:kind" texts, as a list or one text such as '
+                                 f'"in:fiber; out:fiber", with kind one of {", ".join(self.PORT_KINDS)}, '
                                  f"not {port!r}")
             if name in kinds:
                 raise ValueError(f"Equipment has the port {name!r} twice")
@@ -1003,7 +1014,7 @@ class Equipment(Component):
         width, depth = (v / MM_PER_UNIT for v in self.size_mm[:2])
         step = width / (len(self.port_kinds) + 1)
         return {name: Port(name, Vec3(-width / 2.0 + step * (index + 1), -depth / 2.0, 0), orientation_deg=270,
-                           width=1.8, kind=kind)
+                           width=1.8, kind=self.PORT_KINDS[kind])
                 for index, (name, kind) in enumerate(self.port_kinds.items())}
 
     @property

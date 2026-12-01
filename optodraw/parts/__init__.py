@@ -15,6 +15,11 @@ from .definition import (PartDefinition, PartVariant, ParameterSpec, finite, loa
                          parameter_specs, parameter_values, port_specs, qualified_name)
 
 
+# The keywords every part takes, whatever its parameters (Component.__init_subclass__ applies them after the build):
+# a factory hands them to the part's constructor and checks only the rest against the part's parameters.
+_COMMON_KEYS = ("item", "look", "label_side", *Component._PLACEMENT_KEYS)
+
+
 def _svg_namespace(owner: Component, digest: str, view: str) -> str:
     from ._svg_frame import svg_namespace
 
@@ -134,12 +139,13 @@ class PartFactory:
 
     def __call__(self, *, center=(0, 0), angle=0, label="", scale=1.0, variant=None,
                  parameters=None, **values) -> UserPart:
+        common = {key: values.pop(key) for key in _COMMON_KEYS if key in values}
         merged = dict(parameters or {})
         if merged.keys() & values.keys():
             raise ValueError("A parameter was supplied twice")
         merged.update(values)
         return UserPart(self.definition, center=center, angle=angle, label=label, scale=scale,
-                        variant=variant, parameters=merged)
+                        variant=variant, parameters=merged, **common)
 
 
 @dataclass(frozen=True)
@@ -151,7 +157,7 @@ class _TrustedFactory:
     description: str
 
     def __call__(self, **kwargs):
-        placement = {key: kwargs.pop(key) for key in ("center", "angle", "label") if key in kwargs}
+        placement = {key: kwargs.pop(key) for key in ("center", "angle", "label", *_COMMON_KEYS) if key in kwargs}
         values = parameter_values(self.parameters, kwargs)
         part = self.component_class(**placement, **values)
         definition = part.portable_definition(dict(values))

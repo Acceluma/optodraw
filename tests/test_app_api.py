@@ -1057,6 +1057,44 @@ def test_save_as_part_keeps_the_light_of_a_laser_inside(client: TestClient, tmp_
     assert placed.json()["positions"] == {f"{group_id}/laser": [10.0, 20.0], "detector": [50.0, 20.0]}
 
 
+def test_the_editor_keeps_and_sets_an_item(client: TestClient, tmp_path, monkeypatch):
+    """A lab item sent with a key optodraw does not keep is stored as its clean record; the size and the ports of an
+    Equipment box sent as text, as the inspector sends them, set the box; Save as part of a group with an item gives
+    a use with that item."""
+
+    # mutant: in EditorSession.update store params["item"] as it came: the scene keeps "shelf" and the spaces
+    # mutant: in Equipment.__init__ read size_mm as numbers only: the text size answers 400
+    # mutant: in EditorSession.save_as_part leave "item" out of the keys of the use: the use has no item
+    from optodraw import Equipment, Mirror, Scene
+    from optodraw.app.api import _session
+
+    _own_library(monkeypatch, tmp_path)
+    scene = Scene(title="bench", width=200, height=120, platform="free_space")
+    scene.add(Mirror(center=(-40, 0), label="mirror"))
+    scene.add(Equipment(center=(40, 0), size_mm=(50, 50, 20), label="box"))
+    scene.add(Mirror(center=(-40, 40), label="m1"))
+    scene.add(Mirror(center=(0, 40), label="m2"))
+    assert client.post("/api/scene", json={"spec": scene.to_spec()}).status_code == 200
+
+    sent = {"item": {"code": " OPT-1 ", "name": "Mirror 1in", "shelf": "B2"}}
+    assert client.patch("/api/component/mirror", json={"params": sent}).status_code == 200
+    mirror = next(entry for entry in client.get("/api/scene").json()["components"] if entry["id"] == "mirror")
+    assert mirror["item"] == {"code": "OPT-1", "name": "Mirror 1in"}
+
+    reply = client.patch("/api/component/box", json={"params": {"size_mm": "200, 160, 60",
+                                                                "ports": "in:fiber; dc:Electrical"}})
+    assert reply.status_code == 200, reply.text
+    box = next(node for node in _session().scene().root.children if node._id == "box")
+    assert (box.size_mm, list(box.ports())) == ((200.0, 160.0, 60.0), ["in", "dc"])
+
+    group_id = client.post("/api/group", json={"ids": ["m1", "m2"]}).json()["id"]
+    assert client.patch(f"/api/component/{group_id}", json={"params": {"item": {"code": "RACK-1"}}}).status_code == 200
+    reply = client.post("/api/parts/assembly", json={"id": group_id, "name": "pair", "ports": {}})
+    assert reply.status_code == 200, reply.text
+    use = next(entry for entry in reply.json()["spec"]["components"] if entry["id"] == group_id)
+    assert (use["type"], use["item"]) == ("Assembly", {"code": "RACK-1"})
+
+
 _TAP_SVG = ('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
             '<circle id="port:in" cx="-10" cy="0" data-orientation="180"/><circle id="port:out" cx="10" cy="0"/></svg>')
 

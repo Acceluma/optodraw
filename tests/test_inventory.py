@@ -9,11 +9,13 @@ import itertools
 import json
 import re
 import socket
+import threading
+import time
 
 import pytest
 
-from optodraw import (Assembly, Beam, Equipment, Group, Inventory, Item, Mirror, Oscilloscope, PartLibrary, Scene,
-                      UserPart, define_part)
+from optodraw import (Assembly, Beam, Equipment, Group, Inventory, Item, Laser, Mirror, Oscilloscope, PartLibrary,
+                      Scene, define_part)
 from optodraw.inventory import InventoryError, needs_item
 from optodraw.registry import build_component
 from optodraw.renderers.threejs_renderer import ThreeJsRenderer
@@ -41,13 +43,14 @@ _TAP_PORTS = [{"name": "in", "center": [-10, 0], "orientation_deg": 180, "width"
 
 
 def test_a_user_part_keeps_its_item(tmp_path):
-    # a "user:" part through its own save path (its definition in the file); the part takes its item as a list's
+    # a "user:" part through its own save path (its definition in the file); its factory takes the item as a list's
     # record, a dict
+    # mutant: in PartFactory.__call__ leave item in the values: "Unknown parameter(s): item"
     tap = define_part("user:example/Tap", platform="free_space", ports=_TAP_PORTS, symbol_2d=_TAP_SVG,
                       library=PartLibrary())
     item = Item(code="OPT-2", name="Tap", manufacturer="Acme", size_mm=(20.0, 10.0, 5.0))
     scene = Scene(title="t")
-    scene.add(UserPart(tap.definition, center=(0, 0), item=item.to_dict()))
+    scene.add(tap(center=(0, 0), item=item.to_dict()))
     path = tmp_path / "scene.json"
     save_scene(scene, path)
     entry = json.loads(path.read_text(encoding="utf-8"))["components"][0]
@@ -57,18 +60,27 @@ def test_a_user_part_keeps_its_item(tmp_path):
 
 def test_a_group_and_a_use_of_an_assembly_keep_their_items():
     # mutant: in schema.py drop _emit_item from the group or the use record: its item is gone after a load
+    # mutant: drop Group.__post_init__: the group keeps the dict, and items() gives the dict
     inner = Scene(title="rack")
     inner.add(build_component("Mirror", center=(0, 0), label="m"))
     scene = Scene(title="t")
     scene.add(Assembly(inner, name="rack", item={"code": "RACK-1"}))
     scene.add(Group(label="pair", item={"code": "PAIR-1"})).add(build_component("Mirror", center=(40, 0)))
+    assert scene.items() == [Item(code="RACK-1"), Item(code="PAIR-1")]
     use, group = (node for node in scene_from_spec(scene.to_spec()).root.children)
     assert (use.item, group.item) == (Item(code="RACK-1"), Item(code="PAIR-1"))
 
 
 def test_a_scene_from_before_saves_as_it_was():
-    spec = Scene(title="old").to_spec() | {"components": [{"type": "Mirror", "id": "m", "center": [0, 0]}]}
-    assert "item" not in scene_from_spec(spec).to_spec()["components"][0]
+    # a scene with no items (a part, a group and a use of an assembly) saves to the same JSON, with no "item" key
+    inner = Scene(title="rack")
+    inner.add(build_component("Mirror", center=(0, 0), label="m"))
+    scene = Scene(title="old")
+    scene.add(build_component("Lens", center=(-40, 0)))
+    scene.add(Group(label="pair")).add(build_component("Mirror", center=(40, 0)))
+    scene.add(Assembly(inner, name="rack", center=(0, 60)))
+    text = json.dumps(scene.to_spec())
+    assert '"item"' not in text and json.dumps(scene_from_spec(json.loads(text)).to_spec()) == text
 
 
 def test_z_lifts_a_table_part_and_survives_save_and_an_editor_move():
@@ -110,6 +122,22 @@ def test_equipment_is_a_box_of_its_real_size_with_its_ports():
     scene.route((a, "out"), (b, "in"), kind="fiber")
     assert scene_from_spec(scene.to_spec()).root.children[0].size_mm == (254.0, 127.0, 50.8)
 
+    # the size and the ports as the inspector sends them, as text; a port kind in any case
+    typed = Equipment(size_mm="200, 160, 60", ports="in:Fiber; out:fiber")
+    assert (typed.size_mm, typed.port_kinds) == ((200.0, 160.0, 60.0), {"in": "fiber", "out": "fiber"})
+
+    # an optical port is a beam port: a beam from a laser ends on it, as on a bench optic; a route with no kind between
+    # two fibre ports is a fibre in the connections; the opacity is kept
+    lab = Scene(title="t")
+    laser = lab.add(Laser(center=(-150, 0)))
+    box = lab.add(Equipment(ports=("in:optical", "out:fiber"), opacity=0.4))
+    other = lab.add(Equipment(center=(200, 0), ports=("in:fiber",)))
+    lab.add(Beam((laser, "out"), (box, "in")))
+    lab.route((box, "out"), (other, "in"), backend="local")
+    assert box.ports()["in"].kind == laser.ports()["out"].kind == "free_space"
+    assert [(row["kind"], row["to"]["port"]) for row in lab.connections()] == [("free_space", "in"), ("fiber", "in")]
+    assert scene_from_spec(lab.to_spec()).root.children[1].opacity == 0.4
+
     # its colour is kept, and its 1D box says the kind of its item, not the word "Equipment"
     supply = Equipment(ports=("out:electrical",), label="PSU 1", color="#334455",
                        item={"code": "E-1", "kind": "DC power supply"})
@@ -134,18 +162,25 @@ ITEMS = [
 
 
 def test_a_list_loads_from_dicts_json_and_csv(tmp_path):
-    rows = [dict(row, shelf="B2") for row in ITEMS]                  # a column optodraw does not know
+    # a column optodraw does not know; a size cell it cannot read; a look beside the list; and in the CSV, a last row
+    # of empty cells, as a spreadsheet saves it
+    rows = [dict(row, shelf="B2") for row in ITEMS] + [{"code": "OPT-4", "width_mm": "110 mm", "depth_mm": 160,
+                                                         "height_mm": 60}]
+    rows[0]["look"] = "mirror.glb"
     (tmp_path / "items.json").write_text(json.dumps({"items": rows}), encoding="utf-8")
     with open(tmp_path / "items.csv", "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))
         writer.writeheader()
         writer.writerows(rows)
+        writer.writerow({})
     by_dicts = Inventory.load(rows)
     by_json, by_csv = Inventory.load(tmp_path / "items.json"), Inventory.load(str(tmp_path / "items.csv"))
     assert list(by_json) == list(by_csv) == list(by_dicts)
-    assert [item.code for item in by_dicts] == ["OPT-1", "OPT-2", "OPT-3"] and len(by_csv) == 3
+    assert [item.code for item in by_dicts] == ["OPT-1", "OPT-2", "OPT-3", "OPT-4"] and len(by_csv) == 4
     assert by_csv["OPT-3"].size_mm == (110.0, 160.0, 60.0) and "OPT-9" not in by_csv
+    assert by_csv["OPT-4"].size_mm is None and len(by_csv.warnings) == 1 and by_csv.warnings[0].startswith("row 4: ")
     assert by_json.source == str(tmp_path / "items.json")
+    assert by_json.row("OPT-1")["look"] == by_csv.row("OPT-1")["look"] == str(tmp_path / "mirror.glb")
 
 
 @pytest.mark.parametrize("rows, fault", [
@@ -168,13 +203,64 @@ def test_a_url_that_does_not_answer_gives_one_clear_error(monkeypatch):
     with pytest.raises(InventoryError, match=f"^could not read {re.escape(url)}: "):
         Inventory.load(url, timeout=1)
 
+    # a local server that takes the request and says nothing, and one that sends its answer a byte at a time: the load
+    # stops after its timeout, for one wait and for the whole answer
+    # mutant: in _get open with no timeout: the load waits until the silent server closes, after 5 s
+    # mutant: in _get drop the deadline: the slow answer keeps the load until the server stops, after 5 s
+    def late(drip: bool) -> float:
+        """The time a load with a 1 s limit takes on such a server; it must raise."""
+
+        server, done = socket.socket(), threading.Event()
+
+        def serve() -> None:
+            try:
+                connection = server.accept()[0]
+            except OSError:                                          # no request came, or the test closed the server
+                return
+            with connection:
+                if drip:
+                    connection.sendall(b"HTTP/1.0 200 OK\r\n\r\n[")
+                    for _ in range(16):                              # for 5 s at most, then the server gives up
+                        if done.wait(0.3):
+                            return
+                        try:
+                            connection.sendall(b" ")
+                        except OSError:
+                            return
+                else:
+                    done.wait(5)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        try:
+            server.settimeout(5)
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            thread.start()
+            url = f"http://127.0.0.1:{server.getsockname()[1]}/items.json"
+            start = time.monotonic()
+            with pytest.raises(InventoryError, match=f"^could not read {re.escape(url)}: "):
+                Inventory.load(url, timeout=1)
+            return time.monotonic() - start
+        finally:
+            done.set()
+            server.close()
+            if thread.is_alive():
+                thread.join(6)
+
+    assert late(drip=False) < 3 and late(drip=True) < 3
+
 
 def test_search_matches_every_word():
     assert [item.code for item in Inventory.load(ITEMS).search("acme 1x2")] == ["OPT-2"]
 
 
-@pytest.mark.parametrize("kind, part_type", [("Mirror", "Mirror"), ("EDFA", "FiberAmplifier"),
-                                             ("Fiber Splitter", "FiberCoupler"), ("DC Power Supply", "Equipment")])
+@pytest.mark.parametrize("kind, part_type", [
+    ("Mirror", "Mirror"), ("EDFA", "FiberAmplifier"), ("Fiber Splitter", "FiberCoupler"),
+    ("DC Power Supply", "Equipment"),
+    # a holder is not the optic or instrument it names; the British and the two-word spellings are one kind
+    ("Mirror Mount", "KinematicMount"), ("Lens Tube", "LensTube"), ("Oscilloscope Probe", "Equipment"),
+    ("Beam Splitter", "BeamSplitter"), ("Half-Wave Plate", "WavePlate"), ("Fibre Amplifier", "FiberAmplifier"),
+])
 def test_an_item_becomes_the_part_of_its_kind(kind, part_type):
     inventory = Inventory.load([{"code": "OPT-7", "name": "Thing 7", "kind": kind}])
     part = inventory.part("OPT-7")
@@ -189,10 +275,11 @@ def test_an_item_with_a_size_and_no_part_is_a_box_of_that_size():
     assert (part.component_type, part.size_mm, part.label) == ("Equipment", (110.0, 160.0, 260.0), "PS-1")
 
 
-@pytest.mark.parametrize("part_type", ["OtherLineLens", "user:acme/Lens"])
+@pytest.mark.parametrize("part_type", ["OtherLineLens", "user:acme/Lens", "Grid", "CustomModel"])
 def test_an_unknown_part_type_is_a_box_and_a_warning(part_type):
     # Review Focus 5: a part type of another optodraw line, or a user's part with no part library here; the item's
-    # kind has a part, but the list asked for this type
+    # kind has a part, but the list asked for this type. The grid is no part; a CustomModel cannot be made from the
+    # row, as it needs its file
     inventory = Inventory.load([{"code": "L-1", "kind": "Lens", "part": part_type, "width_mm": 30, "depth_mm": 10,
                                  "height_mm": 30}])
     part = inventory.part("L-1")
@@ -203,7 +290,8 @@ def test_an_unknown_part_type_is_a_box_and_a_warning(part_type):
 
 @pytest.mark.parametrize("name, needed", [("OpticalTable", False), ("OpticalPost", False), ("KinematicMount", False),
                                           ("Shape", False), ("Mirror", True), ("Oscilloscope", True),
-                                          ("Equipment", True)])
+                                          ("Equipment", True), ("SignalArrow", False), ("Resistor", False),
+                                          ("MMI1x2", False), ("Amplifier", True), ("BiasTee", True)])
 def test_hardware_needs_no_item(name, needed):
     assert needs_item(build_component(name)) is needed
 
@@ -216,6 +304,7 @@ def test_a_scene_from_items_holds_each_item_once_on_a_table():
     assert table.component_type == "OpticalTable"
     assert [entry["id"] for entry in scene.to_spec()["components"][1:]] == ["OPT-1", "PS-1", "OPT-2", "OPT-3"]
     assert scene.items() == [inventory[code] for code in ("OPT-1", "PS-1", "OPT-2", "OPT-3")]
+    assert Scene.from_items(inventory, "OPT-1").items() == [inventory["OPT-1"]]          # a text is one code
     x0, y0, x1, y1 = table.drawn_box()
     boxes = [part.drawn_box() for part in parts]
     assert all(x0 <= b[0] and b[2] <= x1 and y0 <= b[1] and b[3] <= y1 for b in boxes)             # on the table
@@ -234,6 +323,8 @@ def test_connections_name_the_items_at_both_ends():
     mirror = scene.add(Mirror(center=(0, 80)))                                  # a part with no item
     scene.route((amplifier, "out"), (splitter, "in1"), kind="fiber")
     scene.add(Beam((laser, "out"), (mirror, "io"), (40.0, 120.0)))             # two hops, the last to a bare point
+    ray = scene.add(Beam((laser, "out"), (60.0, 5.0), (80.0, 9.0)))            # a ray that Trace drew: no row
+    ray.traced_from = "OPT-3"
     laser_end = {"item": "OPT-3", "part": "OPT-3", "type": "Laser", "port": "out"}
     mirror_end = {"item": None, "part": "mirror", "type": "Mirror", "port": "io"}
     assert scene.connections() == [
@@ -262,11 +353,14 @@ def test_the_check_finds_a_double_an_unknown_a_retired_and_a_part_with_no_item()
 
 def test_refresh_takes_a_new_name_and_status():
     old = Inventory.load([{"code": "OPT-1", "name": "Mirror 1in", "kind": "Mirror", "status": "available"},
-                          {"code": "OPT-2", "name": "Lens", "kind": "Lens"}])
-    scene = Scene.from_items(old, ["OPT-1", "OPT-2"])
+                          {"code": "OPT-2", "name": "Lens", "kind": "Lens"},
+                          {"code": "PS-1", "size_mm": [100, 100, 50]}])
+    scene = Scene.from_items(old, ["OPT-1", "OPT-2", "PS-1"])
     new = Inventory.load([{"code": "OPT-1", "name": "Mirror 25 mm", "kind": "Mirror", "status": "in repair"},
-                          {"code": "OPT-2", "name": "Lens", "kind": "Lens"}])
-    assert scene.refresh_items(new) == 1
+                          {"code": "OPT-2", "name": "Lens", "kind": "Lens"},
+                          {"code": "PS-1", "size_mm": [200, 100, 50]}])
+    assert scene.refresh_items(new) == 2
     mirror = scene.root.children[1]
     assert (mirror.item, mirror.label) == (new["OPT-1"], "Mirror 25 mm")
+    assert scene.root.children[3].size_mm == (200.0, 100.0, 50.0)          # the box of the old size takes the new
     assert scene.refresh_items(new) == 0
