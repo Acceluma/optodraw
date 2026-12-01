@@ -481,6 +481,7 @@
     "beam_height",
     "label_side",
     "look",
+    "item",
     "anim_params",
     "transform",
     "_parent",
@@ -497,7 +498,8 @@
   ],
   "Computer": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "ConcaveMirror": [
     "args"
@@ -598,7 +600,8 @@
   ],
   "DAQ": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "DBRLaser": [
     "center",
@@ -798,7 +801,8 @@
   ],
   "FPGABoard": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "FaradayRotator": [
     "center",
@@ -1096,6 +1100,7 @@
     "beam_height",
     "label_side",
     "look",
+    "item",
     "anim_params",
     "transform",
     "_parent",
@@ -1238,7 +1243,8 @@
     "center",
     "angle",
     "bias_a",
-    "gain_a_per_v"
+    "gain_a_per_v",
+    "size_mm"
   ],
   "LayoutCut": [
     "y_min",
@@ -1267,7 +1273,8 @@
   "LockInAmplifier": [
     "center",
     "angle",
-    "reading"
+    "reading",
+    "size_mm"
   ],
   "MEMSActuator": [
     "center",
@@ -1493,7 +1500,8 @@
   "OSA": [
     "center",
     "angle",
-    "trace"
+    "trace",
+    "size_mm"
   ],
   "Objective": [
     "center",
@@ -1581,7 +1589,8 @@
   "OpticalPowerMeter": [
     "center",
     "angle",
-    "reading"
+    "reading",
+    "size_mm"
   ],
   "OpticalTable": [
     "center",
@@ -1595,7 +1604,8 @@
   "Oscilloscope": [
     "center",
     "angle",
-    "traces"
+    "traces",
+    "size_mm"
   ],
   "OutputStack": [
     "process_name",
@@ -1919,7 +1929,8 @@
   ],
   "RFSpectrumAnalyzer": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "RFSplitter": [
     "center",
@@ -2077,7 +2088,8 @@
   ],
   "SMU": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "SNSPD": [
     "center",
@@ -2419,7 +2431,8 @@
   ],
   "VNA": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "VacuumChamber": [
     "center",
@@ -2431,7 +2444,8 @@
   ],
   "VacuumPump": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "VariableAttenuator": [
     "center",
@@ -2479,7 +2493,8 @@
   ],
   "WaveformGenerator": [
     "center",
-    "angle"
+    "angle",
+    "size_mm"
   ],
   "Waveguide": [
     "center",
