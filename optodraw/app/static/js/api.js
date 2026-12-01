@@ -174,7 +174,11 @@ export const api = {
   importLook: (id, file, allUnits = false) =>
     uploadFile(`/api/component/${encodeURIComponent(id)}/look`, file, allUnits ? "&all_units=1" : ""),
   // the lab's item list: the items the search `q` finds (the first 200, with `total`), or why there are none
-  items: (q = "") => request("GET", `/api/inventory${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  // the first `limit` items that q finds (the server's default with none); the answer's total says how many it found
+  items: (q = "", limit = 0) => {
+    const query = [q ? `q=${encodeURIComponent(q)}` : "", limit ? `limit=${limit}` : ""].filter(Boolean).join("&");
+    return request("GET", `/api/inventory${query ? `?${query}` : ""}`);
+  },
   refreshItems: () => request("POST", "/api/inventory/refresh"),
   // the parts of the items `codes` in one edit: the scene payload with `added` (ids), `unknown` and `placed` (codes)
   addItems: (codes) => request("POST", "/api/inventory/add", { codes }),

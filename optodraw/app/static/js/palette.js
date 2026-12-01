@@ -305,11 +305,16 @@ export function createPalette({ listEl, searchEl, onAdd, onFigure, onItem }) {
     return el;
   }
 
+  const ITEMS_SHOWN = 12;     // the rows of the Inventory group with no search typed
+
   // Ask the list for the items that the search as typed finds. A failed ask keeps the rows it had and shows why.
   async function loadItems() {
     const asked = ++itemsAsked;
     let answer;
-    try { answer = await api.items(searchEl.value.trim()); }
+    // with no search the group shows a short start of the list, so the part groups below stay near; a search
+    // shows what it finds
+    const q = searchEl.value.trim();
+    try { answer = await api.items(q, q ? 0 : ITEMS_SHOWN); }
     catch (error) { answer = items && { ...items, error: error.message }; }
     if (asked !== itemsAsked || !answer) return;
     const shown = items?.configured;
