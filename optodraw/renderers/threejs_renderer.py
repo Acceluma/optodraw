@@ -1233,8 +1233,8 @@ class ThreeJsRenderer:
             return  # 2D figure device: the 3D view already shows the real bundle
         if isinstance(node, Beam):
             # a point on a port of a part inside a tilted assembly takes the part's step, so the beam meets the part
-            carriers = {id(a[0]): port_owner(a[0], a[1])[0] for a in node.anchors
-                        if isinstance(a, (tuple, list)) and len(a) == 2 and isinstance(a[0], Component)}
+            carriers = {id(part): part for part in (port_owner(a[0], a[1])[0] for a in node.anchors
+                        if isinstance(a, (tuple, list)) and len(a) == 2 and isinstance(a[0], Component))}
             steps = {key: self._tilt_step(part, self._heights.lift(part)) for key, part in carriers.items()}
             entry["type"] = "beam"
             entry["points"] = []

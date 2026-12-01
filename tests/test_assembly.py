@@ -140,7 +140,11 @@ def test_a_scene_becomes_a_part_with_its_free_ports():
     loaded = scene_from_spec(saved)
     beam = next(node for node in loaded.root.children
                 if node.component_type == "Beam" and getattr(node, "owner", None) is None)
-    assert beam.resolve_points()[0] == pytest.approx((100.0, 71.2, 0.0))
+    # a beam on a shown port is drawn as on the bare part: it meets a lens at its middle, not at the port
+    assert beam.resolve_points()[0] == pytest.approx((100.0, 70.0, 0.0))
+    assert beam.resolve_points()[0] == pytest.approx(Beam((_inner(use, "lens"), "out"), (fold, "io")).resolve_points()[0])
+    # the light between two parts of one use is in the open: both spans are drawn
+    assert len(Beam((use, "lens.out"), (use, "mirror.io"), (fold, "io")).legs()) == 2
 
 
 def test_two_uses_of_one_assembly_are_saved_once_and_drawn_twice():

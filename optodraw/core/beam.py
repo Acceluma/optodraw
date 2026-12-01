@@ -7,7 +7,7 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
-from optodraw.core.component import Component
+from optodraw.core.component import Component, port_owner
 from optodraw.core.transform import Transform, Vec3
 
 BEAM_OPACITY = 0.5          # a lower beam shows at opacity * (1 - opacity) of its colour, the most it can at 0.5
@@ -368,7 +368,7 @@ class Beam(_SceneOpacity, Component):
         for index, a in enumerate(self.anchors):
             lift = heights.anchor_lift(self, index) if heights is not None else 0.0
             if isinstance(a, (tuple, list)) and len(a) == 2 and isinstance(a[0], Component):
-                component, port_name = a
+                component, port_name = port_owner(a[0], str(a[1]))   # a port an assembly shows: its inner part's
                 part = heights.part(component) if heights is not None else component
                 # between two ports of one part, the beam follows the part's own path (a periscope's mirrors)
                 if previous is not None and previous[0] is component and hasattr(part, "beam_path_between"):
