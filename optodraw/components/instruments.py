@@ -15,6 +15,7 @@ from typing import Any
 from optodraw.core.component import Component
 from optodraw.core.ports import Port
 from optodraw.core.transform import Transform, Vec3
+from optodraw.hardware import MM_PER_UNIT
 
 from optodraw.components.optics import _set_common_free_space_fields
 
@@ -960,4 +961,76 @@ class RFSpectrumAnalyzer(Component):
             *[piece for x, y in self.KNOBS for piece in _knob(x * u, mid + y * u, 1.0, z + 0.12)],
             *_bnc(self.JACK * u, 2.2, z + 0.12, r=0.85),
             _box3d(1.2, 0.9, 0.3, "#8d949c", pos=[-10.6, 1.2, z + 0.27]),          # the power key
+        ]}
+
+
+@dataclass
+class Equipment(Component):
+    """Any item that optodraw has no part for: a box of its real size, ``size_mm`` = (width, depth, height) in mm,
+    with named ports. ``ports`` are ``"name:kind"`` strings, ``kind`` one of ``PORT_KINDS``; they stand at equal steps
+    along the front edge (-y in plan), in their order from left to right, facing out. In 2D it is the box in plan; in
+    3D the box on the table with a darker front panel and a connector at each port."""
+
+    component_type = "Equipment"
+    PORT_KINDS = ("fiber", "electrical", "optical")
+    lies_on_table = True
+
+    def __init__(self, center=(0, 0), angle=0, size_mm=(300.0, 300.0, 150.0), ports=(), label="Equipment", **kwargs):
+        size = tuple(float(v) for v in size_mm)
+        if len(size) != 3 or not all(math.isfinite(v) and v > 0 for v in size):
+            raise ValueError(f"Equipment takes size_mm = (width, depth, height), three finite numbers in mm above 0, "
+                             f"not {size_mm!r}")
+        kinds: dict[str, str] = {}
+        for port in ports:
+            name, _, kind = (text.strip() for text in str(port).partition(":"))
+            if not name or kind not in self.PORT_KINDS:
+                raise ValueError(f'an Equipment port is "name:kind" with kind one of {", ".join(self.PORT_KINDS)}, '
+                                 f"not {port!r}")
+            if name in kinds:
+                raise ValueError(f"Equipment has the port {name!r} twice")
+            kinds[name] = kind
+        self.size_mm = size
+        self.port_kinds = kinds
+        _set_common_free_space_fields(self, center, angle, kwargs, color="#e8eaee", opacity=1.0,
+                                      material_preset="aluminum", label=label)
+
+    def _saved_params(self) -> dict[str, Any]:
+        # ``ports`` is also the method every part has, so the scene file's read of the parameter finds the method:
+        # the saved list comes from here
+        return {"ports": [f"{name}:{kind}" for name, kind in self.port_kinds.items()]}
+
+    def ports(self) -> dict[str, Port]:
+        width, depth = (v / MM_PER_UNIT for v in self.size_mm[:2])
+        step = width / (len(self.port_kinds) + 1)
+        return {name: Port(name, Vec3(-width / 2.0 + step * (index + 1), -depth / 2.0, 0), orientation_deg=270,
+                           width=1.8, kind=kind)
+                for index, (name, kind) in enumerate(self.port_kinds.items())}
+
+    @property
+    def block_text(self) -> str:
+        """The text in its 1D box: the kind of its item ("DC power supply"), or nothing. Its label names it."""
+
+        return self.item.kind if self.item is not None else ""
+
+    def symbol_1d(self) -> tuple[str, dict[str, Any]] | None:
+        # no symbol of its own: with ports, the labeled block draws each port on its side; with none, the portless
+        # platform symbol stands in, as for a Shape
+        return None if self.port_kinds else ("platform", {})
+
+    def geometry_2d(self) -> dict[str, Any]:
+        width, depth = (v / MM_PER_UNIT for v in self.size_mm[:2])
+        return {"type": "group", "children": [
+            {"type": "rect", "cx": 0.0, "cy": 0.0, "w": width, "h": depth, "fill": self.color, "stroke": "#9aa1ab",
+             "stroke_width": 0.16, "opacity": self.opacity},
+        ]}
+
+    def geometry_3d(self) -> dict[str, Any]:
+        # the viewer's frame: x, y up, z = -y of the plan, so the front edge of the plan is the face at z = depth / 2;
+        # a small box keeps its panel inside that face, and each connector has its back on it
+        width, depth, height = (v / MM_PER_UNIT for v in self.size_mm)
+        front, inset, jack = depth / 2.0, min(0.8, 0.1 * min(width, height)), min(2.2, height / 2.0)
+        return {"shape": "group", "children": [
+            _box3d(width, height, depth, self.color, pos=[0, height / 2.0, 0]),
+            _panel(width - inset, height - inset, front, _PANEL_DARK, y=height / 2.0),
+            *[_connector(float(port.center.x), front + 0.9, y=jack) for port in self.ports().values()],
         ]}

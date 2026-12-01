@@ -160,6 +160,24 @@ def _apply_height_and_turns(component: Component, spec: dict[str, Any]) -> None:
         setattr(component, key, float(turn))
 
 
+def _emit_item(component: Component, spec: dict[str, Any]) -> None:
+    """Write the lab item the part stands for as its ``item`` key, when it has one."""
+
+    if component.item is not None:
+        from optodraw.inventory import as_item
+
+        spec["item"] = as_item(component.item).to_dict()
+
+
+def _apply_item(component: Component, spec: dict[str, Any]) -> None:
+    """Set the lab item that a spec gives, after the part is built."""
+
+    if spec.get("item") is not None:
+        from optodraw.inventory import as_item
+
+        component.item = as_item(spec["item"])
+
+
 def _resolve_component_id(component: Component, assigned: dict[int, str]) -> str:
     if component._id:
         return component._id
@@ -322,6 +340,7 @@ def component_to_spec(
             "angle": component.transform.angle,
         }
         _emit_height_and_turns(component, spec)
+        _emit_item(component, spec)
         spec["children"] = [
             component_to_spec(
                 child,
@@ -355,6 +374,7 @@ def component_to_spec(
             from optodraw.hardware.vendor import as_vendor
 
             spec["look"] = as_vendor(component.look).to_dict()
+        _emit_item(component, spec)
         if component_id:
             spec["id"] = component_id
         if component.label:
@@ -406,6 +426,7 @@ def component_to_spec(
         from optodraw.hardware.vendor import as_vendor
 
         spec["look"] = as_vendor(component.look).to_dict()
+    _emit_item(component, spec)
 
     _emit_chip_extras(component, spec)
     _emit_gds_layer_stack(component, spec)
@@ -425,6 +446,7 @@ def _assembly_use_to_spec(use: Assembly, component_id: str | None, table: dict[s
     record: dict[str, Any] = {"type": "Assembly", "assembly": definition.digest, "id": component_id or use._id,
                               "center": _center_from_component(use), "angle": use.transform.angle, "label": use.label}
     _emit_height_and_turns(use, record)
+    _emit_item(use, record)
     definitions = {} if table is None else table
     if definition.digest not in definitions:
         definitions[definition.digest] = deepcopy(definition.to_dict())
@@ -690,7 +712,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         if component_type != definition.name:
             raise ValueError(f"Component type {component_type} does not match definition {definition.name}")
         allowed = {"type", "id", "part_definition", "part_definitions", "assets", "center", "angle", "label",
-                   "scale", "variant", "parameters", "z", "rotation_x", "rotation_y", "look"}
+                   "scale", "variant", "parameters", "z", "rotation_x", "rotation_y", "look", "item"}
         if spec.keys() - allowed:
             raise ValueError(f"Unknown user definition instance fields: {sorted(spec.keys() - allowed)}")
         component = UserPart(definition, **{key: value for key, value in spec.items()
@@ -700,6 +722,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
             from optodraw.hardware.vendor import as_vendor
 
             component.look = as_vendor(spec["look"])
+        _apply_item(component, spec)
         if "id" in spec:
             component._id = spec["id"]
             refs[spec["id"]] = component
@@ -718,6 +741,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         if len(center) > 2:
             group.transform.position.z = float(center[2])
         _apply_height_and_turns(group, spec)
+        _apply_item(group, spec)
         if "id" in spec:
             group._id = spec["id"]
             refs[spec["id"]] = group
@@ -737,7 +761,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         key: _anchor_from_spec(value, refs)
         for key, value in spec.items()
         if key not in {"type", "id", "physical_spec", "base_mount", "anim_params", "beam_height", "label_side",
-                       "rotation_x", "rotation_y", "z", "center_offset", "sources", "left_open", "look"}
+                       "rotation_x", "rotation_y", "z", "center_offset", "sources", "left_open", "look", "item"}
     }
     stored = None
     if component_type == "Inset" and "source" in spec:          # the record and the last fragment: no file read
@@ -782,6 +806,7 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
         from optodraw.hardware.vendor import as_vendor
 
         component.look = as_vendor(spec["look"])
+    _apply_item(component, spec)
     if spec.get("beam_height") is not None:
         component.beam_height = float(spec["beam_height"])
         if hasattr(component, "_scene_beam"):
@@ -809,6 +834,7 @@ def _assembly_use_from_spec(spec: dict[str, Any], refs: dict[str, Component],
     use = Assembly(definitions[digest], center=spec.get("center", (0, 0)), angle=spec.get("angle", 0),
                    label=spec.get("label", ""))
     _apply_height_and_turns(use, spec)
+    _apply_item(use, spec)
     if use_id:
         use._name_parts(use_id)
         refs[use_id] = use

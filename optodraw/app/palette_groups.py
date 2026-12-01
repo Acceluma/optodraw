@@ -59,7 +59,7 @@ ON_CHIP_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 # amplifier is an instrument, not an RF amplifier
 ELECTRONICS_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Instruments", ("Oscilloscope", "VNA", "SMU", "LockIn", "WaveformGenerator", "RFSpectrumAnalyzer", "DAQ",
-                     "Computer", "CoincidenceCounter", "LaserDriver")),
+                     "Computer", "CoincidenceCounter", "LaserDriver", "Equipment")),
     ("Circuit parts", ("Resistor", "Capacitor", "Inductor", "OpAmp", "Ground", "SummingJunction", "SignalArrow")),
     ("RF parts", ("RF", "BiasTee", "SignalSource", "SMAConnector", "Amplifier")),
     ("Receivers & transmitters", ("Receiver", "Transmitter", "TIABlock", "BalancedPhotodetector")),

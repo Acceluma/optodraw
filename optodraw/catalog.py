@@ -53,6 +53,7 @@ _DISPLAY_NAMES: dict[str, str] = {
     "Amplifier": "Amplifier",
     "RFFilter": "Electrical filter",
     "LockInAmplifier": "Lock-in amplifier",
+    "Equipment": "Equipment",
     "FiberArray": "Fibre array",
     "SMAConnector": "SMA connector",
     "PIDController": "PID controller",

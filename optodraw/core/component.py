@@ -10,6 +10,7 @@ from optodraw.core.transform import Transform, Vec3
 
 if TYPE_CHECKING:
     from optodraw.core.ports import Port
+    from optodraw.inventory import Item
 
 
 # Things that CONNECT parts rather than being parts. Layout, checks and exports
@@ -73,6 +74,8 @@ class Component:
     # the part's mount, or of its whole drawn look when the part has no catalogue mount. (``part.model`` is another
     # slot: the part's S-parameter table.)
     look: Any = None
+    # The real item of a lab's list that this part stands for (optodraw.inventory.Item), or None.
+    item: Item | None = None
     # Per-component 3D animation choices (e.g. {"ring_coupling": "critical",
     # "junction": "pn"}). Empty/None = physics defaults. Post-construction attribute
     # like base_mount; the timeline compiler reads it.
@@ -110,13 +113,13 @@ class Component:
         # Every subclass gets a component_type name for serialization
         if "component_type" not in cls.__dict__:
             cls.component_type = cls.__name__
-        # Most parts write their own __init__ and set only the fields they know; the side of the label and the 3D
-        # look are every part's, so they are applied here and no constructor can drop them.
+        # Most parts write their own __init__ and set only the fields they know; the side of the label, the 3D
+        # look and the lab item are every part's, so they are applied here and no constructor can drop them.
         # The same holds for its placement in 3D: its height (z), its turns out of the table plane and its base.
         init = cls.__dict__.get("__init__")
         if init is not None and not getattr(init, "_keeps_common", False):
             def __init__(self, *args, _init=init, **kw):
-                side, look = kw.pop("label_side", None), kw.pop("look", None)
+                side, look, item = kw.pop("label_side", None), kw.pop("look", None), kw.pop("item", None)
                 placed = {key: kw.pop(key) for key in Component._PLACEMENT_KEYS if key in kw}
                 _init(self, *args, **kw)
                 if side is not None:
@@ -125,6 +128,10 @@ class Component:
                     from optodraw.hardware.vendor import as_vendor
 
                     self.look = as_vendor(look)
+                if item is not None:
+                    from optodraw.inventory import as_item
+
+                    self.item = as_item(item)
                 for key, value in placed.items():
                     if value is None:
                         continue

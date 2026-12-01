@@ -175,7 +175,7 @@ from optodraw.components.electronics import (
 	RFCoupler,
 	RFPhaseShifter,
 )
-from optodraw.components.instruments import RFSpectrumAnalyzer
+from optodraw.components.instruments import Equipment, RFSpectrumAnalyzer
 from optodraw.components.models import CustomModel, GDSModel
 from optodraw.components.optics import FaradayRotator, ModeCleaner, RoofMirror
 from optodraw.components.optics import CageCube, CageRightAngleMirror, CageRods, CageWavePlate, MotorizedMirror

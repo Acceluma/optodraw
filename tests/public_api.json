@@ -789,6 +789,13 @@
     "latex",
     "tex"
   ],
+  "Equipment": [
+    "center",
+    "angle",
+    "size_mm",
+    "ports",
+    "label"
+  ],
   "FPGABoard": [
     "center",
     "angle"
@@ -1174,6 +1181,18 @@
     "outer_diameter",
     "aperture_diameter",
     "blade_count"
+  ],
+  "Item": [
+    "code",
+    "ref",
+    "name",
+    "manufacturer",
+    "model_number",
+    "kind",
+    "category",
+    "status",
+    "url",
+    "size_mm"
   ],
   "JonesMatrix": [
     "m00",

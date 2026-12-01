@@ -295,9 +295,12 @@ _BLOCK_PITCH = 11.0              # distance between ports on one side
 
 
 def _block(component: Any) -> Symbol:
-    """The fallback: a black-outline box with the part's type, and every port on the side it faces."""
+    """The fallback: a black-outline box with the part's type (or the part's own ``block_text``), and every port on
+    the side it faces."""
 
-    label = str(getattr(component, "component_type", type(component).__name__))
+    label = getattr(component, "block_text", None)
+    if label is None:
+        label = str(getattr(component, "component_type", type(component).__name__))
     sides: dict[str, list[tuple[float, str, str]]] = {"left": [], "right": [], "top": [], "bottom": []}
     for name, port in _component_ports(component).items():
         angle = float(getattr(port, "orientation_deg", 0.0)) % 360.0

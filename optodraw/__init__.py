@@ -295,7 +295,7 @@ from optodraw.components.electronics import (
     RFCoupler,
     RFPhaseShifter,
 )
-from optodraw.components.instruments import RFSpectrumAnalyzer
+from optodraw.components.instruments import Equipment, RFSpectrumAnalyzer
 from optodraw.components.models import CustomModel, GDSModel
 from optodraw.components.optics import FaradayRotator, ModeCleaner, RoofMirror
 from optodraw.components.vendor import CatalogAdapter, CatalogCageCube, CatalogCageMount, CatalogCamera, CatalogCollimator, CatalogCubeSplitter, CatalogDichroic, CatalogFilter, CatalogGlanPolarizer, CatalogHardware, CatalogLED, CatalogLens, CatalogLensTube, CatalogMirror, CatalogMirrorMount, CatalogNDFilter, CatalogPhotodiode, CatalogPlateSplitter, CatalogPolarizer, CatalogRightAngleMount, CatalogSleeve, CatalogTableClamp, CatalogWavePlate
@@ -303,6 +303,7 @@ from optodraw.components.optics import CageCube, CageRightAngleMirror, CageRods,
 from optodraw.components.devices import BalancedDetector
 from optodraw.components.shapes import Shape
 from optodraw.assembly import Assembly
+from optodraw.inventory import Item
 from optodraw.parts import PartDefinition, PartLibrary, UserPart, define_part, register_part, load_part, save_part
 from optodraw.parts import import_svg_part
 from optodraw.presets import PRESETS, list_presets, build_preset, build_qwp_circular_lab, qwp_circular_lab
@@ -570,6 +571,7 @@ __all__ = [
     "VNA",
     "VacuumPump",
     "LockInAmplifier",
+    "Equipment",
     "Cryostat",
     "PMT",
     "TranslationStage",
@@ -619,6 +621,7 @@ __all__ = [
     "Razor",
     "Shape",
     "Assembly",
+    "Item",
     # On-chip photonics
     "Waveguide",
     "Spiral",
