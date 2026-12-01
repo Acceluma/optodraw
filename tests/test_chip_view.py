@@ -161,6 +161,9 @@ def test_the_chip_page_is_one_file_and_fetches_nothing(tmp_path):
     assert 'id="od-chip-overview"' in page and 'id="od-chip-detail"' not in page
     with pytest.warns(RuntimeWarning):
         assert 'id="od-chip-detail"' in chip_html(array, budget=50_000, detail=True)
+    for bad in (0.05, 101, float("nan"), "tall"):                       # the height scale: 0.1 to 100
+        with pytest.raises(ValueError, match="height_scale"):
+            chip_html(gds, height_scale=bad)
 
 
 @needs_chrome
@@ -177,6 +180,9 @@ def test_the_mesh_chip_draws_in_layers_and_instances(tmp_path):
     for key in ("47/0", "49/0"):
         zmin, thickness = stack[key]["zmin"], stack[key]["thickness"]
         assert (out["bbox"][key][1], out["bbox"][key][4]) == pytest.approx((zmin, zmin + thickness), abs=1e-4)
+    tall = _capture(chip_html(mzi_mesh_gds(tmp_path, modes=4), layers, height_scale=4))   # 4 times as tall
+    assert (tall["bbox"]["1/0"][1], tall["bbox"]["1/0"][4]) == pytest.approx((0.0, 0.88), abs=1e-4)
+    assert 0.7 <= tall["fill"] <= 0.95                                   # the start view frames the taller chip
 
 
 @needs_chrome

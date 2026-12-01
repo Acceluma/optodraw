@@ -105,8 +105,13 @@ const pack = (id) => { // a pack block's base64 text as an ArrayBuffer; the bloc
   return decode(text);
 };
 try {
-  const { mountChipView } = await import("optodraw/chip3d"); // a dynamic import, so a failed load still reports
+  const chip3d = await import("optodraw/chip3d"); // a dynamic import, so a failed load still reports
   const data = JSON.parse(document.getElementById("od-chip-data").textContent);
+  const mountChipView = (container, options) => { // a view of this page stands at the page's height scale
+    const view = chip3d.mountChipView(container, options);
+    if (!view.dead) view.setZScale(data.heightScale); // a view whose WebGL start failed has no scene
+    return view;
+  };
   const root = document.getElementById("od-chip");
   const detail = document.getElementById("od-chip-detail") ? () => pack("od-chip-detail") : null;
   const options = { chip: await pack("od-chip-overview"), detail, stack: data.stack, theme: data.theme,
@@ -244,7 +249,7 @@ def _import_map() -> str:
 
 def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
               filename: str | PathLike | None = None, detail: bool = False, budget: int = TRIANGLE_BUDGET,
-              theme: str = "dark", look: str = "distinct") -> str:
+              theme: str = "dark", look: str = "distinct", height_scale: float = 1.0) -> str:
     """A one-file page that shows the GDS or OASIS chip ``source`` (a path or its bytes) in 3D, with nothing fetched.
 
     ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``cell`` draws that cell as
@@ -254,13 +259,20 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
     is coarser than 0.002 um, is embedded only when ``detail`` is True, for a script added to the page: the page
     itself has no control that reads it. ``theme`` is ``"dark"`` or ``"light"``. ``look`` is ``"distinct"``, the
     Colours view, where every layer and body has a flat colour of its own, or ``"materials"``, the Materials view:
-    the stack's colours and the catalogue's materials. The page is returned, and written to ``filename`` when one is
-    given."""
+    the stack's colours and the catalogue's materials. ``height_scale``, from 0.1 to 100, draws every height that
+    many times taller, so that thin films show; 1 is the true height. The page is returned, and written to
+    ``filename`` when one is given."""
 
     if theme not in _BACKGROUNDS:
         raise ValueError(f"theme must be one of: {', '.join(_BACKGROUNDS)}")
     if look not in _LOOKS:
         raise ValueError(f"look must be one of: {', '.join(_LOOKS)}")
+    try:
+        scale = float(height_scale)
+    except (TypeError, ValueError):
+        scale = float("nan")
+    if not 0.1 <= scale <= 100:
+        raise ValueError(f"height_scale must be a number from 0.1 to 100, not {height_scale!r}")
     packs = chip_packs(source, cell=cell, budget=budget)
     header = read_chip_pack(packs["overview"])
     if header["over_budget"]:
@@ -269,7 +281,7 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
                       f"{_AREA_HINT}", RuntimeWarning, stacklevel=2)
     names = ("overview", "detail") if detail and "detail" in packs else ("overview",)
     data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget, "look": look,
-                         "areaHint": _AREA_HINT})
+                         "heightScale": scale, "areaHint": _AREA_HINT})
     # a pack block holds plain base64 text (no "<" in it); the start script reads it, then removes the block
     blocks = "".join(f'<script type="text/plain" id="od-chip-{name}">{_base64(packs[name])}</script>\n'
                      for name in names)

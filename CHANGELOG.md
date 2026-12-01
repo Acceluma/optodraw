@@ -8,7 +8,7 @@ All notable changes to Optodraw are documented here.
 
 - A GDS chip in 3D at once. `chip_html(gds, stack)` writes a one-file 3D page of a chip, with a layer list, a Stop
   button and two views: Colours (each layer and body in its own flat colour, the default) and Materials.
-  `chip_packs`, `chip_pack`, `read_chip_pack`, `stack_json`, `copy_viewer_files` and the commands
+  `height_scale=` draws every height that many times taller, so that thin films show. `chip_packs`, `chip_pack`, `read_chip_pack`, `stack_json`, `copy_viewer_files` and the commands
   `python -m optodraw.gds.chip_view pack` and `copy` prepare a chip for a web site, and the `<optodraw-chip>`
   element shows it there. A chip over the triangle limit shows its outline, and "Detail here" builds one area at
   full detail. The guide "Embed the chip viewer" has the steps.
