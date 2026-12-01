@@ -1085,8 +1085,13 @@ def save_one_d_layout(positions: dict[str, list[float]]) -> dict[str, Any]:
 
 @router.get("/render/svg")
 def render_svg() -> dict[str, Any]:
+    """The drawing the page starts from. ``"inventory"`` says that the editor has an item list set, so the page asks
+    for it; with none set the page asks nothing new."""
+
+    from .inventory_api import settings as inventory_settings
+
     return {"svg": _editable_svg(_session()), "path": _session().path, "workspace": _store.current,
-            "hardware": _hardware_payload(_session())}
+            "hardware": _hardware_payload(_session()), **({"inventory": True} if inventory_settings().source else {})}
 
 
 _LIGHT_CACHE: dict[str, dict[str, Any]] = {}      # light payloads by scene: an unchanged scene does not rebuild
@@ -1228,13 +1233,24 @@ async def import_model(request: Request, filename: str = "model.glb") -> dict[st
 
 
 @router.post("/component/{component_id}/look")
-async def import_look(component_id: str, request: Request, filename: str = "model.glb") -> dict[str, Any]:
+async def import_look(component_id: str, request: Request, filename: str = "model.glb",
+                      all_units: bool = False) -> dict[str, Any]:
     """The user's GLB, STL or STEP file as a part's 3D look (``look=``), in place of its mount. The file is kept in
-    the workspace folder, so the scene still finds it after a restart."""
+    the workspace folder, so the scene still finds it after a restart. With ``all_units`` it is the look of every unit
+    of the model of the part's item: the model map (``OPTODRAW_INVENTORY_MODELS``) keeps a copy of the file in the row
+    of the model number (``save_model_look``), every part of the open scene whose item has that model number, in a
+    group too, takes the look in the same edit, and the editor's list reads the map again. With no map set, or a part
+    with no item or no model number, ``all_units`` answers 400 and changes nothing."""
 
     import hashlib
 
     from optodraw.hardware.vendor import VendorModel, look
+    from optodraw.inventory import InventoryError, as_item, save_model_look
+
+    from .inventory_api import reload_models, settings
+
+    def model_number(entry: dict[str, Any]) -> str:
+        return as_item(entry["item"]).model_number if entry.get("item") else ""
 
     data = await request.body()
     if not data:
@@ -1242,8 +1258,15 @@ async def import_look(component_id: str, request: Request, filename: str = "mode
     if len(data) > _MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
     session = _session()
-    if not any(entry.get("id") == component_id for entry in session.spec["components"]):
+    entry = next((entry for entry in session.spec["components"] if entry.get("id") == component_id), None)
+    if entry is None:
         raise HTTPException(status_code=404, detail=f"Unknown item '{component_id}'")
+    model_map, number = settings().models, model_number(entry)
+    if all_units and not model_map:
+        raise HTTPException(status_code=400, detail="no model map is set: set OPTODRAW_INVENTORY_MODELS to the model "
+                                                    "map file to give every unit of a model one look")
+    if all_units and not number:
+        raise HTTPException(status_code=400, detail=f"part {component_id} has no item with a model number")
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "model.glb"
     path = _store.workspaces.root / ".models" / f"{hashlib.sha256(data).hexdigest()[:16]}_{safe}"
     try:
@@ -1259,7 +1282,19 @@ async def import_look(component_id: str, request: Request, filename: str = "mode
         if new:
             path.unlink()
         raise HTTPException(status_code=400, detail=f"could not read {safe}: {error}") from error
-    session.update(component_id, {"look": model.to_dict()})
+    if not all_units:
+        session.update(component_id, {"look": model.to_dict()})
+        return {"id": component_id, **_svg_payload(session)}
+    try:
+        save_model_look(model_map, number, path)
+    except (InventoryError, OSError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    spec = session.spec                                 # as it is now: reading a STEP file takes a while
+    for part in _entries(spec["components"]):
+        if model_number(part) == number:
+            part["look"] = model.to_dict()
+    session.load(spec, edit=True)                       # one edit: the page commits it as one undo step
+    reload_models()
     return {"id": component_id, **_svg_payload(session)}
 
 

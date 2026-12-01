@@ -14,10 +14,10 @@ import threading
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from optodraw.inventory import Inventory, InventoryError, shown_url
+from optodraw.inventory import Inventory, InventoryError, load_models, shown_url
 
 router = APIRouter(prefix="/inventory")
 
@@ -88,13 +88,31 @@ def loaded_inventory() -> Inventory | None:
     return state.inventory
 
 
-def _answer(wanted: Settings, state: _Loaded | None, q: str = "") -> dict[str, Any]:
+def reload_models() -> None:
+    """Read the model map of the loaded list again, after the editor changed the map: the list stays as it was read. A
+    map that cannot be read now is the list answer's error, as on a load. With no list or no map loaded it reads
+    nothing."""
+
+    global _loaded
+    wanted = settings()
+    with _lock:
+        state = _loaded
+        if not wanted.models or state is None or state.inventory is None or state.key != (wanted.source, wanted.models):
+            return
+        try:
+            state.inventory.models = load_models(wanted.models)
+        except InventoryError as error:
+            _loaded = state._replace(error=str(error))
+
+
+def _answer(wanted: Settings, state: _Loaded | None, q: str = "", limit: int = 200) -> dict[str, Any]:
     """The list answer: the source (a URL as ``shown_url`` shows it), the error of the last read (None when it was
     read), the ``warnings`` (the list's, and why the link setting is not used: it must start with http:// or https://
-    and hold ``{code}``) and each item of the last good list that ``q`` finds (``Inventory.search``), with the type of
-    its part, ``placed`` and, with the link setting, its ``link``. ``placed`` is the id of the part of the open scene
-    that holds the item at any depth, True when only a part of an outer level holds it (the page or an open assembly
-    around: ``EditorSession.held_items``), and None when no part holds it."""
+    and hold ``{code}``), ``models`` (True when a model map is set) and the first ``limit`` items of the last good list
+    that ``q`` finds (``Inventory.search``), in list order, with ``total``, the number of items it finds. Each item has
+    the type of its part, ``placed`` and, with the link setting, its ``link``. ``placed`` is the id of the part of the
+    open scene that holds the item at any depth, True when only a part of an outer level holds it (the page or an open
+    assembly around: ``EditorSession.held_items``), and None when no part holds it."""
 
     if state is None:
         return {"configured": False, "source": "", "error": None, "items": []}
@@ -102,29 +120,32 @@ def _answer(wanted: Settings, state: _Loaded | None, q: str = "") -> dict[str, A
     if link and not (link.startswith(("http://", "https://")) and "{code}" in link):
         link = ""
         warnings.append("OPTODRAW_INVENTORY_LINK is not used: it must start with http:// or https:// and hold {code}")
+    models = {"models": True} if wanted.models else {}
     if state.inventory is None:
         return {"configured": True, "source": shown_url(wanted.source), "error": state.error, "items": [],
-                "warnings": warnings}
+                "warnings": warnings, **models}
     from .api import _session
 
     held = _session().held_items()
+    found = state.inventory.search(q)
     items = []
-    for item in state.inventory.search(q):
+    for item in found[:limit]:
         placed = (held[item.code] or True) if item.code in held else None
         row = {**item.to_dict(), "part": state.parts[item.code], "placed": placed}
         if link:
             row["link"] = link.replace("{code}", quote(item.code, safe=""))
         items.append(row)
     return {"configured": True, "source": state.inventory.source, "error": state.error, "items": items,
-            "warnings": [*state.inventory.warnings, *warnings]}
+            "total": len(found), "warnings": [*state.inventory.warnings, *warnings], **models}
 
 
 @router.get("")
-def list_items(q: str = "") -> dict[str, Any]:
-    """The items of the editor's list (read the first time it is asked for), or why there are none."""
+def list_items(q: str = "", limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+    """The first ``limit`` items of the editor's list that ``q`` finds (the list is read the first time it is asked
+    for), or why there are none."""
 
     wanted = settings()
-    return _answer(wanted, _load(wanted), q)
+    return _answer(wanted, _load(wanted), q, limit)
 
 
 @router.post("/refresh")

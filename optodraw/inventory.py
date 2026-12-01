@@ -11,7 +11,10 @@ import http.client
 import io
 import json
 import math
+import os
 import re
+import shutil
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -511,6 +514,48 @@ def load_models(path: Any) -> dict[str, dict[str, Any]]:
             model["look"] = _in_folder(model["look"], Path(name).expanduser().parent)
         models[str(number)] = model
     return models
+
+
+def save_model_look(map_path: Any, model_number: str, source_file: Any) -> dict[str, Any]:
+    """Keep the file ``source_file`` as the look of every unit of the model ``model_number`` in the model map
+    ``map_path`` (``load_models``): a copy in the ``models`` folder beside the map, named by the model number made safe
+    (``safe_id``) with the file's suffix, and the map's row of the model number with ``"look": "models/<name>"`` and its
+    other keys as they were (a new row when the map has none, a new map when there is no map file). The new map passes
+    the checks of ``load_models`` before it is written whole in place of the old one, through a temporary file. A map
+    that cannot be read or has a fault raises InventoryError and changes nothing. Returns the row as the map holds
+    it."""
+
+    path = Path(str(map_path)).expanduser()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    except (OSError, ValueError) as error:
+        raise InventoryError(f"could not read {map_path}: {error}") from error
+    if not isinstance(data, dict):
+        raise InventoryError(f"{map_path} is not a record of models by their model numbers")
+    name = safe_id(model_number) + Path(str(source_file)).suffix.lower()
+    old = data.get(model_number)
+    row = {**(old if isinstance(old, Mapping) else {}), "look": f"models/{name}"}
+    data[model_number] = row
+    temporary: list[str] = []
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".json", encoding="utf-8", delete=False) as new:
+            temporary.append(new.name)
+            json.dump(data, new, indent=2, ensure_ascii=False)
+            new.write("\n")
+            new.flush()
+            os.fsync(new.fileno())
+        load_models(new.name)                   # in the map's folder, so its looks are where the map's will be
+        folder = path.parent / "models"
+        folder.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as kept:
+            temporary.append(kept.name)
+        shutil.copyfile(source_file, kept.name)
+        os.replace(kept.name, folder / name)
+        os.replace(new.name, path)
+    finally:
+        for temp in temporary:
+            Path(temp).unlink(missing_ok=True)
+    return row
 
 
 def _look_path(look: Any) -> Any:

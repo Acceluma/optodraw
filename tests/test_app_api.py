@@ -1205,6 +1205,35 @@ def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient
     assert size_of({"size_mm": ""}) == "none"
 
 
+def test_the_list_answer_gives_at_most_limit_rows_and_the_total(client: TestClient, tmp_path, monkeypatch):
+    """GET /api/inventory gives the first ``limit`` items that the search finds, in list order, with ``total``, the
+    number it finds; a limit over 1000 is refused. With a model map set the answer says so (``models``)."""
+
+    # mutant: in _answer give every item the search finds: limit=2 gives five rows
+    # mutant: in _answer count the rows it gives: total is 2
+    # mutant: in _answer leave out models: the answer with a map set has no "models"
+    import json
+
+    items = [*_ITEMS, {"code": "OPT-5", "name": "Lens 50mm", "manufacturer": "Acme", "model_number": "AL-50"}]
+    path = tmp_path / "five.json"
+    path.write_text(json.dumps(items), encoding="utf-8")
+    monkeypatch.setenv("OPTODRAW_INVENTORY", str(path))
+    _own_library(monkeypatch, tmp_path / "workspaces")
+
+    answer = client.get("/api/inventory", params={"limit": 2}).json()
+    assert ([row["code"] for row in answer["items"]], answer["total"]) == (["OPT-1", "OPT-2"], 5)
+    assert "models" not in answer
+    found = client.get("/api/inventory", params={"q": "opt", "limit": 2}).json()
+    assert ([row["code"] for row in found["items"]], found["total"]) == (["OPT-1", "OPT-2"], 4)
+    assert client.get("/api/inventory", params={"limit": 1001}).status_code == 422
+
+    models = tmp_path / "models.json"
+    models.write_text(json.dumps({"AM-1": {"part": "Mirror"}}), encoding="utf-8")
+    monkeypatch.setenv("OPTODRAW_INVENTORY_MODELS", str(models))
+    answer = client.get("/api/inventory").json()
+    assert (answer["error"], answer["models"], answer["total"], len(answer["items"])) == (None, True, 5, 5)
+
+
 def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypatch):
     """POST /api/inventory/add puts the part of each new item on shelves on the table, in one edit, apart from every
     part of the scene, a part in a group too: a code given twice counts once, a code that a part in a group holds is
@@ -1339,6 +1368,7 @@ def test_no_setting_no_inventory(client: TestClient, tmp_path, monkeypatch):
     catalog = client.get("/api/catalog").json()
     assert client.get("/api/inventory").json()["configured"] is True
     assert client.get("/api/catalog").json() == catalog
+    assert client.get("/api/render/svg").json()["inventory"] is True     # the page asks for the list only then
 
     for name in ("OPTODRAW_INVENTORY", "OPTODRAW_INVENTORY_MODELS", "OPTODRAW_INVENTORY_LINK"):
         monkeypatch.delenv(name, raising=False)
@@ -1348,6 +1378,7 @@ def test_no_setting_no_inventory(client: TestClient, tmp_path, monkeypatch):
 
     monkeypatch.setattr(Inventory, "load", no_read)
     none = {"configured": False, "source": "", "error": None, "items": []}
+    assert "inventory" not in client.get("/api/render/svg").json()       # no list set: the page asks nothing new
     assert client.get("/api/inventory").json() == none
     assert client.post("/api/inventory/refresh").json() == none
     assert client.post("/api/component", json={"name": "Mirror"}).status_code == 200

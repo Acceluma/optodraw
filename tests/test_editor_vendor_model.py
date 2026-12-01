@@ -43,6 +43,57 @@ def test_a_file_the_editor_cannot_use_is_refused(client):
     assert client.post("/api/component/ghost/look", params={"filename": "m.glb"}, content=GLB.read_bytes()).status_code == 404
 
 
+def test_a_look_for_every_unit_of_a_model_goes_into_the_model_map(client, tmp_path, monkeypatch):
+    """With all_units=1 the model map keeps the file in its models/ folder and the row of the part's model number
+    takes it (its other keys and the other rows stay), and every part of the open scene with that model number, in a
+    group too, takes the look in the one edit. With no map set, or for a part with no item, the call answers 400 and
+    the scene and the map stay as they were."""
+
+    # mutant: in import_look give the look to the chosen part only: the mirror in the group keeps its mount
+    # mutant: in import_look give the look to every part with an item: the mirror of model AX-9 takes it
+    # mutant: in save_model_look write the row with the look alone: the row of AM-1 loses its part
+    # mutant: in import_look leave out the test of the map setting: the call with no map answers 200
+    import json
+
+    from optodraw.app.session import _entries
+
+    models = tmp_path / "models.json"
+    models.write_text(json.dumps({"AM-1": {"part": "Mirror"}, "AX-9": {"part": "Mirror"}}), encoding="utf-8")
+
+    def mirror(item: dict | None = None) -> str:
+        params = {"item": item} if item else {}
+        return client.post("/api/component", json={"name": "Mirror", "params": params}).json()["id"]
+
+    one = mirror({"code": "OPT-1", "model_number": "AM-1"})
+    two = mirror({"code": "OPT-2", "model_number": "AM-1"})
+    other = mirror({"code": "OPT-3", "model_number": "AX-9"})
+    bare = mirror()
+    assert client.post("/api/group", json={"ids": [two, other]}).status_code == 200
+
+    def import_all(part_id: str):
+        return client.post(f"/api/component/{part_id}/look", params={"filename": "my km.glb", "all_units": 1},
+                           content=GLB.read_bytes())
+
+    monkeypatch.delenv("OPTODRAW_INVENTORY_MODELS", raising=False)
+    before = client.get("/api/scene").json()
+    refused = import_all(one)
+    assert refused.status_code == 400 and "OPTODRAW_INVENTORY_MODELS" in refused.json()["detail"]
+    monkeypatch.setenv("OPTODRAW_INVENTORY_MODELS", str(models))
+    assert import_all(bare).status_code == 400
+    assert client.get("/api/scene").json() == before
+    assert not (tmp_path / "models").exists()
+
+    reply = import_all(one)
+    assert reply.status_code == 200, reply.text
+    entries = {entry["id"]: entry for entry in _entries(reply.json()["spec"]["components"])}
+    assert entries[one]["look"] == entries[two]["look"]
+    assert Path(entries[one]["look"]["path"]).read_bytes() == GLB.read_bytes()
+    assert "look" not in entries[other] and "look" not in entries[bare]
+    assert json.loads(models.read_text(encoding="utf-8")) == {
+        "AM-1": {"part": "Mirror", "look": "models/AM-1.glb"}, "AX-9": {"part": "Mirror"}}
+    assert (tmp_path / "models" / "AM-1.glb").read_bytes() == GLB.read_bytes()
+
+
 # -- the real editor page ------------------------------------------------------ #
 
 from test_editor_layout_view import editor, needs_chrome  # noqa: E402, F401  (the module-scoped editor fixture)
