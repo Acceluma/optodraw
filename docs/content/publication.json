@@ -117,6 +117,13 @@
   "description": "Define a part with its own ports and use it in your scenes."
  },
  {
+  "route": "guides/setups-from-items",
+  "source": "guides/setups-from-items.md",
+  "group": "Guides",
+  "title": "Setups from items",
+  "description": "Build a lab setup from your list of real items, and read its items and links back as data."
+ },
+ {
   "route": "guides/cross-sections",
   "source": "guides/cross-sections.mdx",
   "group": "Guides",

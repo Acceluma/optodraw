@@ -1,5 +1,5 @@
 {
- "total": 6300,
+ "total": 6600,
  "exclude": [],
  "pages": {
   "index": 250,
@@ -16,6 +16,7 @@
   "models": 375,
   "guides/editor": 400,
   "guides/your-own-parts": 400,
+  "guides/setups-from-items": 300,
   "guides/cross-sections": 440,
   "guides/ai": 250,
   "guides/embed-chip-viewer": 300,

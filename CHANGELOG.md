@@ -50,6 +50,38 @@ All notable changes to Optodraw are documented here.
   `world="night"` keeps the player's deep navy.
 - `render_tikz(width_mm=..., font_size_pt=...)` draws the 2D view at that width on the page, framed on its content
   and labels as `export_figure` frames it, with the labels at that size in the document's font.
+- Assemblies: build your own hardware from parts and plain shapes, and keep it as one part. `Shape` is a box, an
+  upright cylinder, a plate with through holes or a tube along a path, at its real size in mm. `scene.as_part(name)`
+  (or `Assembly(scene)`) makes a scene one part: its ports are the inner ports that no inner beam or route uses, or
+  the ones `ports=` names. It brings its inner beams and routes, and `z`, `rotation_x` and `rotation_y` lift and
+  tilt it as one body. A scene file keeps each assembly once, in its `"assemblies"` table, and each use as a short
+  record.
+- Assemblies in the editor. Group (Ctrl+G) joins the selected parts so they move, turn and lift as one, and Ungroup
+  (Ctrl+Shift+G) gives them back; on a Mac, Cmd takes the place of Ctrl. "Save as part" keeps a selected group as
+  one part in My parts, and Export part and Import part carry it as one `.odassembly` file. Open edits the scene of
+  a placed assembly. On Back the change reaches every use of it in the scene, and "Update My parts too?" asks
+  whether My parts takes the new version. The `?` key opens a list of the keyboard shortcuts.
+- Setups from a lab's list of real items. `Item` is one item (its code, name, manufacturer, model number, kind,
+  category, status, link and real size), and every part takes `item=` and keeps it in the scene file.
+  `Inventory.load` reads a list from records, a JSON or CSV file, or an http(s) URL with one GET request;
+  `inventory.search(text)` finds items, and `inventory.part(code)` makes the part for one item, of the type that
+  its row names or its kind gives.
+  `Scene.from_items(inventory, codes)` puts the part of each item on a table. `scene.items()`,
+  `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
+  ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
+  a part with no item. `scene.refresh_items(inventory)` takes the list's changes. The guide "Setups from items" has
+  the steps.
+- `Equipment` is an item that optodraw has no part for: a box of its real size (`size_mm`, width, depth and height
+  in mm) with named ports such as `"in:fiber"`. Thirteen instrument parts (`Oscilloscope`, `OSA`, `SMU`, `VNA`,
+  `Computer` and eight more) take `size_mm` too: the part is drawn at that size in 2D and 3D, and its ports move
+  with it. A model map, the JSON file of `load_models` or `Inventory.load(..., models=...)`, gives every unit of a
+  model number one part, size, ports and 3D look.
+- Items in the editor. With `OPTODRAW_INVENTORY` set to a list, the palette has an Inventory group: a search finds
+  an item by its code, name, manufacturer, model number or kind, and a click adds its part, or selects the part once
+  it is placed. Add items takes pasted codes and names the unknown ones. The inspector's Item section shows a part's
+  item, with a link to its page when `OPTODRAW_INVENTORY_LINK` is set, and Check lists the item faults. With a
+  model map in `OPTODRAW_INVENTORY_MODELS`, "Use for every unit of this model" gives an imported 3D look to every
+  part of that model number. With no list set, the editor is unchanged.
 
 ### Changed
 
@@ -57,6 +89,9 @@ All notable changes to Optodraw are documented here.
 - A GDS part in the 3D view shows in the Colours view by default. `chip_look="materials"` or the View menu gives
   the lit materials.
 - A table has its real thickness, and a breadboard is 12.7 mm thick.
+- A group turned out of the table plane (`rotation_x` or `rotation_y`) is one rigid body in 3D, as a tilted
+  assembly is: its parts turn with it and stand on no posts of their own. This holds in every 3D output, also for
+  a tilted group made in Python.
 
 ### Fixed
 
@@ -72,6 +107,10 @@ All notable changes to Optodraw are documented here.
   often the top metal of a via stack, with an extension line down past the levels under it.
 - The Clements mesh example writes each mode number beside its own waveguide, and the beam expander example
   writes the lens focal lengths below the lenses, clear of the laser's name.
+- A flipped bench part stays flipped when its scene file loads. The file kept `flip_horizontal` and
+  `flip_vertical`, but the part's constructor dropped them.
+- A beam on a port that an assembly shows meets the inner part where it meets the bare part, at the middle of a
+  lens. It ended at the port, short of the part.
 
 ## [0.10.1] (2026-11-18)
 

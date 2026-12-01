@@ -20,8 +20,8 @@ save_part(Coupler, "coupler.odpart")      # a checked file; loading it runs no c
 again = load_part("coupler.odpart", library=PartLibrary())
 ```
 
-The editor's new-part dialog does the same and keeps the part in My parts. A part with no 3D model
-extrudes its outline, marked as schematic.
+The editor's new-part dialog does the same and keeps the part in My parts. Save as part keeps a selected
+group there as one part. A part with no 3D model extrudes its outline, marked as schematic.
 
 ## 1. The class and its ports
 
