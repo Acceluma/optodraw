@@ -181,6 +181,7 @@ const properties = createProperties({
   onInsetFile: (id, key) => pickFigureFile(FIGURE_ENTRIES.find((f) => f.accept && f.kind === entryFor(id)?.source?.kind)?.accept)
     .then((path) => setInsetSource(id, { [key]: path }, true)).catch(() => {}),
   onInsetSize: (id, size) => resizeInset(id, size),
+  onOpenAssembly: (id) => openInset(id),
 });
 
 // Status-bar cursor telemetry (rAF-throttled so hover never floods layout).
@@ -213,7 +214,7 @@ const canvas = createCanvas({
     if (!cursorRaf) cursorRaf = requestAnimationFrame(paintCursorPos);
   },
   onSelect: (ids) => onSelectionChange(ids),
-  onOpen: (id) => { if (entryFor(id)?.type === "Inset") openInset(id); },
+  onOpen: (id) => { if (["Inset", "Assembly"].includes(entryFor(id)?.type)) openInset(id); },
   onResize: (id, size) => resizeInset(id, size).then(() => canvas.select(id), () => {}),
   // a post snapped to a table hole: the status names the hole after the move lands
   onCommit: (changes, hole) => applySpec("Move", (next) => applyMoveChanges(next, changes),
@@ -706,6 +707,9 @@ function renderContextActions(ids) {
   if (ids.length === 1 && entryFor(ids[0])?.type === "Group") {
     mk("Save as part", "Keep this group as one part in My parts", () => saveSelectedAsPart());
   }
+  if (ids.length === 1 && entryFor(ids[0])?.type === "Assembly") {
+    mk("Open", "Edit the part's scene: a change reaches every use of it (or double-click it)", () => openInset(ids[0]));
+  }
   mk("Duplicate", "Duplicate (Ctrl+D)", () => duplicateSelected());
   mk("Delete", "Delete (Del)", () => deleteSelected(), "tb-btn tb-text ctx-danger");
 }
@@ -804,9 +808,10 @@ function setInsetPath(path) {
 }
 
 // Back to the page before anything that replaces it (New, File > Open): the inset draws again, and the
-// page with it is one undo step. It throws, and the action stops, when the inset cannot go back.
+// page with it is one undo step. It throws, and the action stops, when the inset cannot go back or the person stays
+// inside an open part.
 async function leaveInsets() {
-  if (insetPath.length > 1) await closeInsetTo(0);
+  if (insetPath.length > 1 && !(await closeInsetTo(0))) throw new Error("Cancelled: the part stays open");
 }
 
 function renderInsetPath() {
@@ -820,7 +825,10 @@ function renderInsetPath() {
     b.addEventListener("click", onClick);
     bar.appendChild(b);
   };
-  button("‹ Back", "Back out of this inset: it draws again from the changed scene", () => closeInsetTo(insetPath.length - 2), "ip-back");
+  const back = insetPath[insetPath.length - 1].kind === "assembly"
+    ? "Back out of this part: the change reaches every use of it"
+    : "Back out of this inset: it draws again from the changed scene";
+  button("‹ Back", back, () => closeInsetTo(insetPath.length - 2), "ip-back");
   insetPath.forEach((level, k) => {
     if (k) {
       const sep = document.createElement("span");
@@ -834,8 +842,9 @@ function renderInsetPath() {
   });
 }
 
+// A scene inset, or a use of an assembly, opens as its scene, with its own undo history.
 async function openInset(id) {
-  await withStatus("Opening the inset", async () => {
+  await withStatus(entryFor(id)?.type === "Assembly" ? "Opening the part" : "Opening the inset", async () => {
     const payload = await api.openInset(id);
     outerHistory.push({ entries: history.slice(), index: historyIndex });
     history.length = 0;
@@ -847,14 +856,49 @@ async function openInset(id) {
   });
 }
 
+// Back out to `depth` open levels. Leaving an open part (a use of an assembly) asks first whether My parts takes the
+// change too; Yes is the default, Cancel stays inside. A refused Back shows the server's words and stays inside.
+// Resolves to false when the person stays inside.
 async function closeInsetTo(depth) {
+  const parts = insetPath.slice(depth + 1).some((level) => level.kind === "assembly");
+  const updateLibrary = parts ? await askUpdateLibrary() : true;
+  if (updateLibrary === null) return false;
   await withStatus("Going back", async () => {
-    const payload = await api.closeInset(depth);
+    const payload = await api.closeInset(depth, updateLibrary);
     canvas.select(null);
     properties.clear();
     applyPayload(payload); // restores that level's undo history
     if (JSON.stringify(currentSpec) !== JSON.stringify(history[historyIndex])) pushHistory(currentSpec);
     canvas.fit();
+  });
+  if (parts && updateLibrary) {                                  // My parts may hold a new version: the palette too
+    api.catalog().then((catalog) => { catalogCache = catalog.components || {}; palette.setCatalog(catalogCache); })
+      .catch(() => {});
+  }
+  return true;
+}
+
+// "Update My parts too?": true (Yes, the default), false (No: My parts keeps the old version), null (Cancel or Esc).
+function askUpdateLibrary() {
+  return openModal((card, close) => {
+    card.setAttribute("aria-label", "Update My parts too?");
+    const head = document.createElement("div");
+    head.className = "od-modal-head";
+    head.textContent = "Update My parts too?";
+    const body = document.createElement("div");
+    body.className = "od-modal-body";
+    body.textContent = "The change reaches every use of this part in the scene. Yes: My parts keeps the new version. "
+      + "No: My parts keeps the old version.";
+    const foot = document.createElement("div");
+    foot.className = "od-modal-foot";
+    const answers = [["Cancel", "od-ghost", null], ["No", "od-ghost", false], ["Yes", "od-primary", true]];
+    for (const [label, cls, value] of answers) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = `od-btn ${cls}`; b.textContent = label;
+      b.addEventListener("click", () => close(value));
+      foot.appendChild(b);
+    }
+    card.append(head, body, foot);
   });
 }
 els.outlineSearch.addEventListener("input", () => renderOutline());

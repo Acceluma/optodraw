@@ -106,7 +106,9 @@ export const api = {
   insetSize: (id, size) => request("POST", `/api/inset/${encodeURIComponent(id)}/size`, size),
   // a picked file, kept in the workspace's files folder: {path} as an inset record names it
   keepFile: (file) => uploadFile("/api/files", file),
-  closeInset: (depth) => request("POST", "/api/scene/inset/close", { depth }),
+  // updateLibrary: an assembly left with a change goes into My parts too (the answer to "Update My parts too?")
+  closeInset: (depth, updateLibrary = true) =>
+    request("POST", "/api/scene/inset/close", { depth, update_library: updateLibrary }),
   newScene: (meta = {}) => request("POST", "/api/scene/new", meta),
   setMeta: (meta) => request("PATCH", "/api/scene/meta", meta),
   loadPreset: (name) => request("POST", "/api/scene/preset", { name }),

@@ -364,3 +364,112 @@ def test_the_palette_adds_a_saved_assembly(editor, tmp_path, monkeypatch):
     inner = {node._id for node in scene_from_spec(copy.deepcopy(added)).walk()}
     assert {f"{use['id']}/{part}" for part in ("laser", "lens", "mirror")} <= inner
     editor.wait("[...document.querySelectorAll('#props-form input')].some((i) => i.readOnly && i.value === 'source')")
+
+
+@needs_chrome
+def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
+    """Open on a selected use, from the Inspector and from the context bar, shows the part's scene, and the path bar
+    names the part. Back asks "Update My parts too?" with Yes focused. An edit that removes a shown port that a beam
+    outside ends on is refused: the status shows the server's words and the page stays inside. Undo puts the port
+    back; an allowed edit goes back with No, and both uses take it while My parts keeps its version; one more edit
+    goes back with Enter on the focused Yes, and My parts takes it."""
+
+    # mutant: in closeInsetTo (app.js) leave out the question: no box opens
+    # mutant: in closeInsetTo send no answer (api.closeInset(depth)): after No, My parts takes the new version
+    # mutant: in askUpdateLibrary give Yes the class od-ghost: the box focuses no button, and Enter does not answer Yes
+    # mutant: in properties.js leave out the Open button: the Inspector has no Open
+    # mutant: in renderContextActions leave out Open for a use: the context bar has no Open
+    from optodraw.app import api
+    from optodraw.app.parts import EditorParts
+    from optodraw.app.session import SessionStore
+    from optodraw.app.workspaces import WorkspaceStore
+    from optodraw.assembly import AssemblyDefinition
+
+    monkeypatch.setattr(api, "_store", SessionStore(WorkspaceStore(tmp_path)))      # an editor with an empty My parts
+    scene = Scene(title="two sources", width=300, height=200, platform="free_space")
+    one = scene.add(Assembly(_bench(), name="source", center=(-60, 40), label="one"))
+    scene.add(Assembly(_bench(), name="source", center=(60, -40), label="two"))
+    fold = scene.add(Mirror(center=(0, 0), angle=45, label="fold"))
+    scene.add(Beam((one, "mirror.io"), (fold, "io")))                  # a beam outside, on a shown port of one use
+    spec = scene.to_spec()
+    (digest,) = spec["assemblies"]
+    EditorParts(tmp_path).save(AssemblyDefinition.from_dict(spec["assemblies"][digest]))          # My parts has it
+    editor.api("POST", "/api/scene", {"spec": spec, "whole": True})
+    (outer,) = _saved(editor)["beams"]
+
+    def mine() -> str:
+        return editor.api("GET", "/api/parts")["parts"]["assembly:source"]["definition_hash"]
+
+    def has(item_id: str):
+        return lambda spec: any(entry.get("id") == item_id for entry in spec["components"])
+
+    def pick(item_id: str) -> None:
+        row = f"document.querySelector('.ol-row[data-id=\"{item_id}\"]')"
+        editor.wait(f"!!{row}")
+        editor.js(f"{row}.click()")
+
+    def press(text: str, where: str = "#context-actions") -> None:
+        button = f"[...document.querySelectorAll('{where} button')].find((b) => b.textContent === '{text}')"
+        editor.wait(f"!!{button}")
+        editor.js(f"{button}.click()")
+
+    here = "document.querySelector('#inset-path .ip-here')"
+    box = "document.querySelector('.od-modal[aria-label=\"Update My parts too?\"]')"
+    back = "document.querySelector('#inset-path .ip-back').click()"
+
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait("!!document.querySelector('#canvas [data-component-id=\"one\"]')")
+    editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
+    editor.js("document.getElementById('tab-outline').click()")
+    pick("one")
+    press("Open", "#props-form")                                          # the Inspector's Assembly section
+    editor.wait(f"!!{here} && {here}.textContent === 'source'")            # the part's name, not the use's label
+    assert editor.api("GET", "/api/render/svg")["path"][-1] == {"id": "one", "name": "source", "kind": "assembly"}
+
+    pick("mirror")
+    press("Delete")
+    _poll(editor, lambda spec: not has("mirror")(spec))
+    editor.js(back)
+    editor.wait(f"!!{box}")
+    editor.wait("document.activeElement && document.activeElement.textContent === 'Yes'")    # Yes is the default
+    press("Yes", '.od-modal[aria-label="Update My parts too?"]')
+    editor.wait("document.getElementById('status').textContent.includes('mirror.io')")
+    status = editor.js("document.getElementById('status').textContent")
+    assert outer["id"] in status and "'one'" in status                     # the link, the port and the use
+    assert editor.js(f"{here} && {here}.textContent") == "source"
+    assert len(editor.api("GET", "/api/render/svg")["path"]) == 2 and mine() == digest
+
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
+    assert has("mirror")(_poll(editor, has("mirror")))                     # Undo: the port is back
+    pick("laser")
+    press("Delete")
+    _poll(editor, lambda spec: not has("laser")(spec))
+    editor.js(back)
+    editor.wait(f"!!{box}")
+    press("No", '.od-modal[aria-label="Update My parts too?"]')
+    page = _poll(editor, has("two"))
+    newer = _entry(page, "one").get("assembly")
+    assert newer not in (None, digest) and _entry(page, "two")["assembly"] == newer
+    assert list(page["assemblies"]) == [newer]
+    assert not any(entry["id"] == "laser" for entry in page["assemblies"][newer]["spec"]["components"])
+    assert mine() == digest                                                # No: My parts keeps its version
+    editor.wait("document.getElementById('inset-path').hidden")
+
+    pick("two")
+    press("Open")                                                          # the context bar
+    editor.wait(f"!!{here} && {here}.textContent === 'source'")
+    pick("lens")
+    press("Delete")
+    _poll(editor, lambda spec: not has("lens")(spec))
+    editor.js(back)
+    editor.wait(f"!!{box}")
+    editor.wait("document.activeElement && document.activeElement.textContent === 'Yes'")
+    for kind in ("keyDown", "keyUp"):                                      # Enter on the focused Yes
+        editor.pipe.call("Input.dispatchKeyEvent", {"type": kind, "key": "Enter", "code": "Enter",
+                                                     "windowsVirtualKeyCode": 13, **({"text": "\r"} if kind == "keyDown"
+                                                                                     else {})}, editor.session)
+    page = _poll(editor, lambda spec: any(entry.get("id") == "two" and entry.get("assembly") != newer
+                                          for entry in spec["components"]))
+    latest = _entry(page, "two")["assembly"]
+    assert latest not in (digest, newer) and _entry(page, "one")["assembly"] == latest
+    assert mine() == latest                                                # Yes: My parts takes the new version

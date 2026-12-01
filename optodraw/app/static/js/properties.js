@@ -53,7 +53,7 @@ const READ = {
   value: coerce,
 };
 
-export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onImportLook, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize }) {
+export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onImportLook, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize, onOpenAssembly }) {
   // Apply edits live without letting a stale timer overwrite a later change.
   function bindLive(input, commit) {
     let timer = null;
@@ -684,6 +684,9 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
         ? `Shown ports: ${shown.map(([port, [part, inner]]) => `${port} (${part}.${inner})`).join(", ")}`
         : "It shows no ports.";
       body.appendChild(hint);
+      const open = btn("Open", () => onOpenAssembly(entry.id), "btn-primary-wide");
+      open.title = "Edit the part's scene: a change reaches every use of it in this scene";
+      body.appendChild(open);
     }
 
 
