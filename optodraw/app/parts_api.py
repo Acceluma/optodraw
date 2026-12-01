@@ -1,14 +1,17 @@
 """Thin local-editor adapters over the portable part APIs."""
+import json
 from pathlib import Path
+import re
 import tempfile
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+from optodraw.assembly import Assembly, AssemblyDefinition
 from optodraw.parts import PartLibrary, UserPart, import_svg_part, load_part, save_part
 from optodraw.parts.serialization import read_definitions
-from .parts import EditorParts, describe_part
+from .parts import ASSEMBLY, EditorParts, describe_assembly, describe_part
 
 router = APIRouter(prefix="/parts")
 
@@ -63,10 +66,39 @@ def _error(error):
 
 @router.get("")
 def list_parts():
+    """Both kinds of My parts in one answer, told apart by ``kind``: a user part by its name, an assembly by
+    ``"assembly:<name>"``."""
+
     try:
-        return {"parts": {name: describe_part(d) for name, d in store().definitions().items()}}
+        parts = store()
+        listed = {name: describe_part(d) for name, d in parts.definitions().items()}
+        listed.update({ASSEMBLY + name: describe_assembly(d) for name, d in parts.assemblies().items()})
+        return {"parts": listed}
     except (ValueError, OSError) as error:
         raise _error(error) from error
+
+
+class AssemblyBody(BaseModel):
+    id: str                                                         # the plain group to keep
+    name: str
+    ports: dict[str, tuple[str, str]] = Field(default_factory=dict)   # shown name: [inner part id, port name]
+
+
+@router.post("/assembly")
+def save_assembly(body: AssemblyBody):
+    """Save as part: My parts keeps the group ``id`` as the assembly ``name``, and a use of it takes the group's place
+    (``EditorSession.save_as_part``). The answer is the scene, the use's id and the new part."""
+
+    from .api import _session, _svg_payload
+
+    session = _session()
+    try:
+        definition = session.save_as_part(body.id, body.name, body.ports, store().save)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Unknown component {error}") from error
+    except (ValueError, TypeError, OSError) as error:
+        raise _error(error) from error
+    return {"id": body.id, "part": describe_assembly(definition), **_svg_payload(session)}
 
 
 @router.post("")
@@ -113,10 +145,15 @@ async def import_part(request: Request):
         if size > 100*1024*1024:
             raise HTTPException(status_code=413, detail="Part exceeds the 100 MiB limit")
         chunks.append(chunk)
+    data = b"".join(chunks)
     try:
+        if not data.startswith(b"PK"):          # a part file is a zip; an assembly file is its record as JSON
+            definition = AssemblyDefinition.from_dict(json.loads(data))
+            Assembly(definition)                # it loads here, with no library, before My parts keeps it
+            return describe_assembly(store().save(definition))
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "upload.odpart"
-            path.write_bytes(b"".join(chunks))
+            path.write_bytes(data)
             factory = load_part(path, library=PartLibrary())
             return describe_part(store().save(factory.definition))
     except (ValueError, TypeError, OSError) as error:
@@ -126,6 +163,12 @@ async def import_part(request: Request):
 @router.get("/export")
 def export_part(name: str, definition_hash: str | None = None):
     try:
+        if name.startswith(ASSEMBLY):           # an assembly leaves as one file: its record as JSON
+            assembly = store().assembly(name[len(ASSEMBLY):])
+            stem = re.sub(r"[^A-Za-z0-9 ._-]", "_", assembly.name).strip() or "assembly"   # a header is Latin-1
+            data = json.dumps(assembly.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
+            return Response(data, media_type="application/json",
+                            headers={"Content-Disposition": f'attachment; filename="{stem}.odassembly"'})
         definition = definition_for(name, definition_hash)
         with tempfile.TemporaryDirectory() as temporary:
             path = save_part(definition, Path(temporary) / "part.odpart")

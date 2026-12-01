@@ -895,6 +895,154 @@ def test_the_editor_finds_a_part_inside_a_group(client: TestClient):
     scene_from_spec(copy.deepcopy(reply.json()["spec"]))   # it loads: the beam finds L1 and F1 by their ids
 
 
+# -- Save as part, My parts --------------------------------------------------------------------------------------- #
+
+def _own_library(monkeypatch, folder) -> None:
+    """Point the editor at a workspace folder of its own: a new editor, with an empty My parts."""
+
+    from optodraw.app import api
+    from optodraw.app.session import SessionStore
+    from optodraw.app.workspaces import WorkspaceStore
+
+    monkeypatch.setattr(api, "_store", SessionStore(WorkspaceStore(folder)))
+
+
+def _drawn(spec: dict) -> list[list[float]]:
+    """Where the scene of ``spec`` draws its links: each beam's stops and each route's two ends, as numbers, sorted."""
+
+    import copy
+
+    from optodraw.core.component import LINK_TYPES
+    from optodraw.schema import scene_from_spec
+
+    drawn = []
+    for node in scene_from_spec(copy.deepcopy(spec)).root.children:
+        if node.component_type in ("Beam", "FocusingBeam"):
+            drawn.append([float(v) for point in node.resolve_points() for v in point])
+        elif node.component_type in LINK_TYPES:
+            drawn.append([float(v) for point in (node.points[0], node.points[-1]) for v in point.as_tuple()])
+    return sorted(drawn, key=lambda numbers: [round(v, 3) for v in numbers])
+
+
+def test_save_as_part_turns_the_group_into_a_use_and_keeps_the_outer_links(client: TestClient, tmp_path,
+                                                                           monkeypatch):
+    """Save as part on a turned, lifted group: My parts keeps the assembly, and a use of it takes the group's place
+    with the group's id, place and turns. The beams between parts inside go into the definition, one with a stop
+    between two of them too, and each beam and route is drawn where it was. The cable names the port the request
+    shows; the beam to the detector ends on two ports the request left out, which the use shows all the same.
+    GET /api/parts lists the assembly and a new scene adds it. Undo (the page sends the scene from before) gives the
+    group back, and a save of a changed part under a name My parts holds is refused with no change."""
+
+    # mutant: in EditorSession.save_as_part do not show the ports that outer links end on: the beam to the detector
+    # ends on lens.out, which the use does not show, and the save answers 400
+    # mutant: in _into_frame give the link back as it is: the stop between the lens and the mirror is drawn turned 30
+    # degrees about the group's centre
+    # mutant: in EditorSession.save_as_part set the new scene before keep: the refused save leaves a use in the scene
+    _own_library(monkeypatch, tmp_path)
+    bench = _bench_to_group()
+    bench["beams"].append({"type": "Beam", "path": [["lens", "out"], [0.0, 10.0], ["mirror", "io"]], "wavelength": 532})
+    assert client.post("/api/scene", json={"spec": bench}).status_code == 200
+    group_id = client.post("/api/group", json={"ids": ["laser", "lens", "mirror"]}).json()["id"]
+    assert client.patch(f"/api/component/{group_id}", json={"params": {"angle": 30, "z": 5}}).status_code == 200
+    grouped = client.get("/api/scene").json()
+    group = next(entry for entry in grouped["components"] if entry["id"] == group_id)
+
+    reply = client.post("/api/parts/assembly", json={"id": group_id, "name": "bench",
+                                                     "ports": {"cable": ["laser", "e1"]}})
+    assert reply.status_code == 200, reply.text
+    saved, digest = reply.json()["spec"], reply.json()["part"]["definition_hash"]
+    assert [entry["id"] for entry in saved["components"]] == [group_id, "detector"]
+    assert saved["components"][0] == {"type": "Assembly", "id": group_id, "assembly": digest,
+                                      "center": group["center"], "angle": 30, "z": 5}
+    record = saved["assemblies"][digest]
+    assert record["name"] == "bench" and record["spec"]["components"] == group["children"]
+    assert record["ports"] == {"cable": ["laser", "e1"], "lens.out": ["lens", "out"], "mirror.io": ["mirror", "io"]}
+    first, through, stopped = grouped["beams"]          # laser to lens; lens off the mirror to the detector; the stop
+    assert [beam["id"] for beam in record["spec"]["beams"]] == [first["id"], stopped["id"]]
+    on_use = [[group_id, "lens.out"], [group_id, "mirror.io"], ["detector", "in"]]
+    assert saved["beams"] == [{**through, "path": on_use}]
+    (cable,) = grouped["routes"]
+    assert saved["routes"] == [{**cable, "to": [group_id, "cable"]}]
+    before, after = _drawn(grouped), _drawn(saved)
+    assert len(after) == len(before) == 4
+    for was, now in zip(before, after):
+        assert now == pytest.approx(was, abs=1e-6)
+
+    listed = client.get("/api/parts").json()["parts"]["assembly:bench"]
+    assert (listed["kind"], listed["name"], listed["definition_hash"]) == ("assembly", "bench", digest)
+    assert listed["ports"] == ["cable", "lens.out", "mirror.io"]
+
+    assert client.post("/api/scene", json={"spec": grouped}).status_code == 200      # Undo
+    assert client.get("/api/scene").json() == grouped
+    refused = client.post("/api/parts/assembly", json={"id": group_id, "name": "bench", "ports": {}})
+    assert refused.status_code == 400 and "already registered" in refused.json()["detail"]
+    assert client.get("/api/scene").json() == grouped
+
+    assert client.post("/api/scene/new", json={}).status_code == 200
+    added = client.post("/api/component", json={"name": "assembly:bench"})
+    assert added.status_code == 200, added.text
+    use = next(entry for entry in added.json()["spec"]["components"] if entry["id"] == added.json()["id"])
+    assert (use["type"], use["assembly"]) == ("Assembly", digest)
+    assert added.json()["spec"]["assemblies"] == {digest: record}
+
+
+_TAP_SVG = ('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
+            '<circle id="port:in" cx="-10" cy="0" data-orientation="180"/><circle id="port:out" cx="10" cy="0"/></svg>')
+
+
+def test_an_assembly_goes_to_another_editor_as_one_file(client: TestClient, tmp_path, monkeypatch):
+    """An assembly that holds a user part leaves one editor as one file and loads in another editor whose library is
+    empty: the user part travels inside it, and does not join that library. The import builds the assembly first:
+    a file that does not load is refused, and My parts does not keep it."""
+
+    # mutant: in EditorSession.save_as_part leave out the part_definitions of the user parts inside: the file names a
+    # user part that the second editor does not have
+    # mutant: in import_part drop the Assembly(definition) build: the broken file is kept, and My parts lists it
+    import json
+
+    from optodraw.parts import UserPart
+    from optodraw.schema import scene_from_spec
+
+    _own_library(monkeypatch, tmp_path / "one")
+    assert client.post("/api/parts", json={"name": "user:demo/Tap", "svg": _TAP_SVG}).status_code == 200
+    tap = client.post("/api/component", json={"name": "user:demo/Tap", "params": {"center": [-30, 0]}}).json()["id"]
+    lens = client.post("/api/component", json={"name": "Lens", "params": {"center": [10, 0]}}).json()["id"]
+    group_id = client.post("/api/group", json={"ids": [tap, lens]}).json()["id"]
+    reply = client.post("/api/parts/assembly", json={"id": group_id, "name": "tap bench",
+                                                     "ports": {"out": [tap, "out"]}})
+    assert reply.status_code == 200, reply.text
+    digest = reply.json()["part"]["definition_hash"]
+    record = reply.json()["spec"]["assemblies"][digest]
+    exported = client.get("/api/parts/export", params={"name": "assembly:tap bench"})
+    assert exported.status_code == 200
+    assert exported.headers["content-disposition"] == 'attachment; filename="tap bench.odassembly"'
+    assert exported.json() == record
+
+    _own_library(monkeypatch, tmp_path / "two")
+    assert client.get("/api/parts").json()["parts"] == {}
+    imported = client.post("/api/parts/import", content=exported.content)
+    assert imported.status_code == 200, imported.text
+    assert (imported.json()["kind"], imported.json()["definition_hash"]) == ("assembly", digest)
+    added = client.post("/api/component", json={"name": "assembly:tap bench"})
+    assert added.status_code == 200, added.text
+    assert sum(isinstance(node, UserPart) for node in scene_from_spec(added.json()["spec"]).walk()) == 1
+
+    broken = {**record, "name": "broken", "spec": {**record["spec"], "components": [
+        *record["spec"]["components"], {"type": "FutureMount", "id": "mount", "center": [0, 0]}]}}
+    refused = client.post("/api/parts/import", content=json.dumps(broken).encode())
+    assert refused.status_code == 400
+    assert "'broken'" in refused.json()["detail"] and "FutureMount" in refused.json()["detail"]
+    assert list(client.get("/api/parts").json()["parts"]) == ["assembly:tap bench"]
+
+    from optodraw.app import parts                      # a file over the size My parts reads is refused, not kept
+
+    _own_library(monkeypatch, tmp_path / "three")
+    monkeypatch.setattr(parts, "_MAX_ASSEMBLY", 200)
+    too_large = client.post("/api/parts/import", content=exported.content)
+    assert too_large.status_code == 400 and "tap bench" in too_large.json()["detail"]
+    assert client.get("/api/parts").json()["parts"] == {}
+
+
 def test_preset_preview_renders_and_404s_on_a_bad_name(client: TestClient):
     assert client.get("/api/presets/confocal_pl/preview").json()["svg"].startswith("<?xml")
     assert client.get("/api/presets/nope/preview").status_code == 404

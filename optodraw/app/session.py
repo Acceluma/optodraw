@@ -14,13 +14,16 @@ import logging
 import math
 import string
 
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from threading import RLock
 from typing import Any
 
+import numpy as np
+
 from optodraw.app.workspaces import FILES
-from optodraw.assembly import read_assemblies
+from optodraw.assembly import AssemblyDefinition, read_assemblies
 from optodraw.core.component import NON_PART_TYPES, Group
 from optodraw.core.scene import Scene
 from optodraw.core.transform import Transform, Vec3
@@ -104,6 +107,43 @@ def _place(entry: dict[str, Any], transform: Transform) -> None:
             entry[key] = round(float(value), 9)
         else:
             entry.pop(key, None)
+
+
+def _named_part(end: Any) -> str | None:
+    """The part id that a beam's stop or a route's end names (a bare id, or ``[part id, port]``); None for a point."""
+
+    if isinstance(end, str):
+        return end
+    if isinstance(end, (list, tuple)) and len(end) == 2 and isinstance(end[0], str):
+        return end[0]
+    return None
+
+
+def _link_ends(link: dict[str, Any]) -> list[Any]:
+    """A route's two ends, or a beam's stops."""
+
+    return [link.get("from"), link.get("to")] if "from" in link else list(link.get("path") or [])
+
+
+def _into_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
+    """A beam or a route between the parts of a group, with its plain points (a route's points, a beam's coordinate
+    stops) moved from the scene into the group's ``frame``: ``optodraw.assembly._in_frame`` moves them back for each
+    use of the assembly, so this is its inverse."""
+
+    matrix = frame.to_matrix_4x4()
+
+    def moved(value: Any) -> Any:
+        if not (isinstance(value, list) and len(value) in (2, 3)
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)):
+            return value
+        if len(value) == 3:
+            point = np.linalg.solve(matrix, [*value, 1.0])[:3]
+        else:       # _in_frame reads [x, y] as the point at height 0 in the frame, seen from above
+            point = np.linalg.solve(matrix[:2, :2], np.subtract(value, matrix[:2, 3]))
+        return [round(float(v), 9) for v in point]
+
+    key = "points" if "points" in link else "path"
+    return {**link, key: [moved(value) for value in link[key]]} if key in link else link
 
 
 def _inset_scene(entry: dict[str, Any]) -> dict[str, Any]:
@@ -616,13 +656,17 @@ class EditorSession:
     # -- mutations ---------------------------------------------------------- #
 
     def add_component(self, name: str, params: dict[str, Any] | None = None) -> str:
-        """Append a component, returning its assigned id. Validates by building."""
+        """Append a component, returning its assigned id. Validates by building. A name from My parts places a user
+        part (``"user:<group>/<name>"``) or a use of an assembly (``"assembly:<name>"``)."""
 
-        if name.startswith("user:"):
-            from .parts import EditorParts
+        from .parts import ASSEMBLY, EditorParts
+
+        if name.startswith(("user:", ASSEMBLY)):
             from .workspaces import WorkspaceStore
-            root = self._ws_store.root if self._ws_store is not None else WorkspaceStore().root
-            return self.add_part(EditorParts(root).get(name), params)
+            parts = EditorParts(self._ws_store.root if self._ws_store is not None else WorkspaceStore().root)
+            if name.startswith(ASSEMBLY):
+                return self.add_assembly(parts.assembly(name[len(ASSEMBLY):]), params)
+            return self.add_part(parts.get(name), params)
 
         params = dict(params or {})
         params.pop("type", None)
@@ -695,6 +739,29 @@ class EditorSession:
                 candidate.setdefault(key, {}).update(entry.pop(key, {}))
             candidate["components"].append(entry)
             scene_from_spec(candidate)
+            self._spec = candidate
+            self._refresh_traces()
+            return entry["id"]
+
+    def add_assembly(self, definition: AssemblyDefinition, params: dict[str, Any] | None = None) -> str:
+        """Place a use of the assembly ``definition``, which joins the scene's assemblies table. ``params`` may give
+        its ``center``, or ``near``: the point to put it at, in a free spot. Returns its id."""
+
+        values = dict(params or {})
+        with self._lock:
+            if values.get("center") is not None:
+                center = values["center"]
+            elif values.get("near") is not None:
+                center = self._free_spot(values["near"])
+            else:
+                center = [round(-90.0 + len(self._spec["components"]) * 26.0, 1), 0.0]
+            entry = {"type": "Assembly", "id": self._new_id("assembly"), "assembly": definition.digest,
+                     "center": center, "angle": 0.0}
+            candidate = deepcopy(self._spec)
+            candidate["assemblies"] = {**(candidate.get("assemblies") or {}),
+                                       definition.digest: deepcopy(definition.to_dict())}
+            candidate["components"].append(entry)
+            scene_from_spec(deepcopy(candidate))
             self._spec = candidate
             self._refresh_traces()
             return entry["id"]
@@ -1448,6 +1515,103 @@ class EditorSession:
             self._ensure_ids()
             self._refresh_traces()
             return [entry["id"] for entry in self._spec["components"][index:index + len(children)]]
+
+    def save_as_part(self, group_id: str, name: str, ports: dict[str, Any],
+                     keep: Callable[[AssemblyDefinition], Any]) -> AssemblyDefinition:
+        """Make the plain group ``group_id`` the assembly ``name`` and put a use of it in the group's place, in one
+        edit. The definition holds the group's parts where they stand in the group, and the beams and routes whose
+        ends are all inside it; the use keeps the group's id, place, turns and label. ``ports`` maps a shown name to
+        an inner ``(part id, port name)``. Each inner port that a beam or a route outside ends on is shown too (as
+        ``"<part id>.<port>"`` when ``ports`` leaves it out), and that link then ends on the use. ``keep`` stores the
+        definition (My parts) once the new scene loads; when either fails, nothing changes. An id that is not at the
+        top of the scene raises KeyError; another entry than a plain group, a group that holds a link or a mark, and
+        a scene that does not load raise ValueError. Returns the definition."""
+
+        from optodraw.parts.serialization import add_definition, read_definitions
+
+        name = str(name).strip()
+        shown = {str(key): tuple(end) for key, end in ports.items()}
+        if not name or not all(key.strip() for key in shown):
+            raise ValueError("an assembly needs a name, and so does each port it shows")
+        with self._lock:
+            group = self._find(group_id)
+            if group.get("type") != "Group":
+                raise ValueError(f"{group_id!r} is a {group.get('type')}, not a group")
+            children = deepcopy(group.get("children") or [])
+            for child in children:      # at the top of the part's scene a link is not drawn and a mark loses its place
+                if child.get("type") in NON_PART_TYPES - {"Group", "Assembly"}:
+                    raise ValueError(f"{group_id!r} holds a {child.get('type')}: only parts, groups and assemblies go "
+                                     f"into a part")
+            entries = _entries(children)
+            names = {entry.get("id") or entry.get("label") for entry in entries} - {None, ""}
+            uses = {entry.get("id") for entry in entries if entry.get("type") == "Assembly"} - {None, ""}
+
+            def inside(end: Any) -> bool:     # "<use id>/<inner id>" names a part inside a use in the group
+                part = _named_part(end)
+                return part is not None and (part in names or part.split("/", 1)[0] in uses)
+
+            def on_use(end: Any) -> Any:
+                """An end of an outer link on a part inside, named on the use: by its shown port, or by its id."""
+
+                if isinstance(end, str):
+                    return f"{group_id}/{end}"
+                end = (str(end[0]), str(end[1]))
+                key = next((key for key, value in shown.items() if value == end), None)
+                if key is None:
+                    key, count = ".".join(end), 1
+                    while key in shown:
+                        count += 1
+                        key = f"{'.'.join(end)}_{count}"
+                    shown[key] = end
+                return [group_id, key]
+
+            frame = self._nodes()[group_id].world_transform
+            inner: dict[str, list[Any]] = {"beams": [], "routes": []}
+            outer: dict[str, list[Any]] = {"beams": [], "routes": []}
+            for key in ("beams", "routes"):
+                for link in deepcopy(self._spec.get(key) or []):
+                    named = [end for end in _link_ends(link) if _named_part(end) is not None]
+                    if named and all(inside(end) for end in named):
+                        inner[key].append(_into_frame(link, frame))
+                        continue
+                    for side in ("from", "to"):
+                        if inside(link.get(side)):
+                            link[side] = on_use(link[side])
+                    if "path" in link:
+                        link["path"] = [on_use(end) if inside(end) else end for end in link["path"]]
+                    outer[key].append(link)
+
+            spec: dict[str, Any] = {"components": children, "routes": inner["routes"], "beams": inner["beams"]}
+            known, manifests, assets = read_definitions(self._spec), {}, {}
+            for entry in entries:           # the user parts inside, which an editor with another library must load
+                if entry.get("part_definition") in known:
+                    add_definition(known[entry["part_definition"]], manifests, assets)
+            if manifests:
+                spec.update(part_definitions=manifests, assets=assets)
+            table = self._spec.get("assemblies") or {}
+            nested = {entry["assembly"]: deepcopy(table[entry["assembly"]]) for entry in entries
+                      if entry.get("type") == "Assembly" and entry.get("assembly") in table}
+            if nested:
+                spec["assemblies"] = nested
+            definition = AssemblyDefinition(name, spec, shown)
+
+            use = {"type": "Assembly", "id": group_id, "assembly": definition.digest,
+                   **{key: group[key] for key in ("label", "center", "angle", "z", "rotation_x", "rotation_y")
+                      if key in group}}
+            candidate = deepcopy(self._spec)
+            candidate["components"] = [use if entry.get("id") == group_id else entry
+                                       for entry in candidate["components"]]
+            candidate["assemblies"] = {**(candidate.get("assemblies") or {}),
+                                       definition.digest: deepcopy(definition.to_dict())}
+            candidate["beams"], candidate["routes"] = outer["beams"], outer["routes"]
+            try:
+                scene_from_spec(deepcopy(candidate))
+            except KeyError as error:   # a mark names a part that went into the assembly
+                raise ValueError(f"saving {group_id!r} as a part leaves a scene that does not load: {error}") from error
+            keep(definition)
+            self._spec = candidate
+            self._refresh_traces()
+            return definition
 
     def delete(self, item_id: str) -> None:
         """Remove a component, beam, or route by id.

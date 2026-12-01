@@ -425,12 +425,16 @@ def delete_workspace(name: str) -> dict[str, Any]:
 def catalog(platform: str | None = None, category: str | None = None) -> dict[str, Any]:
     from optodraw.catalog import component_catalog, list_component_categories
     from .parts_api import store
-    from .parts import describe_part
+    from .parts import ASSEMBLY, describe_assembly, describe_part
 
     components = component_catalog(platform=platform, category=category)
-    for name, definition in store().definitions().items():
+    parts = store()
+    for name, definition in parts.definitions().items():
         if (platform is None or definition.platform == platform) and category in {None, "my_parts"}:
             components[name] = describe_part(definition)
+    if platform in {None, "free_space"} and category in {None, "my_parts"}:     # an assembly is a free-space scene
+        for name, definition in parts.assemblies().items():
+            components[ASSEMBLY + name] = describe_assembly(definition)
 
     from .palette_groups import SECTIONS, palette_place
 
@@ -482,6 +486,19 @@ def _preview_svg(name: str, view: str = "2d") -> str:
 def preview(name: str, view: str = "2d", definition_hash: str | None = None) -> dict[str, Any]:
     if view not in {"1d", "2d"}:
         raise HTTPException(status_code=400, detail="Preview view must be '1d' or '2d'")
+    from .parts import ASSEMBLY
+
+    if name.startswith(ASSEMBLY):                       # a palette card of an assembly in My parts: a use of it
+        from optodraw.assembly import Assembly
+        from optodraw.core.scene import Scene
+        from optodraw.notebook_1d import render_notebook_1d
+        from .parts_api import store
+        try:
+            scene = Scene(width=90, height=90)
+            scene.add(Assembly(store().assembly(name[len(ASSEMBLY):])))
+            return {"svg": render_notebook_1d(scene) if view == "1d" else scene.render_svg().as_svg()}
+        except (KeyError, ValueError, OSError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
     if name.startswith("user:"):
         from .parts_api import definition_for
         from optodraw.parts import UserPart
