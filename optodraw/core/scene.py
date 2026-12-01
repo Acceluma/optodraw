@@ -8,8 +8,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from optodraw.animation import AnimationTimeline
     from optodraw.assembly import Assembly
+    from optodraw.inventory import Inventory, Item
 
 from optodraw.core.beam import DEFAULT_BEAM_STYLE, BeamStyle
 from optodraw.core.component import ANNOTATION_TYPES, Component, Group
@@ -310,6 +313,50 @@ class Scene:
 
         items = self._parts(components)
         return optimize_layout(items, **kwargs)
+
+    # -- the lab items of the parts: optodraw.inventory ----------------------
+    @classmethod
+    def from_items(cls, inventory: Inventory, codes: Iterable[str], *, table: Component | None = None,
+                   title: str = "Setup") -> Scene:
+        """A setup from the items ``codes`` of ``inventory``, each once, in their order: an ``OpticalTable`` (``table``,
+        or one made to fit) and the part of each item (``Inventory.part``) in rows on it, not connected. A part's id is
+        its item's code with each character other than ``A-Z a-z 0-9 _ -`` as ``_``, and a number at the end when two
+        codes give one id."""
+
+        from optodraw.inventory import scene_from_items
+
+        return scene_from_items(inventory, codes, table=table, title=title)
+
+    def items(self) -> list[Item]:
+        """The lab item of each part that has one, in scene order, the parts in groups and assemblies too; an item on
+        two parts is in the list twice."""
+
+        return [node.item for node in self.walk() if node.item is not None]
+
+    def connections(self) -> list[dict[str, Any]]:
+        """The routes and the hops of the beams as data, each end with the item and the id of its part: see
+        :func:`optodraw.inventory.scene_connections`."""
+
+        from optodraw.inventory import scene_connections
+
+        return scene_connections(self)
+
+    def check_items(self, inventory: Inventory, codes: Iterable[str] | None = None) -> list[str]:
+        """The faults of the scene's items against ``inventory`` (an item twice, a code it does not have, an item that
+        is not usable, an item outside ``codes``, a part with no item): see
+        :func:`optodraw.inventory.check_scene_items`."""
+
+        from optodraw.inventory import check_scene_items
+
+        return check_scene_items(self, inventory, codes)
+
+    def refresh_items(self, inventory: Inventory) -> int:
+        """Give each part the item of its code as ``inventory`` has it now; the number of parts whose copy changed. See
+        :func:`optodraw.inventory.refresh_scene_items`."""
+
+        from optodraw.inventory import refresh_scene_items
+
+        return refresh_scene_items(self, inventory)
 
     # -- render entry points -----------------------------------------------
     def set_view_layout(self, layout: dict[str, dict[str, Any]]) -> "Scene":

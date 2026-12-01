@@ -1175,6 +1175,10 @@
     "label",
     "opacity"
   ],
+  "Inventory": [
+    "rows",
+    "source"
+  ],
   "Iris": [
     "center",
     "angle",
