@@ -139,6 +139,9 @@ export const api = {
   move: (id, center, angle) =>
     request("POST", `/api/component/${encodeURIComponent(id)}/move`, { center, angle }),
   remove: (id) => request("DELETE", `/api/component/${encodeURIComponent(id)}`),
+  // the answer names the new group's id (group) or the ids of the parts given back (ungroup)
+  group: (ids) => request("POST", "/api/group", { ids }),
+  ungroup: (id) => request("POST", "/api/ungroup", { id }),
   ports: () => request("GET", "/api/ports"),
   addBeam: (path, wavelength = 633, width = 0.8) =>
     request("POST", "/api/beam", { path, wavelength, width }),

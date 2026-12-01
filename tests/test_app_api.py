@@ -708,6 +708,109 @@ class TestArrangeLayout:
         assert client.post("/api/scene/arrange", json={"strategy": "grid"}).status_code == 400
 
 
+# -- Group and Ungroup ------------------------------------------------------------------------------------------- #
+
+_BENCH_PARTS = ("laser", "lens", "mirror", "detector")
+
+
+def _bench_to_group() -> dict:
+    """A made-up bench: a laser, a lens and a lifted fold mirror to group, and a detector beside them; a beam from the
+    laser to the lens, one from the lens off the mirror into the detector, and a cable from the detector to the laser."""
+
+    from optodraw import Beam, Laser, Lens, Mirror, Photodiode, Scene
+
+    scene = Scene(title="bench", width=200, height=120, platform="free_space")
+    laser = scene.add(Laser(center=(-50, 0), label="laser"))
+    lens = scene.add(Lens(center=(-20, 0), focal_length=40, label="lens"))
+    mirror = scene.add(Mirror(center=(20, 0), angle=45, z=4, label="mirror"))
+    detector = scene.add(Photodiode(center=(20, 40), angle=-90, label="detector"))
+    scene.add(Beam((laser, "out"), (lens, "in")))
+    scene.add(Beam((lens, "out"), (mirror, "io"), (detector, "in")))
+    scene.route((detector, "e1"), (laser, "e1"), kind="electrical")
+    return scene.to_spec()
+
+
+def _places(spec: dict) -> dict[str, float]:
+    """Where each part of the bench is in the scene, as numbers by name: the 16 entries of its world transform, and
+    each port's centre and the way it faces (cosine and sine, so that 270 and -90 degrees agree)."""
+
+    import copy
+    import math
+
+    from optodraw.schema import scene_from_spec
+
+    numbers: dict[str, float] = {}
+    for node in scene_from_spec(copy.deepcopy(spec)).walk():
+        if node._id not in _BENCH_PARTS:
+            continue
+        for index, value in enumerate(node.world_transform.to_matrix_4x4().ravel()):
+            numbers[f"{node._id} {index}"] = float(value)
+        for name, port in node.world_ports().items():
+            way = math.radians(port.orientation_deg)
+            for axis, value in zip("xyzcs", (*port.center.as_tuple(), math.cos(way), math.sin(way))):
+                numbers[f"{node._id}.{name} {axis}"] = float(value)
+    return numbers
+
+
+def test_group_and_ungroup_keep_every_part_and_link_in_place(client: TestClient):
+    """Group puts three parts into one group and Ungroup gives them back: each part and each port stays where it is in
+    the scene, the beams and routes stay, and Undo (the editor sends the scene from before) gives that scene back.
+    Ungroup is checked on a group that was turned, lifted and tilted."""
+
+    # mutant: in EditorSession.group keep each part's centre as it was: the parts jump by the group's centre
+    # mutant: in EditorSession.ungroup write node.transform, not node.world_transform: the parts lose the group's turn
+    assert client.post("/api/scene", json={"spec": _bench_to_group()}).status_code == 200
+    flat = client.get("/api/scene").json()
+    reply = client.post("/api/group", json={"ids": ["mirror", "laser", "lens"]})
+    assert reply.status_code == 200
+    group_id, grouped = reply.json()["id"], reply.json()["spec"]
+    group = next(entry for entry in grouped["components"] if entry["id"] == group_id)
+    assert group["type"] == "Group" and [child["id"] for child in group["children"]] == ["laser", "lens", "mirror"]
+    assert [entry["id"] for entry in grouped["components"]] == [group_id, "detector"]    # in the place of the first
+    assert (grouped["beams"], grouped["routes"]) == (flat["beams"], flat["routes"])
+    assert _places(grouped) == pytest.approx(_places(flat), abs=1e-6)
+    assert client.post("/api/scene", json={"spec": flat}).json()["spec"] == flat        # Undo
+    assert client.post("/api/scene", json={"spec": grouped}).status_code == 200          # Redo
+
+    turn = {"angle": 90, "z": 5, "rotation_y": 15}
+    assert client.patch(f"/api/component/{group_id}", json={"params": turn}).status_code == 200
+    turned = client.get("/api/scene").json()
+    assert _places(turned) != pytest.approx(_places(grouped), abs=1e-6)                  # the parts went with it
+    reply = client.post("/api/ungroup", json={"id": group_id})
+    assert reply.status_code == 200 and reply.json()["ids"] == ["laser", "lens", "mirror"]
+    back = reply.json()["spec"]
+    assert [entry["id"] for entry in back["components"]] == ["laser", "lens", "mirror", "detector"]
+    assert (back["beams"], back["routes"]) == (flat["beams"], flat["routes"])
+    assert _places(back) == pytest.approx(_places(turned), abs=1e-6)
+    assert client.post("/api/scene", json={"spec": turned}).json()["spec"] == turned    # Undo
+
+
+def test_a_beam_to_a_part_in_a_group_follows_the_group_in_the_drawn_scene(client: TestClient):
+    """The editor keeps a drawn scene and builds only what changed. A beam names the laser, which is inside the group
+    that moved: it starts at the laser's new place."""
+
+    from optodraw import Beam, Laser, Mirror, Scene
+    from optodraw.app.api import _session
+
+    scene = Scene(title="bench", width=200, height=120, platform="free_space")
+    laser = scene.add(Laser(center=(-50, 0), label="laser"))
+    scene.add(Mirror(center=(-20, 30), label="mirror"))
+    fold = scene.add(Mirror(center=(40, 0), angle=45, label="fold"))
+    scene.add(Beam((laser, "out"), (fold, "io")))
+    assert client.post("/api/scene", json={"spec": scene.to_spec()}).status_code == 200
+    reply = client.post("/api/group", json={"ids": ["laser", "mirror"]}).json()
+    group = next(entry for entry in reply["spec"]["components"] if entry["id"] == reply["id"])
+
+    def start() -> tuple[float, ...]:
+        beam = next(node for node in _session().scene().root.children if node.component_type == "Beam")
+        return tuple(beam.resolve_points()[0])
+
+    before = start()
+    moved = [group["center"][0], group["center"][1] + 25.0]
+    assert client.post(f"/api/component/{reply['id']}/move", json={"center": moved, "angle": 0}).status_code == 200
+    assert start() == pytest.approx((before[0], before[1] + 25.0, before[2]))
+
+
 def test_preset_preview_renders_and_404s_on_a_bad_name(client: TestClient):
     assert client.get("/api/presets/confocal_pl/preview").json()["svg"].startswith("<?xml")
     assert client.get("/api/presets/nope/preview").status_code == 404

@@ -698,6 +698,11 @@ function renderContextActions(ids) {
   for (const f of FIGURE_ENTRIES.filter((e) => e.of?.includes(scene?.kind))) {
     mk(f.label, `Make a ${f.label} of this inset, beside it`, () => addFigure(f).catch(() => {}));
   }
+  const parts = ids.filter((id) => (currentSpec?.components || []).some((c) => c.id === id));
+  if (parts.length >= 2) mk("Group", "Group: the parts move, turn and lift as one (Ctrl+G)", () => groupSelected());
+  if (parts.some((id) => entryFor(id)?.type === "Group")) {
+    mk("Ungroup", "Ungroup: the parts come back, each where it is (Ctrl+Shift+G)", () => ungroupSelected());
+  }
   mk("Duplicate", "Duplicate (Ctrl+D)", () => duplicateSelected());
   mk("Delete", "Delete (Del)", () => deleteSelected(), "tb-btn tb-text ctx-danger");
 }
@@ -1031,6 +1036,34 @@ function refersTo(end, names) {
   return false;
 }
 
+// A copy takes new ids, the parts inside a group too: a beam that named one of them would find two.
+function newIds(entry) {
+  entry.id = newId(entry.type);
+  for (const child of entry.children || []) newIds(child);
+}
+
+// Group (Ctrl+G): the selected parts become one group, each where it is, which is selected, moved, turned, lifted
+// and deleted as one. Ungroup (Ctrl+Shift+G) gives the parts of the selected group back. Each is one undo step.
+function groupSelected() {
+  const ids = selComponentIds();
+  if (ids.length < 2) { setStatus("Group: select two or more parts first"); return; }
+  return withStatus("Group", async () => {
+    const payload = await api.group(ids);
+    commit(payload);
+    canvas.select(payload.id);
+  });
+}
+
+function ungroupSelected() {
+  const id = selComponentIds().find((cid) => entryFor(cid)?.type === "Group");
+  if (!id) { setStatus("Ungroup: select a group first"); return; }
+  return withStatus("Ungroup", async () => {
+    const payload = await api.ungroup(id);
+    commit(payload);
+    canvas.selectMany(payload.ids);
+  });
+}
+
 function duplicateSelected() {
   const ids = selComponentIds();
   if (!ids.length) return;
@@ -1038,7 +1071,7 @@ function duplicateSelected() {
   return applySpec("Duplicate", (next) => {
     for (const id of ids) {
       const copy = clone(next.components.find((c) => c.id === id));
-      copy.id = newId(copy.type);
+      newIds(copy);
       const c = ctr(copy); copy.center = [c[0] + gridSize, c[1] + gridSize];
       next.components.push(copy); created.push(copy.id);
     }
@@ -1059,7 +1092,7 @@ function paste() {
   return applySpec("Paste", (next) => {
     for (const src of clipboard) {
       const copy = clone(src);
-      copy.id = newId(copy.type);
+      newIds(copy);
       const c = ctr(copy); copy.center = [c[0] + step, c[1] + step];
       next.components.push(copy); created.push(copy.id);
     }
@@ -2985,10 +3018,11 @@ window.addEventListener("message", (e) => {
       }
       canvas.select(data.id); // keep selection -> 3D re-highlights + re-attaches gizmo
     });
-  } else if (data.type === "optodraw-key") {      // Ctrl/Cmd+C, V, D, Delete, or A/S/D, pressed while the 3D view had the keyboard
+  } else if (data.type === "optodraw-key") {      // Ctrl/Cmd+C, V, D, G, Delete, or A/S/D, pressed while the 3D view had the keyboard
     if (data.key === "c") copySelected();
     else if (data.key === "v") paste();
     else if (data.key === "d") duplicateSelected();
+    else if (data.key === "g") { if (data.shift) ungroupSelected(); else groupSelected(); }
     else if (data.key === "delete") deleteSelected();
     else if (data.key === "align") alignToFirst(["xy", "xz", "yz"].includes(data.axes) ? data.axes : "xy");
   } else if (data.type === "optodraw-undo") {
@@ -3051,6 +3085,9 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.key.toLowerCase() === "a" && !inField) {
     e.preventDefault();
     canvas.selectMany((currentSpec?.components || []).map((c) => c.id));
+  } else if (mod && e.key.toLowerCase() === "g" && !inField) {
+    e.preventDefault();
+    if (e.shiftKey) ungroupSelected(); else groupSelected();
   } else if (mod && e.key.toLowerCase() === "d") {
     e.preventDefault();
     duplicateSelected();
@@ -3129,6 +3166,13 @@ function commandSources() {
   act("Toggle grid", "Show / hide the grid", "i-grid", clickById("btn-grid"));
   act("Select all", "", "i-fit", () => canvas.selectMany((currentSpec?.components || []).map((c) => c.id)), "⌘A");
   if (canvas.selectedIds.length) {
+    const parts = selComponentIds();
+    if (parts.length >= 2) {
+      act("Group selection", "The parts move, turn and lift as one", "i-layers", groupSelected, "⌘G");
+    }
+    if (parts.some((id) => entryFor(id)?.type === "Group")) {
+      act("Ungroup", "The parts come back, each where it is", "i-layers", ungroupSelected, "⇧⌘G");
+    }
     act("Duplicate selection", "", "i-duplicate", duplicateSelected, "⌘D");
     act("Delete selection", "", "i-trash", deleteSelected, "⌫");
   }

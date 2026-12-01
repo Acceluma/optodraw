@@ -447,6 +447,10 @@ def catalog(platform: str | None = None, category: str | None = None) -> dict[st
 def describe(name: str, definition_hash: str | None = None) -> dict[str, Any]:
     from optodraw.catalog import describe_component
 
+    if name in ("Group", "Assembly"):     # no catalogue parts: the inspector edits what their records keep
+        turns = ("z", "rotation_x", "rotation_y")
+        return {"category": "group", "parameters": ["label", "center", "angle", *turns],
+                "param_meta": {key: {"type": "number", "default": 0.0} for key in turns}}
     try:
         if name.startswith("user:"):
             from .parts_api import definition_for
@@ -938,6 +942,41 @@ def delete_component(component_id: str) -> dict[str, Any]:
     except KeyError as error:
         raise HTTPException(status_code=404, detail=f"Unknown item '{component_id}'") from error
     return _svg_payload(_session())
+
+
+class GroupBody(BaseModel):
+    ids: list[str]
+
+
+class UngroupBody(BaseModel):
+    id: str
+
+
+@router.post("/group")
+def group_components(body: GroupBody) -> dict[str, Any]:
+    """Put the parts ``ids`` into one new group, each where it is; the beams and routes stay. The answer names the
+    group's id."""
+
+    try:
+        group_id = _session().group(body.ids)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Unknown component {error}") from error
+    except (ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"id": group_id, **_svg_payload(_session())}
+
+
+@router.post("/ungroup")
+def ungroup_component(body: UngroupBody) -> dict[str, Any]:
+    """Give back the parts of a group, each where it is. The answer names their ids."""
+
+    try:
+        ids = _session().ungroup(body.id)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"Unknown component {error}") from error
+    except (ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"ids": ids, **_svg_payload(_session())}
 
 
 # -- render / export -------------------------------------------------------- #

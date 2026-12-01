@@ -87,6 +87,8 @@ class RetainedScene:
             entry for entry, before in zip(spec.get("components", []), old.get("components", []))
             if entry != before
         ]
+        if any(entry.get("children") for entry in changed_entries):
+            return False                    # a beam or a route may name a part inside a changed group: rebuild all
         changed = {entry["id"] for entry in changed_entries}
         named = changed | {entry["label"] for entry in changed_entries if entry.get("label")}
         if any(_links(entry) & named for entry, before in zip(spec.get("components", []), old.get("components", []))

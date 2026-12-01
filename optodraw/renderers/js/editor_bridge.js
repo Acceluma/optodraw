@@ -221,10 +221,11 @@
         if (window.parent) window.parent.postMessage({ type: 'optodraw-undo', redo: key === 'y' || ev.shiftKey }, '*');
         return;
       }
-      // Ctrl/Cmd+C copy, +V paste, +D duplicate: the editor keeps the clipboard, so pass them up to it
-      if ((ev.metaKey || ev.ctrlKey) && (key === 'c' || key === 'v' || key === 'd')) {
+      // Ctrl/Cmd+C copy, +V paste, +D duplicate, +G group (+Shift+G ungroup): the editor keeps the clipboard and
+      // the scene, so pass them up to it
+      if ((ev.metaKey || ev.ctrlKey) && (key === 'c' || key === 'v' || key === 'd' || key === 'g')) {
         ev.preventDefault();
-        if (window.parent) window.parent.postMessage({ type: 'optodraw-key', key: key }, '*');
+        if (window.parent) window.parent.postMessage({ type: 'optodraw-key', key: key, shift: ev.shiftKey }, '*');
         return;
       }
       if (ev.metaKey || ev.ctrlKey) return;

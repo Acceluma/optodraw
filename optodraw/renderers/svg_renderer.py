@@ -297,8 +297,9 @@ class SvgRenderer:
 
         if isinstance(node, Group):
             g_attrs = {"transform": self._node_transform(node)}
-            # an assembly is one part in the editor: its id is on the group round its inner parts, which carry none
-            if self.editable and isinstance(node, Assembly) and selected_as(node) is node:
+            # an assembly or a group is one part in the editor: its id is on the group round its inner parts, which
+            # carry none
+            if self.editable and selected_as(node, groups=True) is node:
                 component_id = self.component_ids.get(id(node))
                 if component_id:
                     g_attrs["data-component-id"] = component_id
@@ -334,7 +335,7 @@ class SvgRenderer:
 
         is_link = isinstance(node, (Beam, Route, FocusingBeam)) or getattr(node, "component_type", "") in {"Beam", "Route", "WaveguideRoute", "FiberRoute", "FocusingBeam"}
         g_attrs: dict[str, Any] = {} if is_link else {"transform": self._node_transform(node)}
-        if self.editable and selected_as(node) is node:     # a part or a link of an assembly selects the assembly
+        if self.editable and selected_as(node, groups=True) is node:   # a part in an assembly or a group selects it
             component_id = self.component_ids.get(id(node))
             if component_id:
                 g_attrs["data-component-id"] = component_id

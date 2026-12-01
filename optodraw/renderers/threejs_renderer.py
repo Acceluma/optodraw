@@ -1137,8 +1137,8 @@ class ThreeJsRenderer:
             self._category_cache = cache
         return cache.get(ctype, "")
 
-    def _pivot(self, use: Assembly) -> dict[str, Any] | None:
-        """The editor's handle on an assembly: an empty frame at the assembly's place and turn, with its id. The gizmo
+    def _pivot(self, use: Group) -> dict[str, Any] | None:
+        """The editor's handle on an assembly or a group: an empty frame at its place and turn, with its id. The gizmo
         attaches to it, and the editor bridge moves the inner parts and links, which carry the same id, with it. None
         with no id."""
 
@@ -1166,7 +1166,7 @@ class ThreeJsRenderer:
     def _walk(self, node: Component, items: list, parent_id: str = ""):
         if isinstance(node, Group):
             use = isinstance(node, Assembly) and selected_as(node) is node
-            if self.editable and use:
+            if self.editable and selected_as(node, groups=True) is node:     # a group is moved as an assembly is
                 pivot = self._pivot(node)
                 if pivot is not None:
                     items.append(pivot)
@@ -1197,10 +1197,10 @@ class ThreeJsRenderer:
         if sx != 1.0 or sz != 1.0:
           entry["localScale"] = [sx, 1.0, sz]
         if self.editable:
-            picked = selected_as(node)                # a click on a part or a link of an assembly selects the assembly
+            picked = selected_as(node, groups=True)   # a click on a part in an assembly or a group selects that
             entry["componentId"] = self.component_ids.get(id(picked))
             if picked is not node:
-                entry["inner"] = True                 # it moves with its assembly's pivot; the gizmo never takes it
+                entry["inner"] = True                 # it moves with its holder's pivot; the gizmo never takes it
         ctype_entry = getattr(node, "component_type", "")
         if self._is_chip_item(node):
             entry["chip"] = True  # the auto die fits around CHIP items only

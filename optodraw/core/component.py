@@ -474,10 +474,17 @@ def port_owner(part: Component | None, port: str) -> tuple[Component | None, str
     return part, port
 
 
-def selected_as(node: Component) -> Component:
+def selected_as(node: Component, *, groups: bool = False) -> Component:
     """What a click on ``node`` selects in a view: the outermost assembly that holds it, or that owns it (an inner
-    beam or route of an assembly); else the node itself."""
+    beam or route of an assembly); else the node itself. With ``groups`` (the editor's click targets), a plain group
+    is one part as an assembly is: the outermost group of either kind that holds it, below the scene's root. The
+    names a view draws keep the rule without ``groups``: a part in a plain group keeps its own label."""
 
     from optodraw.assembly import _outermost_use
 
-    return _outermost_use(getattr(node, "owner", None) or node, None) or node
+    node = getattr(node, "owner", None) or node
+    if not groups:
+        return _outermost_use(node, None) or node
+    while node._parent is not None and node._parent._parent is not None:
+        node = node._parent
+    return node

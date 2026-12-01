@@ -21,7 +21,9 @@ from typing import Any
 
 from optodraw.app.workspaces import FILES
 from optodraw.assembly import read_assemblies
+from optodraw.core.component import NON_PART_TYPES
 from optodraw.core.scene import Scene
+from optodraw.core.transform import Transform, Vec3
 from optodraw.figure.inset import LINK_ENDS
 from optodraw.figure.sources import POLYGON_LIMIT
 from optodraw.schema import (
@@ -87,6 +89,21 @@ def _entries(components: Any) -> list[dict[str, Any]]:
         if isinstance(entry, dict):
             found += [entry, *_entries(entry.get("children"))]
     return found
+
+
+def _place(entry: dict[str, Any], transform: Transform) -> None:
+    """Write ``transform`` into a part's entry as its centre, angle, height and turns out of the table plane. A height
+    or a turn of 0 is left out, as a saved scene leaves it out."""
+
+    position, turn = transform.position, transform.rotation_deg
+    # rounded to 1e-9 units: the noise of a composed turn (29.999999999999996) goes, the place stays
+    entry["center"] = [round(float(position.x), 9), round(float(position.y), 9)]
+    entry["angle"] = round(float(turn.z), 9)
+    for key, value in (("z", position.z), ("rotation_x", turn.x), ("rotation_y", turn.y)):
+        if abs(float(value)) > 1e-9:
+            entry[key] = round(float(value), 9)
+        else:
+            entry.pop(key, None)
 
 
 def _inset_scene(entry: dict[str, Any]) -> dict[str, Any]:
@@ -1349,6 +1366,69 @@ class EditorSession:
                 entry["center"] = center
             self._refresh_traces()  # rays follow the tidied optics
 
+    def group(self, ids: list[str]) -> str:
+        """Put the parts ``ids`` (two or more, each at the top of the scene) into one new group, in the scene's order
+        and at the place in the list of the first of them. The group stands at the centre of their bounds with no
+        turn, and each part stays where it is in the scene: its place becomes relative to the group's. Beams and
+        routes name parts by id, so they stay. Returns the group's id. An id that is not a part at the top of the
+        scene raises KeyError; a mark, a link or the grid raises ValueError."""
+
+        from optodraw.layout import estimate_component_bounds
+
+        with self._lock:
+            wanted = set(ids)
+            if len(wanted) < 2:
+                raise ValueError("a group needs two or more parts")
+            for item_id in wanted:
+                kind = self._find(item_id).get("type")
+                if kind in NON_PART_TYPES - {"Group", "Assembly"}:
+                    raise ValueError(f"{item_id!r} is a {kind}: only parts, groups and assemblies go into a group")
+            nodes = self._nodes()
+            corners = []
+            for item_id in wanted:
+                x0, y0, x1, y1 = estimate_component_bounds(nodes[item_id])
+                place = nodes[item_id].world_transform
+                corners += [place.apply_to_point(Vec3(x, y, 0.0)) for x in (x0, x1) for y in (y0, y1)]
+            xs, ys = [float(p.x) for p in corners], [float(p.y) for p in corners]
+            middle = [round((min(xs) + max(xs)) / 2.0, 3), round((min(ys) + max(ys)) / 2.0, 3)]
+            into_group = Transform(position=Vec3(-middle[0], -middle[1], 0.0))   # from the scene into the group
+            group_id = self._new_id("group")
+            candidate = deepcopy(self._spec)
+            entries = candidate["components"]
+            first = next(index for index, entry in enumerate(entries) if entry.get("id") in wanted)
+            children = [entry for entry in entries if entry.get("id") in wanted]
+            for child in children:
+                _place(child, into_group.compose(nodes[child["id"]].world_transform))
+            candidate["components"] = [entry for entry in entries if entry.get("id") not in wanted]
+            candidate["components"].insert(first, {"type": "Group", "id": group_id, "center": middle, "angle": 0.0,
+                                                   "children": children})
+            scene_from_spec(deepcopy(candidate))
+            self._spec = candidate
+            self._refresh_traces()
+            return group_id
+
+    def ungroup(self, group_id: str) -> list[str]:
+        """Give back the parts of the group ``group_id``, at the top of the scene in the group's place in the list,
+        each where it is in the scene: the group's place and turns go into each part's own. Returns their ids (a part
+        that had none gets one). An id that is not at the top of the scene raises KeyError; an entry that is not a
+        plain group (a part, a use of an assembly) raises ValueError."""
+
+        with self._lock:
+            kind = self._find(group_id).get("type")
+            if kind != "Group":
+                raise ValueError(f"{group_id!r} is a {kind}, not a group")
+            candidate = deepcopy(self._spec)
+            index = next(i for i, entry in enumerate(candidate["components"]) if entry.get("id") == group_id)
+            children = candidate["components"][index].get("children") or []
+            for child, node in zip(children, self._nodes()[group_id].children, strict=True):
+                _place(child, node.world_transform)
+            candidate["components"][index:index + 1] = children
+            scene_from_spec(deepcopy(candidate))
+            self._spec = candidate
+            self._ensure_ids()
+            self._refresh_traces()
+            return [entry["id"] for entry in self._spec["components"][index:index + len(children)]]
+
     def delete(self, item_id: str) -> None:
         """Remove a component, beam, or route by id.
 
@@ -1451,8 +1531,8 @@ class EditorSession:
     def _existing_ids(self) -> set[str]:
         ids: set[str] = set()
         for key in ("components", "beams", "routes"):
-            for entry in self._spec.get(key, []):
-                if isinstance(entry, dict) and "id" in entry:
+            for entry in _entries(self._spec.get(key)):     # the parts inside groups too: a new id is not theirs
+                if "id" in entry:
                     ids.add(entry["id"])
         return ids
 
