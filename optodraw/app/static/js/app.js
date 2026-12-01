@@ -116,12 +116,14 @@ let historyIndex = -1;
 const clone = (obj) => JSON.parse(JSON.stringify(obj));
 
 let statusTimer = null;     // one timer: an earlier message's timer must not clear a later one with the same text
+let unsavedLine = "";       // why the server did not save the last edit (the payload's "unsaved"): a lasting line
 function setStatus(msg, isError = false) {
+  if (!msg && unsavedLine) [msg, isError] = [unsavedLine, true];    // a cleared line gives back what is not saved
   els.status.textContent = msg;
   els.status.style.color = isError ? "var(--danger)" : "var(--text-3)";
   clearTimeout(statusTimer);
   if (msg && !isError) {
-    statusTimer = setTimeout(() => { if (els.status.textContent === msg) els.status.textContent = ""; }, 2500);
+    statusTimer = setTimeout(() => { if (els.status.textContent === msg) setStatus(""); }, 2500);
   }
 }
 
@@ -538,7 +540,13 @@ function applyPayload(payload) {
   if (payload.hardware !== undefined) canvas.setHardware(payload.hardware);
   if (payload.svg !== undefined) canvas.setSvg(payload.svg);
   applySceneStyle(currentSpec);
-  if (payload.workspace) { setWorkspace(payload.workspace); els.wsName.textContent = payload.workspace; flashSaved(); }
+  if (payload.workspace) {
+    setWorkspace(payload.workspace); els.wsName.textContent = payload.workspace;
+    const was = unsavedLine;
+    unsavedLine = payload.unsaved ? `Not saved: ${payload.unsaved}` : "";   // it stays until an answer saves
+    if (unsavedLine) setStatus(unsavedLine, true);
+    else { if (was && els.status.textContent === was) setStatus(""); flashSaved(); }
+  }
   portsPromise = null; // ports move with the spec — refetch lazily on next use
   renderOutline(); // keep the Outline tree + count badge in sync with the spec
   syncTraceButton(); // Trace toggle reflects whether any source is emitting
@@ -857,12 +865,13 @@ async function openInset(id) {
   });
 }
 
-// Back out to `depth` open levels. Leaving an open part (a use of an assembly) asks first whether My parts takes the
-// change too; Yes is the default, Cancel stays inside. A refused Back shows the server's words and stays inside.
-// Resolves to false when the person stays inside.
+// Back out to `depth` open levels. Leaving an open part (a use of an assembly) with a change asks first whether My
+// parts takes the change too; Yes is the default, Cancel stays inside. With no change there is no question, and My
+// parts stays as it is. A refused Back shows the server's words and stays inside. Resolves to false when the person
+// stays inside.
 async function closeInsetTo(depth) {
   const parts = insetPath.slice(depth + 1).some((level) => level.kind === "assembly");
-  const updateLibrary = parts ? await askUpdateLibrary() : true;
+  const updateLibrary = parts && changedInside(depth) ? await askUpdateLibrary() : !parts;
   if (updateLibrary === null) return false;
   await withStatus("Going back", async () => {
     const payload = await api.closeInset(depth, updateLibrary);
@@ -877,6 +886,14 @@ async function closeInsetTo(depth) {
       .catch(() => {});
   }
   return true;
+}
+
+// Whether a level that Back to `depth` leaves holds a change: its scene now is not its scene as it opened, the first
+// entry of its undo history. After a reload inside, the page has no history of the levels around: it counts as a change.
+function changedInside(depth) {
+  if (outerHistory.length < insetPath.length - 1) return true;
+  const levels = [...outerHistory.slice(depth + 1), { entries: history, index: historyIndex }];
+  return levels.some(({ entries, index }) => JSON.stringify(entries[0]) !== JSON.stringify(entries[index]));
 }
 
 // "Update My parts too?": true (Yes, the default), false (No: My parts keeps the old version), null (Cancel or Esc).
@@ -2932,8 +2949,11 @@ function toggleWorkspaceMenu(open) {
 }
 
 // The answer names a large drawing by its key, so the page's size comes from the page as the session holds it.
-const openWs = (name) => withStatus(`Opening ${name}`, async () => loadWorkspace(await api.openWorkspace(name)))
-  .then(() => fetch("/api/scene")).then((res) => res.blob()).then((page) => noteLargePage(page.size));
+// Back to the page first (leaveInsets): an open part asks about My parts there, and a refusal or Cancel stops here.
+const openWs = (name) => withStatus(`Opening ${name}`, async () => {
+  await leaveInsets();
+  loadWorkspace(await api.openWorkspace(name));
+}).then(() => fetch("/api/scene")).then((res) => res.blob()).then((page) => noteLargePage(page.size), () => {});
 // A workspace name becomes a filename, so "My Chip!" and "My Chip" are the same
 // workspace. The server refuses to overwrite one with the other; here we come
 // back with a free name already filled in rather than making the user guess.
@@ -2958,6 +2978,7 @@ async function newWs() {
     });
     if (!name) return;
     try {
+      await leaveInsets();                  // a refusal or Cancel stops here, with its words
       loadWorkspace(await api.createWorkspace(name));
       setStatus(`Created ${name}`);
       return;
@@ -2991,6 +3012,7 @@ function newFromPreset(name) {
       const kept = els.wsName.textContent;
       const wanted = presetTitle(name);
       const target = (workspaces || []).includes(wanted) ? nextFreeName(wanted, workspaces) : wanted;
+      await leaveInsets();
       loadWorkspace(await api.createWorkspace(target, name));
       els.wsName.textContent = target;
       note = `Opened in a new workspace "${target}" — "${kept}" is untouched.`;
@@ -3013,7 +3035,10 @@ async function deleteWs() {
     title: "Delete workspace", message: `Delete "${cur}"? This cannot be undone.`,
     confirmText: "Delete", danger: true,
   });
-  if (ok) withStatus("Deleting", async () => loadWorkspace(await api.deleteWorkspace(cur)));
+  if (ok) withStatus("Deleting", async () => {
+    await leaveInsets();
+    loadWorkspace(await api.deleteWorkspace(cur));
+  });
 }
 
 els.workspaceBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWorkspaceMenu(); });
