@@ -790,6 +790,9 @@ def component_from_spec(spec: dict[str, Any], *, refs: dict[str, Component] | No
     # incl. devices whose constructors don't take them): 3D mount + animation choices.
     if "base_mount" in spec:
         component.base_mount = str(spec["base_mount"])
+    for flag in ("flip_horizontal", "flip_vertical"):      # a bench part's constructor does not keep a flip
+        if spec.get(flag) and not getattr(component, flag, False):
+            setattr(component, flag, True)
     _apply_height_and_turns(component, spec)
     if isinstance(spec.get("anim_params"), dict):
         component.anim_params = dict(spec["anim_params"])

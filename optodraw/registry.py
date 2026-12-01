@@ -130,7 +130,7 @@ _BUILTIN_METADATA: dict[str, dict[str, Any]] = {
     "Computer": {"category": "instruments", "platform": "free_space", "description": "Workstation: monitor, keyboard, and an electrical I/O port", "parameters": ["center", "angle", "size_mm", "label"]},
     "Oscilloscope": {"category": "instruments", "platform": "free_space", "description": "Bench oscilloscope with two BNC channel inputs", "parameters": ["center", "angle", "traces", "size_mm", "label"]},
     "SMU": {"category": "instruments", "platform": "free_space", "description": "Source-measure unit with HI/LO output jacks", "parameters": ["center", "angle", "size_mm", "label"]},
-    "CoincidenceCounter": {"category": "instruments", "platform": "free_space", "description": "Coincidence counter: a pulse input per channel, a timing window, counts out to a computer", "parameters": ["center", "angle", "channels", "window_ns", "size_mm", "label"]},
+    "CoincidenceCounter": {"category": "instruments", "platform": "free_space", "description": "Coincidence counter: a pulse input per channel, a timing window, counts out to a computer", "parameters": ["center", "angle", "channels", "window_ns", "label"]},
     "FPGABoard": {"category": "instruments", "platform": "free_space", "description": "FPGA development board with GPIO ports", "parameters": ["center", "angle", "size_mm", "label"]},
     "OSA": {"category": "instruments", "platform": "free_space", "description": "Optical spectrum analyzer with a fiber input", "parameters": ["center", "angle", "trace", "size_mm", "label"]},
     "OpticalPowerMeter": {"category": "instruments", "platform": "free_space", "description": "Optical power meter with a fiber input", "parameters": ["center", "angle", "reading", "size_mm", "label"]},

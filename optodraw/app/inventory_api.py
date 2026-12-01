@@ -2,9 +2,10 @@
 
 The list is the editor's, not a scene's. Three settings, read from the environment each time a route asks, set it up:
 ``OPTODRAW_INVENTORY`` (the list: a JSON or CSV file, or an http(s) URL), ``OPTODRAW_INVENTORY_MODELS`` (the model map
-file) and ``OPTODRAW_INVENTORY_LINK`` (a link with ``{code}`` for each item). With no list set, the editor reads
-nothing. The list loads the first time a route asks for it and on Refresh, within ``LOAD_TIMEOUT``; a source that does
-not answer gives its error in the list answer, and every other route works. No request names what to read."""
+file) and ``OPTODRAW_INVENTORY_LINK`` (an http(s) link with ``{code}`` for each item). With no list set, the editor
+reads nothing. The list loads the first time a route asks for it and on Refresh, within ``LOAD_TIMEOUT``; a source that
+does not answer, or any other fault of the load, gives its error in the list answer beside the last good list, and every
+other route works. No request names what to read."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from optodraw.inventory import Inventory, InventoryError
+from optodraw.inventory import Inventory, InventoryError, shown_url
 
 router = APIRouter(prefix="/inventory")
 
@@ -39,8 +40,8 @@ def settings() -> Settings:
 
 
 class _Loaded(NamedTuple):
-    """One read of the list: the settings it was read for, the list (None when it could not be read) and why not, and
-    the registry type of each item's part."""
+    """One read of the list: the settings it was read for, the list (the last good one of these settings when this
+    read failed, None when there is none) and why the read failed, and the registry type of each item's part."""
 
     key: tuple[str, str]
     inventory: Inventory | None
@@ -54,9 +55,9 @@ _loaded: _Loaded | None = None
 
 def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
     """The list of ``wanted`` with its model map, read now when it was not read for these settings (or with
-    ``again``), else as it was read; None with no list set. A list or a model map that cannot be read, or a map with a
-    fault, keeps its error until the next Refresh. Each item's part is built once here, for its type: a request builds
-    none."""
+    ``again``), else as it was read; None with no list set. A list or a model map that cannot be read, a map with a
+    fault, or any other error of the load keeps its error until the next Refresh, beside the last good list of these
+    settings (none on a first load). Each item's part is built once here, for its type: a request builds none."""
 
     global _loaded
     if not wanted.source:
@@ -64,19 +65,22 @@ def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
     key = (wanted.source, wanted.models)
     with _lock:
         if again or _loaded is None or _loaded.key != key:
+            last = _loaded if _loaded is not None and _loaded.key == key else _Loaded(key, None, None, {})
             try:
                 inventory = Inventory.load(wanted.source, models=wanted.models or None, timeout=LOAD_TIMEOUT)
-            except InventoryError as error:
-                _loaded = _Loaded(key, None, str(error), {})
-            else:
                 parts = {item.code: inventory.part(item.code).component_type for item in inventory}
+            except Exception as error:          # a fault of the list or the map is the list answer's error, not a 500
+                text = (str(error) if isinstance(error, InventoryError)
+                        else f"could not load {shown_url(wanted.source)}: {error}")
+                _loaded = last._replace(error=text)
+            else:
                 _loaded = _Loaded(key, inventory, None, parts)
         return _loaded
 
 
 def loaded_inventory() -> Inventory | None:
-    """The list the editor has read for the settings as they are now, or None (no list set, none read yet, or one
-    that could not be read). It reads nothing."""
+    """The last good list the editor has read for the settings as they are now, or None (no list set, none read yet,
+    or none that could be read). It reads nothing."""
 
     wanted, state = settings(), _loaded
     if not wanted.source or state is None or state.key != (wanted.source, wanted.models):
@@ -85,26 +89,34 @@ def loaded_inventory() -> Inventory | None:
 
 
 def _answer(wanted: Settings, state: _Loaded | None, q: str = "") -> dict[str, Any]:
-    """The list answer: each item that ``q`` finds (``Inventory.search``) with the type of its part, the id of the part
-    of the open scene that holds it at any depth (``placed``) and, with the link setting, its ``link``."""
+    """The list answer: the source (a URL as ``shown_url`` shows it), the error of the last read (None when it was
+    read), the ``warnings`` (the list's, and why the link setting is not used: it must start with http:// or https://
+    and hold ``{code}``) and each item of the last good list that ``q`` finds (``Inventory.search``), with the type of
+    its part, ``placed`` and, with the link setting, its ``link``. ``placed`` is the id of the part of the open scene
+    that holds the item at any depth, True when only a part of an outer level holds it (the page or an open assembly
+    around: ``EditorSession.held_items``), and None when no part holds it."""
 
     if state is None:
         return {"configured": False, "source": "", "error": None, "items": []}
+    link, warnings = wanted.link, []
+    if link and not (link.startswith(("http://", "https://")) and "{code}" in link):
+        link = ""
+        warnings.append("OPTODRAW_INVENTORY_LINK is not used: it must start with http:// or https:// and hold {code}")
     if state.inventory is None:
-        return {"configured": True, "source": wanted.source, "error": state.error, "items": []}
+        return {"configured": True, "source": shown_url(wanted.source), "error": state.error, "items": [],
+                "warnings": warnings}
     from .api import _session
 
-    held: dict[str, str | None] = {}
-    for node in _session().scene().walk():
-        if node.item is not None:
-            held.setdefault(node.item.code, node._id or None)
+    held = _session().held_items()
     items = []
     for item in state.inventory.search(q):
-        row = {**item.to_dict(), "part": state.parts[item.code], "placed": held.get(item.code)}
-        if wanted.link:
-            row["link"] = wanted.link.replace("{code}", quote(item.code, safe=""))
+        placed = (held[item.code] or True) if item.code in held else None
+        row = {**item.to_dict(), "part": state.parts[item.code], "placed": placed}
+        if link:
+            row["link"] = link.replace("{code}", quote(item.code, safe=""))
         items.append(row)
-    return {"configured": True, "source": state.inventory.source, "error": None, "items": items}
+    return {"configured": True, "source": state.inventory.source, "error": state.error, "items": items,
+            "warnings": [*state.inventory.warnings, *warnings]}
 
 
 @router.get("")

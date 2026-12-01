@@ -41,32 +41,41 @@ def parse_size_mm(value: Any, owner: str) -> tuple[float, float, float]:
 
 def parse_ports(ports: Any, owner: str) -> dict[str, str]:
     """The ``"name:kind"`` texts ``ports`` (a list, or one text such as "in:fiber; out:fiber") as a record of each
-    port's kind (``PORT_KINDS``, in lower case), in their order. A text with no name or another kind, or a name twice,
-    raises ValueError, which names ``owner``."""
+    port's kind (``PORT_KINDS``, in lower case), in their order. A value that is no text and no list (a count, a
+    record), a text with no name or another kind, or a name twice raises ValueError, which names ``owner``."""
 
+    usage = (f'{owner} ports are "name:kind" texts, as a list or one text such as "in:fiber; out:fiber", with kind '
+             f'one of {", ".join(PORT_KINDS)}')
     if isinstance(ports, str):
         ports = [port for port in ports.replace(";", ",").split(",") if port.strip()]
+    elif not isinstance(ports, (list, tuple)):
+        raise ValueError(f"{usage}, not {ports!r}")
     kinds: dict[str, str] = {}
     for port in ports:
         name, _, kind = (text.strip() for text in str(port).partition(":"))
         kind = kind.lower()
         if not name or kind not in PORT_KINDS:
-            raise ValueError(f'{owner} ports are "name:kind" texts, as a list or one text such as '
-                             f'"in:fiber; out:fiber", with kind one of {", ".join(PORT_KINDS)}, not {port!r}')
+            raise ValueError(f"{usage}, not {port!r}")
         if name in kinds:
             raise ValueError(f"{owner} has the port {name!r} twice")
         kinds[name] = kind
     return kinds
 
 
-def _plan_scale(size_mm: tuple[float, float, float], drawing: dict[str, Any]) -> tuple[float, float]:
-    """The stretch along x and along y that makes the box of the 2D ``drawing`` the width by the depth of
+def _plan_scale(size_mm: tuple[float, float, float], box: tuple[float, float, float, float]) -> tuple[float, float]:
+    """The stretch along x and along y that makes ``box``, the box of a 2D drawing, the width by the depth of
     ``size_mm``."""
 
-    from optodraw.layout import _bounds_from_geometry
-
-    x0, y0, x1, y1 = _bounds_from_geometry(drawing)
+    x0, y0, x1, y1 = box
     return size_mm[0] / MM_PER_UNIT / (x1 - x0), size_mm[1] / MM_PER_UNIT / (y1 - y0)
+
+
+def _stretched_place(value: float, low: float, high: float, scale: float) -> float:
+    """A place along one axis of a drawing whose box runs from ``low`` to ``high``, stretched about the origin by
+    ``scale``: inside the box it keeps its share of the box, outside it its distance from the nearest edge."""
+
+    inside = min(max(value, low), high)
+    return inside * scale + value - inside
 
 
 def _stretched_2d(node: dict[str, Any], sx: float, sy: float) -> dict[str, Any]:
@@ -97,9 +106,10 @@ def real_size(cls: type) -> type:
     """Give the part class ``cls`` an optional real size: the keyword ``size_mm`` = (width, depth, height) in mm
     (``parse_size_mm``), None by default; an empty text, as the inspector sends for an empty field, is no size too.
     With a size, the 3D look is stretched about the part's origin until its box (the box the 3D viewer measures) is
-    the size: x the width, y the height and z the depth, which is -y in plan. The 2D drawing and the ports are
-    stretched about the origin until the drawing's box is the width by the depth, the plan of that box, so each port
-    keeps its place on the drawing (a port on the front edge stays on it). The part's own details (a screen, the
+    the size: x the width, y the height and z the depth, which is -y in plan; it moves up or down so that its bottom
+    stays where the class has it. The 2D drawing is stretched about the origin until its box is the width by the
+    depth, the plan of that box. A port inside the drawing's box keeps its share of the box (a port on the front edge
+    stays on it); a port outside it keeps its distance from the nearest edge. The part's own details (a screen, the
     knobs, the jacks) stretch with the box. With no size the part is exactly as the class draws it, and each
     drawing costs one check of ``size_mm`` more."""
 
@@ -121,7 +131,11 @@ def real_size(cls: type) -> type:
     @functools.wraps(flat)
     def geometry_2d(self):
         drawing = flat(self)
-        return drawing if self.size_mm is None else _stretched_2d(drawing, *_plan_scale(self.size_mm, drawing))
+        if self.size_mm is None:
+            return drawing
+        from optodraw.layout import _bounds_from_geometry
+
+        return _stretched_2d(drawing, *_plan_scale(self.size_mm, _bounds_from_geometry(drawing)))
 
     @functools.wraps(solid)
     def geometry_3d(self):
@@ -135,15 +149,21 @@ def real_size(cls: type) -> type:
         low, high = tree_box(tree, np.eye(4), lenient=True)
         width, depth, height = (v / MM_PER_UNIT for v in self.size_mm)
         stretch = (width / (high[0] - low[0]), height / (high[1] - low[1]), depth / (high[2] - low[2]))
-        return {**tree, "scale": [float(a * b) for a, b in zip(tree.get("scale") or (1.0, 1.0, 1.0), stretch)]}
+        x, y, z = tree.get("position") or (0.0, 0.0, 0.0)
+        return {**tree, "scale": [float(a * b) for a, b in zip(tree.get("scale") or (1.0, 1.0, 1.0), stretch)],
+                "position": [float(x), float(low[1] - stretch[1] * (low[1] - y)), float(z)]}   # the bottom stays
 
     @functools.wraps(ports)
     def sized_ports(self):
         found = ports(self)
         if self.size_mm is None:
             return found
-        sx, sy = _plan_scale(self.size_mm, flat(self))
-        return {name: replace(port, center=Vec3(port.center.x * sx, port.center.y * sy, port.center.z))
+        from optodraw.layout import _bounds_from_geometry
+
+        x0, y0, x1, y1 = box = _bounds_from_geometry(flat(self))
+        sx, sy = _plan_scale(self.size_mm, box)
+        return {name: replace(port, center=Vec3(_stretched_place(port.center.x, x0, x1, sx),
+                                                _stretched_place(port.center.y, y0, y1, sy), port.center.z))
                 for name, port in found.items()}
 
     cls.__init__, cls.geometry_2d, cls.geometry_3d, cls.ports = __init__, geometry_2d, geometry_3d, sized_ports
@@ -942,7 +962,6 @@ class VacuumPump(Component):
         ]}
 
 
-@real_size
 class CoincidenceCounter(Component):
     """Coincidence counter: a pulse input for each channel, a timing window, the counts out to a computer.
 

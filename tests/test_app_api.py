@@ -1059,11 +1059,11 @@ def test_save_as_part_keeps_the_light_of_a_laser_inside(client: TestClient, tmp_
 
 def test_the_editor_keeps_and_sets_an_item(client: TestClient, tmp_path, monkeypatch):
     """A lab item sent with a key optodraw does not keep is stored as its clean record; the size and the ports of an
-    Equipment box sent as text, as the inspector sends them, set the box; Save as part of a group with an item gives
-    a use with that item."""
+    Equipment box sent as text, as the inspector sends them, set the box and are stored as lists; Save as part of a
+    group with an item gives a use with that item."""
 
     # mutant: in EditorSession.update store params["item"] as it came: the scene keeps "shelf" and the spaces
-    # mutant: in Equipment.__init__ read size_mm as numbers only: the text size answers 400
+    # mutant: in EditorSession.update store size_mm as it came: the spec keeps the text
     # mutant: in EditorSession.save_as_part leave "item" out of the keys of the use: the use has no item
     from optodraw import Equipment, Mirror, Scene
     from optodraw.app.api import _session
@@ -1086,6 +1086,10 @@ def test_the_editor_keeps_and_sets_an_item(client: TestClient, tmp_path, monkeyp
     assert reply.status_code == 200, reply.text
     box = next(node for node in _session().scene().root.children if node._id == "box")
     assert (box.size_mm, list(box.ports())) == ((200.0, 160.0, 60.0), ["in", "dc"])
+    # the spec keeps them as lists, not as the texts sent
+    # mutant: in EditorSession.update store an Equipment's ports as they came: the spec keeps the text
+    stored = next(entry for entry in client.get("/api/scene").json()["components"] if entry["id"] == "box")
+    assert (stored["size_mm"], stored["ports"]) == ([200.0, 160.0, 60.0], ["in:fiber", "dc:electrical"])
 
     group_id = client.post("/api/group", json={"ids": ["m1", "m2"]}).json()["id"]
     assert client.patch(f"/api/component/{group_id}", json={"params": {"item": {"code": "RACK-1"}}}).status_code == 200
@@ -1123,11 +1127,16 @@ def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient
     """GET /api/inventory gives the items of the editor's list in list order, each with the type of its part, the
     link of the link setting (the code percent-encoded) and the part that holds it; q finds by every word. A part
     added with a row of the answer as its item keeps the clean record, and its row is marked, also when the part is
-    in a group. The checks name the part that needs an item and has none."""
+    in a group. The checks name the part that needs an item and has none. A link setting that is no http(s) link
+    gives no link and a warning. A Refresh of a list that is now broken keeps the last good list beside the error. The
+    inspector's size text is stored as a list, and an empty one removes the size."""
 
     # mutant: in EditorSession.add_component keep params["item"] as it came: the spec keeps "part", "placed" and "shelf"
     # mutant: in the list answer look at the top of the scene only: the mirror in the group is not marked
     # mutant: in run_checks leave out the item checks: the lens with no item is not named
+    # mutant: in _answer take any link setting: the items get an ftp link
+    # mutant: in _load forget the last good list on a failed read: the Refresh answer has no items
+    # mutant: in EditorSession.update store size_mm as it came: the spec keeps the text, and then ""
     from optodraw.app.api import _session
     from optodraw.inventory import Item
 
@@ -1136,7 +1145,7 @@ def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient
     listed = client.get("/api/inventory")
     assert listed.status_code == 200, listed.text
     answer = listed.json()
-    assert (answer["configured"], answer["source"], answer["error"]) == (True, source, None)
+    assert (answer["configured"], answer["source"], answer["error"], answer["warnings"]) == (True, source, None, [])
     assert [(row["code"], row["part"], row["placed"]) for row in answer["items"]] == [
         ("OPT-1", "Mirror", None), ("OPT-2", "FiberCoupler", None), ("A/1 x", "FiberAmplifier", None),
         ("OPT-3", "Laser", None)]
@@ -1170,27 +1179,67 @@ def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient
     monkeypatch.setenv("OPTODRAW_INVENTORY_MODELS", str(models))
     assert [row["part"] for row in client.get("/api/inventory").json()["items"]][3] == "Equipment"
 
+    # a link setting with another scheme: no item gets a link, and the answer says why once
+    monkeypatch.setenv("OPTODRAW_INVENTORY_LINK", "ftp://example.org/item/{code}")
+    answer = client.get("/api/inventory").json()
+    assert not any("link" in row for row in answer["items"])
+    assert len(answer["warnings"]) == 1 and "OPTODRAW_INVENTORY_LINK" in answer["warnings"][0]
+
+    # the list breaks after a good read: a Refresh keeps the items of the last good list and gives the error
+    (tmp_path / "items.json").write_text("[{", encoding="utf-8")
+    refreshed = client.post("/api/inventory/refresh")
+    assert refreshed.status_code == 200, refreshed.text
+    assert [row["code"] for row in refreshed.json()["items"]] == [row["code"] for row in _ITEMS]
+    assert refreshed.json()["error"].startswith(f"could not read {source}: ")
+
+    # the inspector's size text is stored as the list of three numbers, and an empty field removes the size
+    scope = client.post("/api/component", json={"name": "Oscilloscope"}).json()["id"]
+
+    def size_of(params: dict) -> object:
+        reply = client.patch(f"/api/component/{scope}", json={"params": params})
+        assert reply.status_code == 200, reply.text
+        entry = next(entry for entry in reply.json()["spec"]["components"] if entry["id"] == scope)
+        return entry.get("size_mm", "none")
+
+    assert size_of({"size_mm": "200, 160, 60"}) == [200.0, 160.0, 60.0]
+    assert size_of({"size_mm": ""}) == "none"
+
 
 def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypatch):
-    """POST /api/inventory/add puts the part of each new item in rows on the table, apart, in one edit: a code given
-    twice counts once, a code that a part in a group holds is placed already, and a code the list does not have is
-    unknown. A new part's id is its code made safe and free in the scene. The same codes again add nothing, and in a
-    scene with no table a part stands at the editor's default place."""
+    """POST /api/inventory/add puts the part of each new item on shelves on the table, in one edit, apart from every
+    part of the scene, a part in a group too: a code given twice counts once, a code that a part in a group holds is
+    placed already, and a code the list does not have is unknown. A new part's id is its code made safe and free in
+    the scene. The same codes again add nothing. On a turned table the parts stand on the table as it is drawn. With
+    an assembly open, an item on the page is placed: the list marks it, and Add items does not add it again. With no
+    table, sized instruments added together stand apart."""
 
-    # mutant: in EditorSession.add_items look at the top of the scene only: OPT-1 in the group is added again
+    # mutant: in EditorSession.held_items read the top of the open scene only: OPT-1 in the group is added again
     # mutant: in EditorSession.add_items give safe_id no taken ids: the laser's id is "OPT-3", the lens's id
-    # mutant: in EditorSession.add_items leave the parts where the layout leaves them with no table: the laser is
-    # not at the default place
+    # mutant: in EditorSession.add_items take the boxes of the top of the scene only: a new part stands on the mirror
+    # in the group
+    # mutant: in EditorSession.add_items lay out along the table's length in x: the parts leave the turned table
+    # mutant: in EditorSession.held_items leave out the outer levels: OPT-1 of the page is added in the assembly
+    # mutant: in EditorSession.add_items put each part at a fixed step with no table: the two instruments overlap
     import itertools
+    import json
 
-    from optodraw import Group, Lens, Mirror, OpticalTable, Scene
+    from optodraw import Assembly, Group, Lens, Mirror, OpticalTable, Scene
     from optodraw.app.api import _session
+
+    def apart(boxes: list) -> bool:
+        return all(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+                   for a, b in itertools.combinations(boxes, 2))
+
+    def on(table: tuple, boxes: list) -> bool:
+        x0, y0, x1, y1 = table
+        return all(x0 <= b[0] and b[2] <= x1 and y0 <= b[1] and b[3] <= y1 for b in boxes)
 
     _item_list(monkeypatch, tmp_path)
     scene = Scene(title="bench")
     scene.add(OpticalTable(center=(20, 10), length=600, width=400, label="bench"))
     scene.add(Lens(center=(-100, 120), label="OPT-3"))           # its id is the safe id of an item it does not hold
-    scene.add(Group(label="pair")).add(Mirror(center=(150, 150), label="held", item={"code": "OPT-1"}))
+    # a mirror in a group at the table's top left, where the first new part would stand
+    scene.add(Group(label="pair")).add(Mirror(center=(-262, 195), label="held", item={"code": "OPT-1"}))
     assert client.post("/api/scene", json={"spec": scene.to_spec()}).status_code == 200
 
     codes = ["OPT-2", "A/1 x", "OPT-1", "NOPE-9", "OPT-2", "OPT-3"]
@@ -1198,7 +1247,7 @@ def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypa
     assert reply.status_code == 200, reply.text
     first = reply.json()
     assert (first["added"], first["unknown"], first["placed"]) == (["OPT-2", "A_1_x"], ["NOPE-9"], ["OPT-1"])
-    # a second Add items stands its part in a free cell, not on the parts of the first
+    # a second Add items stands its part in a free place, not on the parts of the first
     answer = client.post("/api/inventory/add", json={"codes": ["OPT-3"]}).json()
     assert answer["added"] == ["OPT-3_1"]
     answer["added"] = [*first["added"], *answer["added"]]
@@ -1206,20 +1255,46 @@ def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypa
     assert [(entries[part_id]["type"], entries[part_id]["item"]["code"]) for part_id in answer["added"]] == [
         ("FiberCoupler", "OPT-2"), ("FiberAmplifier", "A/1 x"), ("Laser", "OPT-3")]
     built = {node._id: node for node in _session().scene().walk() if node._id}
-    x0, y0, x1, y1 = built["bench"].drawn_box()
-    boxes = [built[part_id].drawn_box() for part_id in answer["added"]]
-    assert all(x0 <= b[0] and b[2] <= x1 and y0 <= b[1] and b[3] <= y1 for b in boxes)             # on the table
-    assert all(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]                         # apart
-               for a, b in itertools.combinations(boxes, 2))
+    assert on(built["bench"].drawn_box(), [built[part_id].drawn_box() for part_id in answer["added"]])
+    parts = [node for node in _session().scene().walk() if node.component_type not in ("OpticalTable", "Group")]
+    assert len(parts) == 5 and apart([node.drawn_box() for node in parts])     # the lens and the grouped mirror too
 
     before = client.get("/api/scene").json()
     again = client.post("/api/inventory/add", json={"codes": codes}).json()
     assert (again["added"], again["unknown"], again["placed"]) == ([], ["NOPE-9"], ["OPT-2", "A/1 x", "OPT-1", "OPT-3"])
     assert client.get("/api/scene").json() == before
 
+    # a table turned by 90 degrees: the parts stand on the table as it is drawn
+    turned = Scene(title="turned")
+    turned.add(OpticalTable(center=(300, 100), angle=90, length=600, width=200, label="bench"))
+    assert client.post("/api/scene", json={"spec": turned.to_spec()}).status_code == 200
+    added = client.post("/api/inventory/add", json={"codes": ["OPT-1", "OPT-2", "A/1 x", "OPT-3"]}).json()["added"]
+    built = {node._id: node for node in _session().scene().walk() if node._id}
+    assert len(added) == 4 and on(built["bench"].drawn_box(), [built[part_id].drawn_box() for part_id in added])
+
+    # with an assembly open, an item on the page is placed: the list marks it, and Add items does not add it again
+    rack = Scene(title="rack")
+    rack.add(Lens(center=(0, 0), label="lens"))
+    page = Scene(title="page")
+    page.add(Assembly(rack, name="rack", center=(100, 0)))
+    page.add(Mirror(center=(-100, 0), label="m1", item={"code": "OPT-1"}))
+    assert client.post("/api/scene", json={"spec": page.to_spec()}).status_code == 200
+    use = next(entry["id"] for entry in client.get("/api/scene").json()["components"] if entry["type"] == "Assembly")
+    assert client.post("/api/scene/inset/open", json={"id": use}).status_code == 200
+    marks = {row["code"]: row["placed"] for row in client.get("/api/inventory").json()["items"]}
+    assert (marks["OPT-1"], marks["OPT-2"]) == (True, None)
+    inside = client.post("/api/inventory/add", json={"codes": ["OPT-1"]}).json()
+    assert (inside["added"], inside["placed"]) == ([], ["OPT-1"])
+
+    # with no table, the shelves start at the editor's default place: two sized instruments added together stand apart
+    instruments = tmp_path / "instruments.json"
+    instruments.write_text(json.dumps([{"code": "OSA-1", "kind": "Optical Spectrum Analyzer"},
+                                       {"code": "SC-1", "kind": "Oscilloscope"}]), encoding="utf-8")
+    monkeypatch.setenv("OPTODRAW_INVENTORY", str(instruments))
     assert client.post("/api/scene/new", json={}).status_code == 200
-    alone = client.post("/api/inventory/add", json={"codes": ["OPT-3"]}).json()
-    assert alone["added"] == ["OPT-3"] and alone["spec"]["components"][0]["center"] == [-90.0, 0.0]
+    alone = client.post("/api/inventory/add", json={"codes": ["OSA-1", "SC-1"]}).json()["added"]
+    built = {node._id: node for node in _session().scene().walk() if node._id}
+    assert alone == ["OSA-1", "SC-1"] and apart([built[part_id].drawn_box() for part_id in alone])
 
 
 def test_an_item_list_that_does_not_answer_leaves_the_editor_working(client: TestClient, tmp_path, monkeypatch):
@@ -1241,7 +1316,7 @@ def test_an_item_list_that_does_not_answer_leaves_the_editor_working(client: Tes
         assert reply.status_code == 200, reply.text
         answer = reply.json()
         assert answer.pop("error").startswith(f"could not read {url}: ")
-        assert answer == {"configured": True, "source": url, "items": []}
+        assert answer == {"configured": True, "source": url, "items": [], "warnings": []}
     assert client.post("/api/component", json={"name": "Mirror"}).status_code == 200
     assert client.get("/api/catalog").status_code == 200
     assert client.post("/api/validate").status_code == 200
@@ -1282,7 +1357,7 @@ def test_no_setting_no_inventory(client: TestClient, tmp_path, monkeypatch):
     assert refused.status_code == 400 and "OPTODRAW_INVENTORY" in refused.json()["detail"]
 
 
-_TAP_SVG =('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
+_TAP_SVG = ('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
             '<circle id="port:in" cx="-10" cy="0" data-orientation="180"/><circle id="port:out" cx="10" cy="0"/></svg>')
 
 

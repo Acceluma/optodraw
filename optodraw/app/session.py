@@ -14,7 +14,7 @@ import logging
 import math
 import string
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 from pathlib import Path
 from threading import RLock
@@ -195,6 +195,20 @@ def _opened(level: tuple[dict[str, Any], str, dict[str, Any], int]) -> dict[str,
 
     around, item_id = level[0], level[1]
     return next(entry for entry in _entries(around.get("components")) if entry.get("id") == item_id)
+
+
+def _held_codes(components: Any, records: dict[str, dict[str, Any]], skip: set[Any]) -> Iterator[str]:
+    """The code of each lab item that the entries ``components`` hold at any depth, and the parts of the definition
+    (in ``records``, by digest) of each use of an assembly among them, but not of a definition whose digest ``skip``
+    holds."""
+
+    for entry in _entries(components):
+        item = entry.get("item")
+        if isinstance(item, dict) and str(item.get("code") or "").strip():
+            yield str(item["code"]).strip()
+        digest = entry.get("assembly")
+        if entry.get("type") == "Assembly" and digest in records and digest not in skip:
+            yield from _held_codes(records[digest]["spec"].get("components"), records, skip | {digest})
 
 
 #: What an edit changed: each old digest with its new definition and the ids of the parts inside it.
@@ -1040,44 +1054,74 @@ class EditorSession:
             self._refresh_traces()
             return entry["id"]
 
+    def held_items(self) -> dict[str, str | None]:
+        """The code of each lab item that a part holds, with the id of the part that holds it in the open scene (at
+        any depth; a part inside a use of an assembly is ``"<use id>/<inner id>"``), or None when only a part of an
+        outer level holds it: the page and each open assembly between the page and the open scene, with the parts of
+        the definition of each use of an assembly there. A scene inset is another figure: the levels around the
+        nearest open inset do not count. An outer level is read from its spec (its entries and its assemblies table),
+        with no scene built; the definition of an open assembly is the scene open inside, so its old record is not
+        read."""
+
+        with self._lock:
+            held: dict[str, str | None] = {}
+            for node in self._scene_cache.get(self._spec).walk():
+                if node.item is not None:
+                    held.setdefault(node.item.code, node._id or None)
+            levels = []
+            for level in reversed(self._outer):
+                if _opened(level).get("type") != "Assembly":
+                    break
+                levels.append(level)
+            skip = {_opened(level).get("assembly") for level in levels}
+            for level in levels:
+                around = level[0]
+                for code in _held_codes(around.get("components"), _records(around.get("assemblies")), skip):
+                    held.setdefault(code, None)
+            return held
+
     def add_items(self, inventory: Any, codes: list[str]) -> dict[str, list[str]]:
-        """Add the part of each item that ``codes`` names (``Inventory.part``), in one edit: in rows on the first table
-        at the top of the scene (an ``OpticalTable``, ``Breadboard`` or ``Baseplate``), as ``Scene.from_items`` lays
-        them out, or each at the default place of :meth:`add_component` when the scene has no table. Each code counts
-        once, in the order given. A code that a part of the scene holds, at any depth, is placed already and a code
-        that ``inventory`` does not have is unknown: neither is added. A new part's id is its code made safe
-        (``optodraw.inventory.safe_id``), free in the scene. The scene must load with the new parts, or nothing
-        changes. Returns ``{"added": ids, "unknown": codes, "placed": codes}``."""
+        """Add the part of each item that ``codes`` names (``Inventory.part``), in one edit, on shelves
+        (``optodraw.inventory.shelves``): on the first table at the top of the scene (an ``OpticalTable``,
+        ``Breadboard`` or ``Baseplate``) from the top left of its drawn box, or, with no table, from the first default
+        place of :meth:`add_component`, (-90, 0), over the scene's width. A place where a part stands already is passed
+        over: each part of the scene at any depth outside a use of an assembly (a use is one part), but not a table, a
+        board, a link or a mark. Each code counts once, in the order given. A code that a part holds
+        (:meth:`held_items`) is placed already and a code that ``inventory`` does not have is unknown: neither is
+        added. A new part's id is its code made safe (``optodraw.inventory.safe_id``), free in the scene. The scene
+        must load with the new parts, or nothing changes. Returns ``{"added": ids, "unknown": codes, "placed":
+        codes}``."""
 
         from optodraw.components.optics.optomech import OpticalTable
-        from optodraw.inventory import safe_id, scene_from_items
+        from optodraw.inventory import _outside_uses, safe_id, shelves
         from optodraw.schema import component_to_spec
 
         wanted = [code for code in dict.fromkeys(str(code).strip() for code in codes) if code]
         with self._lock:
-            held = {node.item.code for node in self._scene_cache.get(self._spec).walk() if node.item is not None}
+            held = self.held_items()
             unknown = [code for code in wanted if code not in inventory]
             placed = [code for code in wanted if code in inventory and code in held]
             new = [code for code in wanted if code in inventory and code not in held]
             if not new:
                 return {"added": [], "unknown": unknown, "placed": placed}
-            nodes = self._nodes()
-            table = next((entry for entry in self._spec["components"]
-                          if isinstance(nodes.get(entry.get("id")), OpticalTable)), None)
-            # the parts in rows on a copy of the table: the scene's own table must not leave its scene
-            board = None if table is None else component_from_spec(deepcopy(table))
-            # what stands at the top of the scene already keeps its cells (a table or a board is the ground)
-            taken = [node.drawn_box() for node in self._scene_cache.get(self._spec).root.children
-                     if not isinstance(node, OpticalTable) and node.component_type not in NON_PART_TYPES - {
-                         "Group", "Assembly"}]
-            parts = scene_from_items(inventory, new, table=board, taken=taken).root.children[1:]
-            taken, entries = self._existing_ids(), []
-            for code, part in zip(new, parts):
+            scene = self._scene_cache.get(self._spec)
+            table = next((node for node in scene.root.children if isinstance(node, OpticalTable)), None)
+            if table is not None:
+                x0, y0, x1, y1 = table.drawn_box()
+                left, top, width = x0, y1, x1 - x0
+            else:
+                left, top, width = -90.0, 0.0, float(self._spec.get("width") or 220.0)
+            taken = [node.drawn_box() for node in _outside_uses(scene.root) if not isinstance(node, OpticalTable)
+                     and node.component_type not in NON_PART_TYPES - {"Assembly"}]
+            parts = [inventory.part(code) for code in new]
+            boxes = [part.drawn_box() for part in parts]
+            ids, entries = self._existing_ids(), []
+            for code, part, (dx, dy) in zip(new, parts, shelves(boxes, left, top, width, taken)):
+                at = part.transform.position
+                part.transform.position = Vec3(at.x + dx, at.y + dy, at.z)
                 entry = component_to_spec(part)
-                entry["id"] = safe_id(code, taken)
-                taken.add(entry["id"])
-                if table is None:
-                    entry["center"] = [round(-90.0 + (len(self._spec["components"]) + len(entries)) * 26.0, 1), 0.0]
+                entry["id"] = safe_id(code, ids)
+                ids.add(entry["id"])
                 entries.append(entry)
             candidate = deepcopy(self._spec)
             candidate["components"] += entries
@@ -1500,7 +1544,11 @@ class EditorSession:
     def update(self, item_id: str, params: dict[str, Any]) -> dict[str, Any]:
         """Merge ``params`` into a component or beam/route, then revalidate. A new center of an inset brings its marks,
         as in :meth:`move_component`. A lab ``item`` is stored as its clean record (``Item.to_dict``); None or ``{}``
-        removes it."""
+        removes it. A ``size_mm`` text, as the inspector sends it, is stored as its list of three numbers
+        (``parse_size_mm``), and an empty one removes the key, as None does; the ``ports`` text of an Equipment is
+        stored as its list of ``"name:kind"`` texts (``parse_ports``)."""
+
+        from optodraw.components.instruments import parse_ports, parse_size_mm
 
         params = dict(params)
         params.pop("type", None)
@@ -1512,6 +1560,12 @@ class EditorSession:
         with self._lock:
             for entry in self._spec["components"]:
                 if entry.get("id") == item_id:
+                    if isinstance(params.get("size_mm"), str):      # a list stays: a Shape's size has 1 to 3 numbers
+                        text = params["size_mm"]
+                        params["size_mm"] = list(parse_size_mm(text, str(entry.get("type")))) if text.strip() else None
+                    if entry.get("type") == "Equipment" and isinstance(params.get("ports"), str):
+                        params["ports"] = [f"{name}:{kind}" for name, kind in
+                                           parse_ports(params["ports"], "Equipment").items()]
                     merged = {**entry, **params}
                     if params.get("part") and params.get("part") != entry.get("part"):
                         # a new part number brings its own sizes: the sizes set by hand on the old one go

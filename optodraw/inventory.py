@@ -9,7 +9,6 @@ from __future__ import annotations
 import csv
 import http.client
 import io
-import itertools
 import json
 import math
 import re
@@ -183,7 +182,7 @@ HARDWARE_TYPES = frozenset({
 })
 
 _UNUSABLE = frozenset({"retired", "missing", "in_repair"})
-CELL_GAP = 10.0      # the free space round the largest part in a cell of ``Scene.from_items``, in scene units (1 in)
+CELL_GAP = 10.0      # the free space between two parts on the shelves of ``shelves``, in scene units (1 in)
 
 
 def kind_for(text: str) -> str | None:
@@ -202,9 +201,16 @@ def kind_for(text: str) -> str | None:
     return next((row for row in rows if re.search(rf"\b{re.escape(row)}\b", plain)), None)
 
 
-# A part that is drawn as a symbol with its leads, and is a box on the bench: an item of it with a real size is an
-# Equipment of that size with these ports (the symbol's own port names), so the bench is at true scale.
-BOXED = {"FiberAmplifier": ("in:fiber", "out:fiber")}
+# A part that is a box on the bench but is drawn as a symbol: a source, a detector or a camera (the registry category
+# ``BOX_CATEGORY``), or a symbol with its leads (``BOXED``). An item of it with a real size is an Equipment of that
+# size with the symbol's ports (``Inventory.part``), so the bench is at true scale. A vendor part (a type whose name
+# starts with "Catalog") has its own true look and stays itself, as an optic does.
+BOX_CATEGORY = "devices"
+BOXED = frozenset({"FiberAmplifier", "CoincidenceCounter"})
+
+# Values that the scene file keeps for every part and that a constructor may not take: a model or a row may give them in
+# ``params``, and ``Inventory.part`` sets them after the part is made.
+_SET_AFTER = ("beam_height", "flip_horizontal", "flip_vertical")
 
 # Circuit symbols and drawing aids of a schematic: no lab item stands behind one.
 SYMBOL_TYPES = frozenset({
@@ -284,7 +290,8 @@ class Inventory:
         that is not a URL is left out with one line in ``warnings``; a look that is a URL is not read either
         (``part``). ``models`` is the path of the model map (``load_models``), read first. A row with no code, a code
         twice, a source or a model map that could not be read, or a fault in the map raises InventoryError; a size
-        that cannot be read gives the item no size and one line in ``warnings``."""
+        that cannot be read gives the item no size and one line in ``warnings``. The ``source`` and the error texts
+        show a URL as ``shown_url`` does."""
 
         models = {} if models is None else load_models(models)
         if isinstance(source, (Mapping, list, tuple)):
@@ -292,7 +299,11 @@ class Inventory:
             inventory.models = models
             return inventory
         name = str(source)
+        shown = shown_url(name)
         url = name.startswith(("http://", "https://"))
+        if url and "@" in urllib.parse.urlsplit(name).netloc:
+            raise InventoryError(f"could not read {shown}: optodraw sends no user name or password in a URL; a list "
+                                 f"behind a login is given as a file")
         as_csv = (urllib.parse.urlsplit(name).path if url else name).lower().endswith(".csv")
         try:
             if url:
@@ -301,8 +312,8 @@ class Inventory:
                 text = Path(name).expanduser().read_text(encoding="utf-8-sig")
             data = list(csv.DictReader(io.StringIO(text))) if as_csv else json.loads(text)
         except (OSError, ValueError, csv.Error, http.client.HTTPException) as error:
-            raise InventoryError(f"could not read {name}: {error}") from error
-        inventory = cls(_records(_csv_records(data, name) if as_csv else data, name), source=name)
+            raise InventoryError(f"could not read {shown}: {str(error).replace(name, shown)}") from error
+        inventory = cls(_records(_csv_records(data, shown) if as_csv else data, shown), source=shown)
         inventory.models = models
         for code, row in inventory._rows.items():
             look = row.get("look")
@@ -353,35 +364,47 @@ class Inventory:
         optodraw line, or a ``user:`` part, as no part library is at hand here) or that is not a part
         (``NON_PART_TYPES``: a link, a mark, the grid, a group) gives an Equipment and one line in ``warnings``; so
         does a part that cannot be made from the row's values, as one row never stops a setup. The values are the
-        kind's, then the model's ``params``, then the row's, then ``params``; a value of the model or the row that the
-        part does not take (``_part_row``) is left out with one line in ``warnings``. The part takes the item's size
-        (or the model's), the ports and the look when its registry row lists them; a look that is a URL is not read,
-        so the part keeps its own look and ``warnings`` says so. ``item=`` raises TypeError: the part takes the item of
-        its code."""
+        kind's (also when the row or the model names the kind's part), then the model's ``params``, then the row's,
+        then ``params``. The part takes the item's size (or the model's), the ports and the look when its registry row
+        lists them. With a size, a part that takes no size and is a box on the bench (the registry category
+        ``BOX_CATEGORY`` or ``BOXED``, not a ``Catalog`` type) is an Equipment of that size with the ports of its
+        symbol, their kinds as Equipment names them (a beam port is ``optical``), unless the row or the model gives
+        ``ports``; any other such part (an optic) leaves the size out, with one line in ``warnings``. Then a value of
+        the model or the row that this part does not take (``_part_row``) is left out with one line in ``warnings``.
+        A look that is a URL is not read, so the part keeps its own look and ``warnings`` says so. ``item=`` raises
+        TypeError: the part takes the item of its code."""
 
+        from optodraw.components.instruments import PORT_KINDS
         from optodraw.registry import build_component, component_registry
 
         if "item" in params:
             raise TypeError(f"Inventory.part gives the part the item {code!r} of the list; it takes no item=")
         item, row = self[code], self._rows[code]
         model = self.models.get(item.model_number, {})
-        name, values = row.get("part") or model.get("part"), {}
-        if not name:
-            kind = kind_for(item.kind)
-            name, values = KINDS[kind] if kind else ("Equipment", {})
-        values = dict(values)
-        given = {**(model.get("params") or {}), **(row.get("params") or {})}
-        spec, unknown = _part_row(name, given)
+        kind = kind_for(item.kind)
+        kind_name, kind_values = KINDS[kind] if kind else ("Equipment", {})
+        name = row.get("part") or model.get("part") or kind_name
+        values = dict(kind_values) if name == kind_name else {}
+        size, ports = item.size_mm or model.get("size_mm"), row.get("ports") or model.get("ports")
+        spec, _ = _part_row(name, {})
+        no_size = False
         if spec is None:
             self._warn(f"item {code}: optodraw has no part {name!r}, so it is an Equipment box")
             spec, values = component_registry()["Equipment"], {}
-        else:
-            for key in unknown:
-                self._warn(f"item {code}: the part {spec.name} takes no {key!r}, so the value is left out")
-            values.update({key: value for key, value in given.items() if key not in unknown})
-        size, ports = item.size_mm or model.get("size_mm"), row.get("ports") or model.get("ports")
-        if size and "size_mm" not in spec.parameters and spec.name in BOXED:
-            spec, values = component_registry()["Equipment"], {"ports": BOXED[spec.name]}   # a box of its real size
+        elif size and "size_mm" not in spec.parameters:
+            if (spec.category == BOX_CATEGORY or spec.name in BOXED) and not spec.name.startswith("Catalog"):
+                words = {port_kind: word for word, port_kind in PORT_KINDS.items()}
+                symbol = build_component(spec.name, **values).ports()
+                values = {"ports": tuple(f"{port}:{words[found.kind]}" for port, found in symbol.items()
+                                         if found.kind in words)}
+                spec = component_registry()["Equipment"]          # a box of its real size
+            else:
+                no_size = True
+        given = {**(model.get("params") or {}), **(row.get("params") or {})}
+        for key in _part_row(spec.name, given)[1]:
+            self._warn(f"item {code}: the part {spec.name} takes no {key!r}, so the value is left out")
+            del given[key]
+        values.update(given)
         if size and "size_mm" in spec.parameters:
             values["size_mm"] = tuple(size)
         if ports and "ports" in spec.parameters:
@@ -393,12 +416,23 @@ class Inventory:
         elif look:
             values["look"] = look
         values.update(params)
+        after = {key: values.pop(key) for key in _SET_AFTER if key in values}
         try:
             part = build_component(spec.name, item=item, **values)
+            if after.get("beam_height") is not None:            # as the scene file sets it
+                part.beam_height = float(after["beam_height"])
+                if hasattr(part, "_scene_beam"):
+                    part._scene_beam = False
+            for flag in ("flip_horizontal", "flip_vertical"):
+                if flag in after:
+                    setattr(part, flag, bool(after[flag]))
         except Exception as error:              # a bad port, look or value of one row
             self._warn(f"item {code}: its part {spec.name!r} could not be made ({error}), so it is an Equipment box")
             values = {**({"size_mm": item.size_mm} if item.size_mm else {}), **params}
             part = build_component("Equipment", item=item, **values)
+        else:
+            if no_size:                         # only a part that was made leaves the size out: the Equipment takes it
+                self._warn(f"item {code}: the part {spec.name} takes no size, so the size is left out")
         if "label" not in values:               # set after the build: not every constructor takes a label
             part.label = item.name or item.code
         return part
@@ -414,8 +448,9 @@ def _part_row(name: Any, params: Mapping[str, Any]) -> tuple[Any, list[str]]:
     """The check of a part type and its values, for a row of the model map and a row of a list: the registry row of
     the part ``name`` (None when optodraw has no part of that name, or the type is not a part: ``NON_PART_TYPES``, a
     link, a mark, the grid, a group) and the keys of ``params`` that the part does not take. A part takes the values
-    its registry row lists and the keywords every part takes (``center``, ``angle``, ``label`` and the common keys of
-    ``optodraw.parts``), but not ``item`` and ``look``, which a row gives in their own keys."""
+    its registry row lists, the keywords every part takes (``center``, ``angle``, ``label`` and the common keys of
+    ``optodraw.parts``) and the values set after it is made (``_SET_AFTER``), but not ``item`` and ``look``, which a
+    row gives in their own keys."""
 
     from optodraw.parts import _COMMON_KEYS
     from optodraw.registry import component_registry
@@ -424,7 +459,7 @@ def _part_row(name: Any, params: Mapping[str, Any]) -> tuple[Any, list[str]]:
     spec = None if name in NON_PART_TYPES else component_registry().get(name)
     if spec is None:
         return None, []
-    taken = {*spec.parameters, "center", "angle", "label", *_COMMON_KEYS} - {"item", "look"}
+    taken = {*spec.parameters, "center", "angle", "label", *_COMMON_KEYS, *_SET_AFTER} - {"item", "look"}
     return spec, [key for key in params if key not in taken]
 
 
@@ -442,7 +477,7 @@ def load_models(path: Any) -> dict[str, dict[str, Any]]:
 
     name = str(path)
     if _is_url(name):
-        raise InventoryError(f"the model map is a file, not the URL {name}")
+        raise InventoryError(f"the model map is a file, not the URL {shown_url(name)}")
     try:
         data = json.loads(Path(name).expanduser().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
@@ -486,6 +521,19 @@ def _look_path(look: Any) -> Any:
 
 def _is_url(path: Any) -> bool:
     return isinstance(path, str) and path.startswith(("http://", "https://"))
+
+
+def shown_url(text: str) -> str:
+    """``text`` as a source or an error text shows it: a URL without its user part, its query and its fragment, where a
+    password or a key can stand; any other text (a file path) as it is."""
+
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:                      # no URL that can be read: nothing to take out of it
+        return text
+    if not parts.netloc:
+        return text
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 def _in_folder(look: Any, folder: Path) -> Any:
@@ -536,15 +584,16 @@ class _WebRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlsplit(newurl).scheme not in ("http", "https"):
-            raise urllib.error.HTTPError(newurl, code, f"{msg} - a redirect to {newurl}, which is not http or https",
-                                         headers, fp)
+            raise urllib.error.HTTPError(newurl, code, f"{msg} - a redirect to {shown_url(newurl)}, which is not http "
+                                         f"or https", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _get(url: str, timeout: float) -> bytes:
     """The answer to one GET of ``url``: over ``http`` or ``https`` only (the opener has no FTP or file handler, and a
     redirect to another scheme raises), read within ``timeout`` seconds from the start (each wait for the server is
-    ``timeout`` at most too) and up to ``_LIST_LIMIT`` bytes. A late or a large answer raises OSError or ValueError."""
+    ``timeout`` at most too) and up to ``_LIST_LIMIT`` bytes. A late or a large answer raises OSError or ValueError.
+    The name lookup of the host is not bounded by ``timeout``: a DNS server that does not answer can hold it longer."""
 
     opener = urllib.request.OpenerDirector()
     for handler in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPHandler(),
@@ -583,18 +632,49 @@ def safe_id(code: str, taken: Container[str] = ()) -> str:
     return found
 
 
+_Box = tuple[float, float, float, float]
+
+
+def shelves(boxes: Iterable[_Box], left: float, top: float, width: float,
+            taken: Iterable[_Box] = ()) -> list[tuple[float, float]]:
+    """The layout of parts on shelves, the one rule of ``Scene.from_items`` and of the editor's Add items: the step
+    ``(dx, dy)`` that takes each box ``(x0, y0, x1, y1)`` of ``boxes`` (a part's drawn box, y up) to its place, in the
+    order given. The area runs from its top left ``(left, top)`` to the right over ``width`` and down with no end. The
+    parts go left to right, with ``CELL_GAP`` between two neighbours and half of it inside the area's edges. A part
+    that would pass the area's right edge starts a new shelf below: a shelf is as deep as its deepest part plus
+    ``CELL_GAP``. A place that meets one of the boxes ``taken`` (what stands there already), or comes nearer to it than
+    ``CELL_GAP``, is passed over: the part moves right past that box, then to a new shelf. A part wider than the area
+    stands alone on its shelf."""
+
+    busy = [tuple(float(v) for v in box) for box in taken]
+    start, right = left + CELL_GAP / 2.0, left + width - CELL_GAP / 2.0
+    x, y, depth, steps = start, top - CELL_GAP / 2.0, 0.0, []
+    for x0, y0, x1, y1 in boxes:
+        w, d = x1 - x0, y1 - y0
+        while True:
+            if x > start and x + w > right:                     # past the right edge: a new shelf
+                x, y, depth = start, y - depth - CELL_GAP, 0.0
+                continue
+            near = [b for b in busy if b[0] - CELL_GAP < x + w and x < b[2] + CELL_GAP
+                    and b[1] - CELL_GAP < y and y - d < b[3] + CELL_GAP]
+            if not near:
+                break
+            x = max(b[2] for b in near) + CELL_GAP
+        steps.append((x - x0, y - y1))
+        x, depth = x + w + CELL_GAP, max(depth, d)
+    return steps
+
+
 def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Component | None = None,
-                     title: str = "Setup", taken: Iterable[tuple[float, float, float, float]] = ()) -> Scene:
-    """The scene of ``Scene.from_items``: ``table`` (or an ``OpticalTable`` made to fit) and the part of each item in
-    rows on it, each part in a cell as wide and as deep as the largest part plus ``CELL_GAP``, by the centre of its
-    box. The rows run along the table's x from its top left; with a table given, as many cells as its length holds,
-    and the rows that its width does not hold run past its edge. A cell that meets one of the boxes ``taken``
-    ``(x0, y0, x1, y1)`` (what stands on a given table already) is left out. A text as ``codes`` is one code; with no
-    code, the table has its default size."""
+                     title: str = "Setup") -> Scene:
+    """The scene of ``Scene.from_items``: the part of each item, each once in the order given, on ``shelves``. On
+    ``table`` the shelves start at the top left of its drawn box and are as wide as it. With no table, they are as wide
+    as a bench of about 3 by 2 for the parts' total area needs (at least the widest part), and an ``OpticalTable`` at
+    the origin holds them all, centred under them. A text as ``codes`` is one code; with no code, the table has its
+    default size."""
 
     from optodraw.components.optics.optomech import OpticalTable
     from optodraw.core.scene import Scene
-    from optodraw.layout import estimate_component_bounds
 
     parts, used = [], set()
     for code in dict.fromkeys([codes] if isinstance(codes, str) else codes):    # each item once, in the order given
@@ -602,31 +682,26 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         part._id = safe_id(code, used)
         used.add(part._id)
         parts.append(part)
-    boxes = [estimate_component_bounds(part) for part in parts]
-    cell_w = max((x1 - x0 for x0, _, x1, _ in boxes), default=0.0) + CELL_GAP
-    cell_h = max((y1 - y0 for _, y0, _, y1 in boxes), default=0.0) + CELL_GAP
-    if table is None:
-        columns = max(math.ceil(math.sqrt(len(parts))), 1)
-        table = (OpticalTable(length=columns * cell_w, width=max(math.ceil(len(parts) / columns), 1) * cell_h)
-                 if parts else OpticalTable())
+    boxes = [part.drawn_box() for part in parts]
+    if table is not None:
+        x0, y0, x1, y1 = table.drawn_box()
+        steps = shelves(boxes, x0, y1, x1 - x0)
+    elif parts:
+        sizes = [(x1 - x0 + CELL_GAP, y1 - y0 + CELL_GAP) for x0, y0, x1, y1 in boxes]
+        steps = shelves(boxes, 0.0, 0.0, max(math.sqrt(1.5 * sum(w * d for w, d in sizes)), *(w for w, _ in sizes)))
+        placed = [(x0 + dx, y0 + dy, x1 + dx, y1 + dy) for (x0, y0, x1, y1), (dx, dy) in zip(boxes, steps)]
+        x0, y0 = min(box[0] for box in placed), min(box[1] for box in placed)
+        x1, y1 = max(box[2] for box in placed), max(box[3] for box in placed)
+        middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        steps = [(dx - middle[0], dy - middle[1]) for dx, dy in steps]
+        table = OpticalTable(length=x1 - x0 + CELL_GAP, width=y1 - y0 + CELL_GAP)
     else:
-        columns = max(int(table.length // cell_w), 1)
+        table, steps = OpticalTable(), []
     scene = Scene(title=title)
     scene.add(table)
-    middle, busy = table.transform.position, [tuple(float(v) for v in box) for box in taken]
-    left, top = middle.x - table.length / 2.0, middle.y + table.width / 2.0
-
-    def free(cell: int) -> bool:
-        row, column = divmod(cell, columns)
-        x, y = left + column * cell_w, top - row * cell_h           # the cell's top left corner
-        return not any(x < x1 and x0 < x + cell_w and y - cell_h < y1 and y0 < y for x0, y0, x1, y1 in busy)
-
-    cell = -1
-    for part, (x0, y0, x1, y1) in zip(parts, boxes):
-        cell = next(index for index in itertools.count(cell + 1) if free(index))
-        row, column = divmod(cell, columns)
-        part.transform.position = Vec3(left + (column + 0.5) * cell_w - (x0 + x1) / 2.0,
-                                       top - (row + 0.5) * cell_h - (y0 + y1) / 2.0, part.transform.position.z)
+    for part, (dx, dy) in zip(parts, steps):
+        at = part.transform.position
+        part.transform.position = Vec3(at.x + dx, at.y + dy, at.z)
         scene.add(part)
     return scene
 
@@ -729,9 +804,10 @@ def check_scene_items(scene: Scene, inventory: Inventory, codes: Iterable[str] |
 
 def refresh_scene_items(scene: Scene, inventory: Inventory) -> int:
     """Give each part of ``scene`` the item of its code as ``inventory`` has it now, and return the number of parts
-    whose copy changed. A label that still shows the old item's name (or code) takes the new one, and a ``size_mm``
-    that is still the old item's size takes the new size. A part inside a use of an assembly keeps its copy: the
-    assembly's definition holds it. A code the list does not have stays as it is."""
+    whose copy changed. A label that still shows the old item's name (or code) takes the new one. A ``size_mm`` takes
+    the new item's size when it is still the old item's size, or, for an old item with no size, the typical size of
+    its kind (``KINDS``) or the size of its model in ``inventory.models``. A part inside a use of an assembly keeps
+    its copy: the assembly's definition holds it. A code the list does not have stays as it is."""
 
     changed = 0
     for node in _outside_uses(scene.root):
@@ -742,7 +818,10 @@ def refresh_scene_items(scene: Scene, inventory: Inventory) -> int:
         if node.label == (old.name or old.code):
             node.label = new.name or new.code
         size = getattr(node, "size_mm", None)
-        if new.size_mm is not None and size is not None and tuple(size) == old.size_mm:
+        kind = kind_for(old.kind)
+        given = [old.size_mm] if old.size_mm is not None else [
+            KINDS[kind][1].get("size_mm") if kind else None, inventory.models.get(old.model_number, {}).get("size_mm")]
+        if new.size_mm is not None and size is not None and tuple(size) in {tuple(s) for s in given if s}:
             node.size_mm = new.size_mm
         node.item = new
         changed += 1
