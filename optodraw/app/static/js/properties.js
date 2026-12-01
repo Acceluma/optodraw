@@ -53,7 +53,8 @@ const READ = {
   value: coerce,
 };
 
-export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onImportLook, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize, onOpenAssembly }) {
+// getItem(code): a Promise of the item's row in the lab's item list, or null. hasModelMap(): a model map is set.
+export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign, onDistribute, onRotate, onFlip, onDuplicate, onCrossSection, onAttachTech, onImportLook, onApplyPdk, getPdks, onApplyStack, getStacks, onResetLayers, onInsetSource, onInsetFile, onInsetSize, onOpenAssembly, getItem, hasModelMap, onRemoveItem }) {
   // Apply edits live without letting a stale timer overwrite a later change.
   function bindLive(input, commit) {
     let timer = null;
@@ -689,6 +690,31 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
       body.appendChild(open);
     }
 
+    // -- the lab item the part stands for, read only, with its page when the item list gives a link -----------
+    if (entry.item) {
+      const body = addSection(formEl, "Item");
+      for (const [key, label] of [["code", "Code"], ["name", "Name"], ["manufacturer", "Manufacturer"],
+                                  ["model_number", "Model number"], ["status", "Status"]]) {
+        if (!entry.item[key]) continue;
+        const text = makeInput(String(entry.item[key]));
+        text.readOnly = true;
+        body.appendChild(field(label, text));
+      }
+      const remove = btn("Remove the item", () => onRemoveItem(entry.id));
+      remove.title = "The part stays; it no longer stands for this item";
+      body.appendChild(remove);
+      getItem(String(entry.item.code)).then((row) => {
+        if (!row || !/^https?:\/\//i.test(row.link || "") || !body.isConnected) return;
+        const links = document.createElement("div");
+        links.className = "gds-stack-links";
+        const page = document.createElement("a");
+        page.href = row.link; page.target = "_blank"; page.rel = "noopener noreferrer";
+        page.textContent = "Open in the list";
+        links.appendChild(page);
+        body.insertBefore(links, remove);
+      }).catch(() => {});
+    }
+
 
     // -- Parameters (typed from param_meta: toggles for bool, etc.) ---------
     const declared = (describe && describe.parameters || []).filter(
@@ -801,6 +827,18 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
       }
     }
 
+    // -- a part with no post (an instrument, a box on the bench) stands on the table: its z lifts it, as onto a shelf
+    if (!beamOptic && !isGds && describe && describe.platform === "free_space" && !STRUCTURAL_BASE.has(entry.type)) {
+      const lift = document.createElement("input");
+      lift.type = "number"; lift.step = "1";
+      lift.value = entry.z !== undefined && entry.z !== null ? entry.z : 0;
+      lift.addEventListener("change", () => {
+        const v = lift.value.trim();
+        onChange(entry.id, { z: v === "" || Number(v) === 0 ? null : Number(v) });
+      });
+      place.appendChild(field("Height above table", lift));
+    }
+
     // -- 3D look (the user's own CAD file: in place of the part's mount, or of its whole drawn look) ---
     if (onImportLook && !isGds && describe && describe.platform === "free_space" && !STRUCTURAL_BASE.has(entry.type)) {
       const lookBody = addSection(formEl, "3D look");
@@ -811,10 +849,14 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
         name.textContent = entry.look.path.split(/[\\/]/).pop().replace(/^[0-9a-f]{16}_/, "");
         links.appendChild(name);
       }
+      // with a model map set, the file can be the look of every unit of the item's model: the map keeps it
+      const allUnits = document.createElement("input");
+      allUnits.type = "checkbox";
+      allUnits.title = "The model map keeps the file, and every part of this model number in the scene takes it";
       const add = document.createElement("a");
       add.href = "#"; add.textContent = "Import 3D look";
       add.title = "Your GLB, STL or STEP file in place of the part's mount; a part with no mount takes it as its whole 3D look";
-      add.addEventListener("click", (e) => { e.preventDefault(); onImportLook(entry.id); });
+      add.addEventListener("click", (e) => { e.preventDefault(); onImportLook(entry.id, allUnits.checked); });
       links.appendChild(add);
       if (entry.look) {
         const remove = document.createElement("a");
@@ -824,6 +866,9 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
         links.appendChild(remove);
       }
       lookBody.appendChild(links);
+      if (entry.item?.model_number && hasModelMap()) {
+        lookBody.appendChild(inlineField("Use for every unit of this model", allUnits));
+      }
     }
 
     // -- Light (the settings that drive the 3D light) --------------------------

@@ -108,11 +108,17 @@ export const FIGURE_ENTRIES = [
 // The inset sources that take a height as well as a width; the others keep their own shape.
 export const FREE_SHAPES = new Set(["EmptyBox", "Plot"]);
 
-export function createPalette({ listEl, searchEl, onAdd, onFigure }) {
+// `onItem(row)`: a click on a row of the Inventory group, the lab's item list (GET /api/inventory).
+export function createPalette({ listEl, searchEl, onAdd, onFigure, onItem }) {
   let catalog = {};
   let view = "2d";
   const previewCache = new Map();
   const collapsed = new Set(); // collapsed category names (persists across renders)
+  // The last answer of the item list, null before the first. With no list set it says so, and the palette shows
+  // nothing more and asks nothing more.
+  let items = null;
+  let itemsAsked = 0;          // a later answer wins over a slower earlier one
+  let itemsTimer = null;
 
   const observer = new IntersectionObserver(
     (entries) => {
@@ -197,6 +203,48 @@ export function createPalette({ listEl, searchEl, onAdd, onFigure }) {
       return card;
     };
 
+    // The item list, above every other group: a row for each item the server's search found. The head gives the
+    // list's error (the last good items stay below it), its warnings and Refresh.
+    if (items?.configured) {
+      const rows = items.items || [];
+      const total = items.total ?? rows.length;
+      if (!sectionTitle("section:Inventory", "Inventory", total)) {
+        const group = document.createElement("div");
+        group.className = "inv-group";
+        const head = document.createElement("div");
+        head.className = "inv-head";
+        if (items.error) {
+          const error = document.createElement("span");
+          error.className = "inv-error";
+          error.textContent = items.error;
+          head.appendChild(error);
+        }
+        const warnings = items.warnings || [];
+        if (warnings.length) {
+          const note = document.createElement("span");
+          note.textContent = warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`;
+          note.title = warnings.join("\n");
+          head.appendChild(note);
+        }
+        const refresh = document.createElement("button");
+        refresh.type = "button";
+        refresh.className = "tb-btn tb-text";
+        refresh.textContent = "Refresh";
+        refresh.title = "Read the item list again";
+        refresh.addEventListener("click", refreshItems);
+        head.appendChild(refresh);
+        group.appendChild(head);
+        for (const row of rows) group.appendChild(itemRow(row));
+        if (total > rows.length) {
+          const more = document.createElement("div");
+          more.className = "inv-more";
+          more.textContent = `${total - rows.length} more: type to search`;
+          group.appendChild(more);
+        }
+        listEl.appendChild(group);
+      }
+    }
+
     const figures = FIGURE_ENTRIES.filter((f) => !term || `${f.label} figure inset`.toLowerCase().includes(term));
     if (figures.length) {
       const isCollapsed = groupTitle("figure", "Figure", figures.length);
@@ -239,6 +287,48 @@ export function createPalette({ listEl, searchEl, onAdd, onFigure }) {
     }
   }
 
+  // One item of the list: its code, name and manufacturer, and a mark when a part of the scene holds it.
+  function itemRow(row) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "ol-row inv-row";
+    el.dataset.code = row.code;
+    const known = [row.code, row.name, row.manufacturer, row.model_number].filter(Boolean).join(" · ");
+    if (row.placed) el.dataset.placed = String(row.placed);
+    el.title = `${known}\n${row.placed === true ? "In the scene, outside the part you have open"
+      : row.placed ? "In the scene: click to select its part" : "Click to add its part"}`;
+    el.setAttribute("aria-label", `${row.placed ? "Select" : "Add"} ${row.code} ${row.name || ""}`.trim());
+    el.innerHTML = (row.placed ? `<svg class="ic ic-sm ol-glyph"><use href="#i-check"/></svg>` : "<span></span>")
+      + `<span class="ol-name"><b>${esc(row.code)}</b> ${esc(row.name || "")}</span>`
+      + `<span class="ol-sub">${esc(row.manufacturer || "")}</span>`;
+    el.addEventListener("click", () => onItem(row));
+    return el;
+  }
+
+  // Ask the list for the items that the search as typed finds. A failed ask keeps the rows it had and shows why.
+  async function loadItems() {
+    const asked = ++itemsAsked;
+    let answer;
+    try { answer = await api.items(searchEl.value.trim()); }
+    catch (error) { answer = items && { ...items, error: error.message }; }
+    if (asked !== itemsAsked || !answer) return;
+    const shown = items?.configured;
+    items = answer;
+    if (shown || answer.configured) render(searchEl.value || "");
+  }
+
+  // The server reads the list again; a read that fails shows in the next answer's error.
+  function refreshItems() {
+    api.refreshItems().catch(() => null).then(loadItems);
+  }
+
+  // The row of the item `code`: from the last answer, else asked for by its code (an answer holds 200 rows at most).
+  async function findItem(code) {
+    if (!items?.configured) return null;
+    const mine = (answer) => (answer?.items || []).find((row) => row.code === code) || null;
+    return mine(items) || mine(await api.items(code).catch(() => null));
+  }
+
   function setCatalog(data) {
     catalog = data || {};
     render(searchEl.value || "");
@@ -251,6 +341,11 @@ export function createPalette({ listEl, searchEl, onAdd, onFigure }) {
     render(searchEl.value || "");
   }
 
-  searchEl.addEventListener("input", () => render(searchEl.value));
-  return { setCatalog, setView };
+  searchEl.addEventListener("input", () => {
+    render(searchEl.value);
+    if (!items?.configured) return;
+    clearTimeout(itemsTimer);
+    itemsTimer = setTimeout(loadItems, 200);    // the list is asked once the typing pauses, not at every key
+  });
+  return { setCatalog, setView, loadItems, findItem, itemList: () => items };
 }

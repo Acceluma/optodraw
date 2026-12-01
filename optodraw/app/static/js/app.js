@@ -160,7 +160,9 @@ const properties = createProperties({
   onDuplicate: () => duplicateSelected(),
   onCrossSection: (id, opts) => renderCrossSection(id, opts),
   onAttachTech: (id, kind) => { techTargetId = id; document.getElementById(kind === "folder" ? "folder-tech" : "file-tech").click(); },
-  onImportLook: (id) => { lookTargetId = id; document.getElementById("file-look").click(); },
+  onImportLook: (id, allUnits = false) => {
+    lookTargetId = id; lookAllUnits = allUnits; document.getElementById("file-look").click();
+  },
   onApplyPdk: (id, name) => withStatus(`Applying ${name} PDK`, async () => {
     const payload = await api.applyPdk(id, name);
     commit(payload);
@@ -185,6 +187,12 @@ const properties = createProperties({
     .then((path) => setInsetSource(id, { [key]: path }, true)).catch(() => {}),
   onInsetSize: (id, size) => resizeInset(id, size),
   onOpenAssembly: (id) => openInset(id),
+  getItem: (code) => palette.findItem(code),
+  hasModelMap: () => palette.itemList()?.models === true,
+  onRemoveItem: (id) => withStatus("Removing the item", async () => {
+    commit(await api.update(id, { item: null }));
+    canvas.select(id); // the inspector again, with no Item section
+  }),
 });
 
 // Status-bar cursor telemetry (rAF-throttled so hover never floods layout).
@@ -447,11 +455,95 @@ async function resizeInset(id, size) {
   if (note) setStatus(note);
 }
 
+// The parts of the lab items `codes`, added in one edit (POST /api/inventory/add): one undo step, the new parts
+// selected, and a status line that says what came of each code.
+async function addItems(codes) {
+  const payload = await withStatus("Adding items", () => api.addItems(codes));
+  if (payload.added.length) {
+    commit(payload);
+    canvas.selectMany(payload.added);
+  }
+  const unknown = payload.unknown.length ? `, unknown: ${payload.unknown.join(", ")}` : "";
+  setStatus(`Added ${payload.added.length}, ${payload.placed.length} placed already${unknown}`, !!unknown);
+}
+
+// A row of the palette's Inventory group: an item that no part holds is added; a placed one selects its part. The
+// canvas selects what is at the top of the scene, so a part in a group, or in a use of an assembly ("<use id>/<inner
+// id>"), selects that group or use.
+async function inventoryItem(row) {
+  if (row.placed === true) {
+    setStatus(`${row.code} is in the scene, outside the part you have open`);
+  } else if (row.placed) {
+    const id = String(row.placed).split("/")[0];
+    const top = (currentSpec?.components || []).find((entry) => allEntries([entry]).some((e) => e.id === id));
+    canvas.select(top ? top.id : id);
+  } else {
+    await addItems([row.code]);
+  }
+}
+
+// Add items: codes pasted from the lab's list, one per line or with commas or semicolons between.
+function addItemsDialog() {
+  return openModal((card, close) => {
+    card.style.width = "min(420px, calc(100vw - 32px))";
+    card.setAttribute("aria-label", "Add items");
+    const head = document.createElement("div");
+    head.className = "od-modal-head";
+    head.textContent = "Add items";
+    const body = document.createElement("div");
+    body.className = "od-modal-body";
+    const label = document.createElement("label");
+    label.className = "od-modal-label";
+    label.htmlFor = "od-item-codes";
+    label.textContent = "Item codes, one per line or with commas between";
+    const codes = document.createElement("textarea");
+    codes.id = "od-item-codes";
+    codes.className = "od-modal-input";
+    codes.rows = 6;
+    body.append(label, codes);
+    const foot = document.createElement("div");
+    foot.className = "od-modal-foot";
+    for (const [text, cls, value] of [["Cancel", "od-ghost", () => null], ["Add", "od-primary", () => codes.value]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = `od-btn ${cls}`; b.textContent = text;
+      b.addEventListener("click", () => close(value()));
+      foot.appendChild(b);
+    }
+    card.append(head, body, foot);
+    setTimeout(() => setTimeout(() => codes.focus(), 0), 0);   // after openModal's own timer, which focuses Add
+  }).then((text) => {
+    const list = (text || "").split(/[\n,;]+/).map((code) => code.trim()).filter(Boolean);
+    return list.length ? addItems(list).catch(() => {}) : undefined;   // withStatus has shown the error
+  });
+}
+
+// The Inventory group marks the items that parts hold. The page asks the list again when an answer changes which
+// part holds which item, or the open level; a move or a property edit asks nothing.
+let heldKey = "";
+function itemsKey() {
+  const held = [];
+  const walk = (value) => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      if (value.item?.code) held.push([value.id, value.item.code]);
+      Object.values(value).forEach(walk);
+    }
+  };
+  walk(currentSpec);
+  return JSON.stringify([insetPath, held]);
+}
+function syncItems() {
+  if (!palette.itemList()?.configured) return;
+  const key = itemsKey();
+  if (key !== heldKey) { heldKey = key; palette.loadItems(); }
+}
+
 const palette = createPalette({
   listEl: els.paletteList,
   searchEl: els.paletteSearch,
   onAdd: paletteAdd,
   onFigure: (f) => addFigure(f).catch(() => {}),   // withStatus has shown the error
+  onItem: (row) => inventoryItem(row).catch(() => {}),
 });
 for (const [id, view] of [["btn-view-1d", "1d"], ["btn-view-2d", "2d"], ["btn-view-3d", "2d"], ["btn-view-layout", "2d"]]) {
   document.getElementById(id)?.addEventListener("click", () => palette.setView(view));
@@ -553,6 +645,7 @@ function applyPayload(payload) {
   refresh3D(); // in-place 3D update when the 3D view is open
   syncLayout(); // the Layout button follows the GDS parts; an open Layout view follows its part
   codeTab.sceneChanged(); // the Code tab's text follows, unless it holds typing
+  syncItems(); // the Inventory group's marks follow the parts that hold an item
 }
 
 // Apply scene-level view settings to the DOM. The whole stage IS the scene
@@ -1642,16 +1735,19 @@ document.getElementById("file-gds").addEventListener("change", (e) => {
 });
 
 // The user's GLB, STL or STEP file as the selected part's 3D look, in place of its mount.
+// With "Use for every unit of this model", the model map keeps the file and every part of that model takes it.
 let lookTargetId = null;
+let lookAllUnits = false;
 document.getElementById("file-look").addEventListener("change", (e) => {
   const file = e.target.files[0];
   const id = lookTargetId;
+  const allUnits = lookAllUnits;
   e.target.value = "";
   if (!file || !id) return;
   withStatus(`Importing ${file.name}`, async () => {
-    commit(await api.importLook(id, file));
+    commit(await api.importLook(id, file, allUnits));
     canvas.select(id);
-  });
+  }).then(() => { if (allUnits) setStatus("The model map keeps the look, and every part of this model has it"); });
 });
 
 // Import a 3D model (GLB/GLTF/OBJ/STL) as a CustomModel component.
@@ -2940,6 +3036,7 @@ async function buildWorkspaceMenu() {
   item("Delete current", deleteWs, "danger");
   divider();
   item("Browse presets…", openPresets);
+  if (palette.itemList()?.configured) item("Add items…", addItemsDialog);
   item("Welcome screen", showWelcome);
 }
 
@@ -3293,6 +3390,7 @@ function commandSources() {
   act("Import SVG drawing…", "Place your own SVG as an inset", "i-image",
     () => addFigure(FIGURE_ENTRIES.find((e) => e.kind === "SvgFile")).catch(() => {}));   // withStatus has shown the error
   act("Browse presets", "Ready-made setups gallery", "i-layers", clickById("btn-presets"));
+  if (palette.itemList()?.configured) act("Add items…", "Paste item codes from the lab's list", "i-plus", addItemsDialog);
   act("Undo", "", "i-undo", undo, "⌘Z");
   act("Redo", "", "i-redo", redo, "⇧⌘Z");
   for (const a of EXPORT_ACTIONS) act(`Export: ${a.label}`, a.sub, a.icon, a.run);
@@ -3397,6 +3495,8 @@ installPartsControls({
     syncLayout(); // the Layout button, for a scene that already holds an imported GDS
     renderContextActions([]);
     pushHistory(currentSpec);
+    heldKey = itemsKey();
+    if (svg.inventory) palette.loadItems(); // only with an item list set: with none the page asks nothing new
     api.workspaces().then((w) => { els.wsName.textContent = w.current; }).catch(() => {});
     api.pdks().then((r) => { pdkList = r.pdks || []; }).catch(() => {});
     api.stacks().then((r) => { stackList = r.stacks || []; }).catch(() => {});

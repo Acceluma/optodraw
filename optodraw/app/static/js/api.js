@@ -45,9 +45,9 @@ async function request(method, url, body) {
   return ctype.includes("application/json") ? res.json() : res.text();
 }
 
-// Upload a file as the raw request body (used for GDS / model imports).
-async function uploadFile(url, file) {
-  const res = await fetch(`${url}?filename=${encodeURIComponent(file.name)}`,
+// Upload a file as the raw request body (used for GDS / model imports). `query` adds to the query: "&name=value".
+async function uploadFile(url, file, query = "") {
+  const res = await fetch(`${url}?filename=${encodeURIComponent(file.name)}${query}`,
     { method: "POST", headers: changeHeaders(), body: file });
   if (!res.ok) {
     throw new Error(await errorMessage(res));
@@ -170,7 +170,14 @@ export const api = {
   downloadUrl: () => "/api/scene/download",
   importGds: (file) => uploadFile("/api/gds/import", file),
   importModel: (file) => uploadFile("/api/model/import", file),
-  importLook: (id, file) => uploadFile(`/api/component/${encodeURIComponent(id)}/look`, file),
+  // allUnits: the look of every unit of the part's model, kept in the model map
+  importLook: (id, file, allUnits = false) =>
+    uploadFile(`/api/component/${encodeURIComponent(id)}/look`, file, allUnits ? "&all_units=1" : ""),
+  // the lab's item list: the items the search `q` finds (the first 200, with `total`), or why there are none
+  items: (q = "") => request("GET", `/api/inventory${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  refreshItems: () => request("POST", "/api/inventory/refresh"),
+  // the parts of the items `codes` in one edit: the scene payload with `added` (ids), `unknown` and `placed` (codes)
+  addItems: (codes) => request("POST", "/api/inventory/add", { codes }),
   glbUrl: () => "/api/export/glb",
   blenderScriptUrl: (glb) => `/api/export/blender?glb=${encodeURIComponent(glb)}`,
   gdsLayers: (id) => request("GET", `/api/gds/${encodeURIComponent(id)}/layers`),
