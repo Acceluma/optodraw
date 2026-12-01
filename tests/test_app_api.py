@@ -1095,7 +1095,185 @@ def test_the_editor_keeps_and_sets_an_item(client: TestClient, tmp_path, monkeyp
     assert (use["type"], use["item"]) == ("Assembly", {"code": "RACK-1"})
 
 
-_TAP_SVG = ('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
+# -- The editor's item list ------------------------------------------------------------------------------------------ #
+
+_ITEMS = [
+    {"code": "OPT-1", "name": "Mirror 1in", "manufacturer": "Acme", "model_number": "AM-1", "kind": "Mirror"},
+    {"code": "OPT-2", "name": "Splitter 1x2", "manufacturer": "Acme", "model_number": "AS-12",
+     "kind": "Fiber Splitter"},
+    {"code": "A/1 x", "name": "Amplifier", "manufacturer": "Acme", "model_number": "AE-1", "kind": "EDFA"},
+    {"code": "OPT-3", "name": "Laser 1550", "manufacturer": "Acme", "model_number": "AL-1550", "kind": "Laser"},
+]
+
+
+def _item_list(monkeypatch, folder) -> str:
+    """Write ``_ITEMS`` as a JSON list in ``folder`` and make it the editor's item list; the editor has a workspace
+    folder of its own there. Returns the list's path."""
+
+    import json
+
+    path = folder / "items.json"
+    path.write_text(json.dumps(_ITEMS), encoding="utf-8")
+    monkeypatch.setenv("OPTODRAW_INVENTORY", str(path))
+    _own_library(monkeypatch, folder / "workspaces")
+    return str(path)
+
+
+def test_the_editor_lists_the_items_and_marks_the_placed_ones(client: TestClient, tmp_path, monkeypatch):
+    """GET /api/inventory gives the items of the editor's list in list order, each with the type of its part, the
+    link of the link setting (the code percent-encoded) and the part that holds it; q finds by every word. A part
+    added with a row of the answer as its item keeps the clean record, and its row is marked, also when the part is
+    in a group. The checks name the part that needs an item and has none."""
+
+    # mutant: in EditorSession.add_component keep params["item"] as it came: the spec keeps "part", "placed" and "shelf"
+    # mutant: in the list answer look at the top of the scene only: the mirror in the group is not marked
+    # mutant: in run_checks leave out the item checks: the lens with no item is not named
+    from optodraw.app.api import _session
+    from optodraw.inventory import Item
+
+    source = _item_list(monkeypatch, tmp_path)
+    monkeypatch.setenv("OPTODRAW_INVENTORY_LINK", "https://example.org/item/{code}")
+    listed = client.get("/api/inventory")
+    assert listed.status_code == 200, listed.text
+    answer = listed.json()
+    assert (answer["configured"], answer["source"], answer["error"]) == (True, source, None)
+    assert [(row["code"], row["part"], row["placed"]) for row in answer["items"]] == [
+        ("OPT-1", "Mirror", None), ("OPT-2", "FiberCoupler", None), ("A/1 x", "FiberAmplifier", None),
+        ("OPT-3", "Laser", None)]
+    mirror = Item.from_dict(_ITEMS[0])
+    row = answer["items"][0]
+    assert row == {**mirror.to_dict(), "part": "Mirror", "placed": None, "link": "https://example.org/item/OPT-1"}
+    assert answer["items"][2]["link"] == "https://example.org/item/A%2F1%20x"
+    found = client.get("/api/inventory", params={"q": "acme 1x2"}).json()["items"]
+    assert [item["code"] for item in found] == ["OPT-2"]
+
+    added = client.post("/api/component", json={"name": row["part"], "params": {"item": {**row, "shelf": "B2"}}})
+    assert added.status_code == 200, added.text
+    mirror_id = added.json()["id"]
+    entry = next(entry for entry in added.json()["spec"]["components"] if entry["id"] == mirror_id)
+    assert entry["item"] == mirror.to_dict()
+    assert next(node for node in _session().scene().walk() if node._id == mirror_id).item == mirror
+    lens_id = client.post("/api/component", json={"name": "Lens"}).json()["id"]
+    assert client.post("/api/group", json={"ids": [mirror_id, lens_id]}).status_code == 200
+    placed = {item["code"]: item["placed"] for item in client.get("/api/inventory").json()["items"]}
+    assert placed == {"OPT-1": mirror_id, "OPT-2": None, "A/1 x": None, "OPT-3": None}
+
+    checks = [check for check in client.post("/api/validate").json()["checks"] if check["kind"] == "item"]
+    assert checks == [{"kind": "item", "level": "warning", "message": f"part {lens_id} (Lens) has no item"}]
+
+
+def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypatch):
+    """POST /api/inventory/add puts the part of each new item in rows on the table, apart, in one edit: a code given
+    twice counts once, a code that a part in a group holds is placed already, and a code the list does not have is
+    unknown. A new part's id is its code made safe and free in the scene. The same codes again add nothing, and in a
+    scene with no table a part stands at the editor's default place."""
+
+    # mutant: in EditorSession.add_items look at the top of the scene only: OPT-1 in the group is added again
+    # mutant: in EditorSession.add_items give safe_id no taken ids: the laser's id is "OPT-3", the lens's id
+    # mutant: in EditorSession.add_items leave the parts where the layout leaves them with no table: the laser is
+    # not at the default place
+    import itertools
+
+    from optodraw import Group, Lens, Mirror, OpticalTable, Scene
+    from optodraw.app.api import _session
+
+    _item_list(monkeypatch, tmp_path)
+    scene = Scene(title="bench")
+    scene.add(OpticalTable(center=(20, 10), length=600, width=400, label="bench"))
+    scene.add(Lens(center=(-100, 120), label="OPT-3"))           # its id is the safe id of an item it does not hold
+    scene.add(Group(label="pair")).add(Mirror(center=(150, 150), label="held", item={"code": "OPT-1"}))
+    assert client.post("/api/scene", json={"spec": scene.to_spec()}).status_code == 200
+
+    codes = ["OPT-2", "A/1 x", "OPT-1", "NOPE-9", "OPT-2", "OPT-3"]
+    reply = client.post("/api/inventory/add", json={"codes": codes[:-1]})
+    assert reply.status_code == 200, reply.text
+    first = reply.json()
+    assert (first["added"], first["unknown"], first["placed"]) == (["OPT-2", "A_1_x"], ["NOPE-9"], ["OPT-1"])
+    # a second Add items stands its part in a free cell, not on the parts of the first
+    answer = client.post("/api/inventory/add", json={"codes": ["OPT-3"]}).json()
+    assert answer["added"] == ["OPT-3_1"]
+    answer["added"] = [*first["added"], *answer["added"]]
+    entries = {entry["id"]: entry for entry in answer["spec"]["components"]}
+    assert [(entries[part_id]["type"], entries[part_id]["item"]["code"]) for part_id in answer["added"]] == [
+        ("FiberCoupler", "OPT-2"), ("FiberAmplifier", "A/1 x"), ("Laser", "OPT-3")]
+    built = {node._id: node for node in _session().scene().walk() if node._id}
+    x0, y0, x1, y1 = built["bench"].drawn_box()
+    boxes = [built[part_id].drawn_box() for part_id in answer["added"]]
+    assert all(x0 <= b[0] and b[2] <= x1 and y0 <= b[1] and b[3] <= y1 for b in boxes)             # on the table
+    assert all(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]                         # apart
+               for a, b in itertools.combinations(boxes, 2))
+
+    before = client.get("/api/scene").json()
+    again = client.post("/api/inventory/add", json={"codes": codes}).json()
+    assert (again["added"], again["unknown"], again["placed"]) == ([], ["NOPE-9"], ["OPT-2", "A/1 x", "OPT-1", "OPT-3"])
+    assert client.get("/api/scene").json() == before
+
+    assert client.post("/api/scene/new", json={}).status_code == 200
+    alone = client.post("/api/inventory/add", json={"codes": ["OPT-3"]}).json()
+    assert alone["added"] == ["OPT-3"] and alone["spec"]["components"][0]["center"] == [-90.0, 0.0]
+
+
+def test_an_item_list_that_does_not_answer_leaves_the_editor_working(client: TestClient, tmp_path, monkeypatch):
+    """Review Focus 3: a list URL that does not answer (a local port that nothing listens on) gives the list answer
+    one error, with status 200 and no items, also after Refresh; a part goes in, the catalogue and the checks answer,
+    and Add items says why it adds nothing."""
+
+    # mutant: in _load let the InventoryError through: GET /api/inventory answers 500
+    import socket
+
+    monkeypatch.setenv("no_proxy", "*")                     # no proxy of the machine is asked: the request stays here
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{port}/items.json"
+    monkeypatch.setenv("OPTODRAW_INVENTORY", url)
+    _own_library(monkeypatch, tmp_path)
+    for reply in (client.get("/api/inventory"), client.post("/api/inventory/refresh")):
+        assert reply.status_code == 200, reply.text
+        answer = reply.json()
+        assert answer.pop("error").startswith(f"could not read {url}: ")
+        assert answer == {"configured": True, "source": url, "items": []}
+    assert client.post("/api/component", json={"name": "Mirror"}).status_code == 200
+    assert client.get("/api/catalog").status_code == 200
+    assert client.post("/api/validate").status_code == 200
+    refused = client.post("/api/inventory/add", json={"codes": ["OPT-1"]})
+    assert refused.status_code == 400 and refused.json()["detail"].startswith(f"could not read {url}: ")
+
+
+def test_no_setting_no_inventory(client: TestClient, tmp_path, monkeypatch):
+    """The catalogue is the same with a list read and with none. With no item list set the editor reads none, and a
+    list read before the setting went is not used: the list answer says there is no list, the checks are those of the
+    scene alone, and Add items says what to set."""
+
+    # mutant: in _load read the list with an empty setting: the test's Inventory.load fails
+    # mutant: in loaded_inventory leave out the test of the settings: the checks name the mirror with no item
+    from optodraw.app import validation
+    from optodraw.app.api import _session
+    from optodraw.inventory import Inventory
+
+    _item_list(monkeypatch, tmp_path)
+    catalog = client.get("/api/catalog").json()
+    assert client.get("/api/inventory").json()["configured"] is True
+    assert client.get("/api/catalog").json() == catalog
+
+    for name in ("OPTODRAW_INVENTORY", "OPTODRAW_INVENTORY_MODELS", "OPTODRAW_INVENTORY_LINK"):
+        monkeypatch.delenv(name, raising=False)
+
+    def no_read(*args, **kwargs):
+        raise AssertionError("the editor read an item list with no list set")
+
+    monkeypatch.setattr(Inventory, "load", no_read)
+    none = {"configured": False, "source": "", "error": None, "items": []}
+    assert client.get("/api/inventory").json() == none
+    assert client.post("/api/inventory/refresh").json() == none
+    assert client.post("/api/component", json={"name": "Mirror"}).status_code == 200
+    assert client.post("/api/validate").json()["checks"] == validation.run_checks(_session().scene())
+    assert client.get("/api/catalog").json() == catalog
+    refused = client.post("/api/inventory/add", json={"codes": ["OPT-1"]})
+    assert refused.status_code == 400 and "OPTODRAW_INVENTORY" in refused.json()["detail"]
+
+
+_TAP_SVG =('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
             '<circle id="port:in" cx="-10" cy="0" data-orientation="180"/><circle id="port:out" cx="10" cy="0"/></svg>')
 
 

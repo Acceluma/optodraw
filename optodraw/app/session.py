@@ -941,6 +941,10 @@ class EditorSession:
         params = dict(params or {})
         params.pop("type", None)
         params.pop("id", None)
+        if params.get("item") not in (None, {}):         # the clean record, as update keeps it
+            from optodraw.inventory import as_item
+
+            params["item"] = as_item(params["item"]).to_dict()
         near = params.pop("near", None)                  # where the person is looking: put it there, in a free spot
         with self._lock:
             component_id = self._new_id(name)
@@ -1035,6 +1039,52 @@ class EditorSession:
             self._spec = candidate
             self._refresh_traces()
             return entry["id"]
+
+    def add_items(self, inventory: Any, codes: list[str]) -> dict[str, list[str]]:
+        """Add the part of each item that ``codes`` names (``Inventory.part``), in one edit: in rows on the first table
+        at the top of the scene (an ``OpticalTable``, ``Breadboard`` or ``Baseplate``), as ``Scene.from_items`` lays
+        them out, or each at the default place of :meth:`add_component` when the scene has no table. Each code counts
+        once, in the order given. A code that a part of the scene holds, at any depth, is placed already and a code
+        that ``inventory`` does not have is unknown: neither is added. A new part's id is its code made safe
+        (``optodraw.inventory.safe_id``), free in the scene. The scene must load with the new parts, or nothing
+        changes. Returns ``{"added": ids, "unknown": codes, "placed": codes}``."""
+
+        from optodraw.components.optics.optomech import OpticalTable
+        from optodraw.inventory import safe_id, scene_from_items
+        from optodraw.schema import component_to_spec
+
+        wanted = [code for code in dict.fromkeys(str(code).strip() for code in codes) if code]
+        with self._lock:
+            held = {node.item.code for node in self._scene_cache.get(self._spec).walk() if node.item is not None}
+            unknown = [code for code in wanted if code not in inventory]
+            placed = [code for code in wanted if code in inventory and code in held]
+            new = [code for code in wanted if code in inventory and code not in held]
+            if not new:
+                return {"added": [], "unknown": unknown, "placed": placed}
+            nodes = self._nodes()
+            table = next((entry for entry in self._spec["components"]
+                          if isinstance(nodes.get(entry.get("id")), OpticalTable)), None)
+            # the parts in rows on a copy of the table: the scene's own table must not leave its scene
+            board = None if table is None else component_from_spec(deepcopy(table))
+            # what stands at the top of the scene already keeps its cells (a table or a board is the ground)
+            taken = [node.drawn_box() for node in self._scene_cache.get(self._spec).root.children
+                     if not isinstance(node, OpticalTable) and node.component_type not in NON_PART_TYPES - {
+                         "Group", "Assembly"}]
+            parts = scene_from_items(inventory, new, table=board, taken=taken).root.children[1:]
+            taken, entries = self._existing_ids(), []
+            for code, part in zip(new, parts):
+                entry = component_to_spec(part)
+                entry["id"] = safe_id(code, taken)
+                taken.add(entry["id"])
+                if table is None:
+                    entry["center"] = [round(-90.0 + (len(self._spec["components"]) + len(entries)) * 26.0, 1), 0.0]
+                entries.append(entry)
+            candidate = deepcopy(self._spec)
+            candidate["components"] += entries
+            scene_from_spec(deepcopy(candidate))
+            self._spec = candidate
+            self._refresh_traces()
+            return {"added": [entry["id"] for entry in entries], "unknown": unknown, "placed": placed}
 
     def add_beam(
         self,

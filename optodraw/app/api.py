@@ -2192,11 +2192,13 @@ def animation_payloads() -> dict[str, Any]:
 
 @router.post("/validate")
 def validate_scene() -> dict[str, Any]:
-    """Run platform-appropriate design-rule checks over the current scene."""
+    """Run platform-appropriate design-rule checks over the current scene; with the editor's item list read, the
+    checks of the scene's items too."""
 
     from optodraw.app import validation
+    from .inventory_api import loaded_inventory
 
-    return {"checks": validation.run_checks(_session().scene())}
+    return {"checks": validation.run_checks(_session().scene(), inventory=loaded_inventory())}
 
 
 # -- publication figure export ---------------------------------------------- #
@@ -2238,5 +2240,7 @@ def export_figure(body: FigureBody, view: str = "2d") -> Response:
 
 # The local parts dialog calls the same package import and serialization APIs.
 from .parts_api import router as parts_router  # noqa: E402
+from .inventory_api import router as inventory_router  # noqa: E402
 
 router.include_router(parts_router)
+router.include_router(inventory_router)

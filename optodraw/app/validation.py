@@ -295,8 +295,9 @@ def _flip_mirror_routes(nodes: list[Any]) -> list[dict[str, Any]]:
     return found
 
 
-def run_checks(scene: Any) -> list[dict[str, Any]]:
-    """Return a list of ``{kind, level, message, component_id?}`` issues for the scene."""
+def run_checks(scene: Any, inventory: Any = None) -> list[dict[str, Any]]:
+    """Return a list of ``{kind, level, message, component_id?}`` issues for the scene; with ``inventory`` (the
+    editor's item list), one ``item`` warning for each fault of ``scene.check_items``."""
 
     nodes = list(scene.walk())
     comps = [n for n in nodes if getattr(n, "component_type", "") and n.component_type not in _SKIP]
@@ -382,5 +383,8 @@ def run_checks(scene: Any) -> list[dict[str, Any]]:
                         checks.append({"kind": "coupler", "level": "warning", "message": msg, "component_id": getattr(node, "_id", "")})
                 except Exception:  # pragma: no cover - defensive
                     pass
+
+    if inventory is not None:
+        add("item", scene.check_items(inventory))
 
     return checks

@@ -1,0 +1,147 @@
+"""The editor's item list (``optodraw.inventory``): the routes of the palette's Inventory group and of Add items.
+
+The list is the editor's, not a scene's. Three settings, read from the environment each time a route asks, set it up:
+``OPTODRAW_INVENTORY`` (the list: a JSON or CSV file, or an http(s) URL), ``OPTODRAW_INVENTORY_MODELS`` (the model map
+file) and ``OPTODRAW_INVENTORY_LINK`` (a link with ``{code}`` for each item). With no list set, the editor reads
+nothing. The list loads the first time a route asks for it and on Refresh, within ``LOAD_TIMEOUT``; a source that does
+not answer gives its error in the list answer, and every other route works. No request names what to read."""
+
+from __future__ import annotations
+
+import os
+import threading
+from typing import Any, NamedTuple
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from optodraw.inventory import Inventory, InventoryError
+
+router = APIRouter(prefix="/inventory")
+
+LOAD_TIMEOUT = 5.0      # seconds: a list source that does not answer must not hold the editor
+
+
+class Settings(NamedTuple):
+    """The editor's item list settings as the environment has them now; an empty one is not set."""
+
+    source: str         # OPTODRAW_INVENTORY: the list, a file or an http(s) URL
+    models: str         # OPTODRAW_INVENTORY_MODELS: the model map file
+    link: str           # OPTODRAW_INVENTORY_LINK: a link with {code}, given back with each item
+
+
+def settings() -> Settings:
+    """The three settings, read now."""
+
+    return Settings(*(os.environ.get(name, "").strip() for name in
+                      ("OPTODRAW_INVENTORY", "OPTODRAW_INVENTORY_MODELS", "OPTODRAW_INVENTORY_LINK")))
+
+
+class _Loaded(NamedTuple):
+    """One read of the list: the settings it was read for, the list (None when it could not be read) and why not, and
+    the registry type of each item's part."""
+
+    key: tuple[str, str]
+    inventory: Inventory | None
+    error: str | None
+    parts: dict[str, str]
+
+
+_lock = threading.Lock()
+_loaded: _Loaded | None = None
+
+
+def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
+    """The list of ``wanted``, read now when it was not read for these settings (or with ``again``), else as it was
+    read; None with no list set. A list that cannot be read keeps its error until the next Refresh. Each item's part
+    is built once here, for its type: a request builds none."""
+
+    global _loaded
+    if not wanted.source:
+        return None
+    key = (wanted.source, wanted.models)
+    with _lock:
+        if again or _loaded is None or _loaded.key != key:
+            try:
+                inventory = Inventory.load(wanted.source, timeout=LOAD_TIMEOUT)
+            except InventoryError as error:
+                _loaded = _Loaded(key, None, str(error), {})
+            else:
+                parts = {item.code: inventory.part(item.code).component_type for item in inventory}
+                _loaded = _Loaded(key, inventory, None, parts)
+        return _loaded
+
+
+def loaded_inventory() -> Inventory | None:
+    """The list the editor has read for the settings as they are now, or None (no list set, none read yet, or one
+    that could not be read). It reads nothing."""
+
+    wanted, state = settings(), _loaded
+    if not wanted.source or state is None or state.key != (wanted.source, wanted.models):
+        return None
+    return state.inventory
+
+
+def _answer(wanted: Settings, state: _Loaded | None, q: str = "") -> dict[str, Any]:
+    """The list answer: each item that ``q`` finds (``Inventory.search``) with the type of its part, the id of the part
+    of the open scene that holds it at any depth (``placed``) and, with the link setting, its ``link``."""
+
+    if state is None:
+        return {"configured": False, "source": "", "error": None, "items": []}
+    if state.inventory is None:
+        return {"configured": True, "source": wanted.source, "error": state.error, "items": []}
+    from .api import _session
+
+    held: dict[str, str | None] = {}
+    for node in _session().scene().walk():
+        if node.item is not None:
+            held.setdefault(node.item.code, node._id or None)
+    items = []
+    for item in state.inventory.search(q):
+        row = {**item.to_dict(), "part": state.parts[item.code], "placed": held.get(item.code)}
+        if wanted.link:
+            row["link"] = wanted.link.replace("{code}", quote(item.code, safe=""))
+        items.append(row)
+    return {"configured": True, "source": state.inventory.source, "error": None, "items": items}
+
+
+@router.get("")
+def list_items(q: str = "") -> dict[str, Any]:
+    """The items of the editor's list (read the first time it is asked for), or why there are none."""
+
+    wanted = settings()
+    return _answer(wanted, _load(wanted), q)
+
+
+@router.post("/refresh")
+def refresh_items() -> dict[str, Any]:
+    """Read the list again; the answer is the list answer."""
+
+    wanted = settings()
+    return _answer(wanted, _load(wanted, again=True))
+
+
+class AddBody(BaseModel):
+    codes: list[str]
+
+
+@router.post("/add")
+def add_items(body: AddBody) -> dict[str, Any]:
+    """Add the parts of the items ``codes`` to the open scene in one edit (``EditorSession.add_items``): the scene
+    payload with ``added`` (the new ids), ``unknown`` and ``placed`` (codes)."""
+
+    from .api import _session, _svg_payload
+
+    state = _load(settings())
+    if state is None:
+        raise HTTPException(status_code=400, detail="the editor has no item list: set OPTODRAW_INVENTORY to a list "
+                                                    "file or URL")
+    if state.inventory is None:
+        raise HTTPException(status_code=400, detail=state.error)
+    session = _session()
+    try:
+        result = session.add_items(state.inventory, body.codes)
+    except (ValueError, KeyError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {**result, **_svg_payload(session)}

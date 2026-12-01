@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import http.client
 import io
+import itertools
 import json
 import math
 import re
@@ -17,7 +18,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Container, Iterable, Iterator, Mapping
 
 from optodraw.core.component import NON_PART_TYPES, Component, Group, port_owner
 from optodraw.core.transform import Vec3
@@ -463,13 +464,26 @@ def _outside_uses(group: Group) -> Iterator[Component]:
             yield from _outside_uses(node)
 
 
+def safe_id(code: str, taken: Container[str] = ()) -> str:
+    """The id of the part for the item ``code``: the code with each character other than ``A-Z a-z 0-9 _ -`` as ``_``,
+    so it is safe in a URL, and ``_1``, ``_2``... at the end while ``taken`` holds it. The item keeps its code."""
+
+    base = re.sub(r"[^A-Za-z0-9_-]", "_", code)
+    found, number = base, 0
+    while found in taken:
+        number += 1
+        found = f"{base}_{number}"
+    return found
+
+
 def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Component | None = None,
-                     title: str = "Setup") -> Scene:
+                     title: str = "Setup", taken: Iterable[tuple[float, float, float, float]] = ()) -> Scene:
     """The scene of ``Scene.from_items``: ``table`` (or an ``OpticalTable`` made to fit) and the part of each item in
     rows on it, each part in a cell as wide and as deep as the largest part plus ``CELL_GAP``, by the centre of its
     box. The rows run along the table's x from its top left; with a table given, as many cells as its length holds,
-    and the rows that its width does not hold run past its edge. A text as ``codes`` is one code; with no code, the
-    table has its default size."""
+    and the rows that its width does not hold run past its edge. A cell that meets one of the boxes ``taken``
+    ``(x0, y0, x1, y1)`` (what stands on a given table already) is left out. A text as ``codes`` is one code; with no
+    code, the table has its default size."""
 
     from optodraw.components.optics.optomech import OpticalTable
     from optodraw.core.scene import Scene
@@ -478,11 +492,7 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
     parts, used = [], set()
     for code in dict.fromkeys([codes] if isinstance(codes, str) else codes):    # each item once, in the order given
         part = inventory.part(code)
-        base = re.sub(r"[^A-Za-z0-9_-]", "_", code)         # the item keeps its code; the id is safe in a URL
-        part._id, number = base, 0
-        while part._id in used:
-            number += 1
-            part._id = f"{base}_{number}"
+        part._id = safe_id(code, used)
         used.add(part._id)
         parts.append(part)
     boxes = [estimate_component_bounds(part) for part in parts]
@@ -493,16 +503,23 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         table = (OpticalTable(length=columns * cell_w, width=max(math.ceil(len(parts) / columns), 1) * cell_h)
                  if parts else OpticalTable())
     else:
-        columns = max(min(int(table.length // cell_w), len(parts)), 1)
-    rows = max(math.ceil(len(parts) / columns), 1)
+        columns = max(int(table.length // cell_w), 1)
     scene = Scene(title=title)
     scene.add(table)
-    middle = table.transform.position
-    for index, (part, (x0, y0, x1, y1)) in enumerate(zip(parts, boxes)):
-        row, column = divmod(index, columns)
-        x = middle.x + (column + 0.5 - columns / 2.0) * cell_w - (x0 + x1) / 2.0
-        y = middle.y + (rows / 2.0 - row - 0.5) * cell_h - (y0 + y1) / 2.0
-        part.transform.position = Vec3(x, y, part.transform.position.z)
+    middle, busy = table.transform.position, [tuple(float(v) for v in box) for box in taken]
+    left, top = middle.x - table.length / 2.0, middle.y + table.width / 2.0
+
+    def free(cell: int) -> bool:
+        row, column = divmod(cell, columns)
+        x, y = left + column * cell_w, top - row * cell_h           # the cell's top left corner
+        return not any(x < x1 and x0 < x + cell_w and y - cell_h < y1 and y0 < y for x0, y0, x1, y1 in busy)
+
+    cell = -1
+    for part, (x0, y0, x1, y1) in zip(parts, boxes):
+        cell = next(index for index in itertools.count(cell + 1) if free(index))
+        row, column = divmod(cell, columns)
+        part.transform.position = Vec3(left + (column + 0.5) * cell_w - (x0 + x1) / 2.0,
+                                       top - (row + 0.5) * cell_h - (y0 + y1) / 2.0, part.transform.position.z)
         scene.add(part)
     return scene
 
