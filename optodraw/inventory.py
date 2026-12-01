@@ -14,6 +14,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import urllib.error
@@ -550,6 +551,12 @@ def save_model_look(map_path: Any, model_number: str, source_file: Any) -> dict[
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as kept:
             temporary.append(kept.name)
         shutil.copyfile(source_file, kept.name)
+        # a temporary file is for its owner alone: the map keeps the mode it had, and a new file gets the mode of any
+        # new file, so the others who share the map still read both
+        mask = os.umask(0)
+        os.umask(mask)
+        os.chmod(kept.name, 0o666 & ~mask)
+        os.chmod(new.name, stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o666 & ~mask)
         os.replace(kept.name, folder / name)
         os.replace(new.name, path)
     finally:
