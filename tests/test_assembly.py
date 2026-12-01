@@ -14,6 +14,7 @@ import pytest
 from optodraw import (Assembly, Beam, CageCube, CageRightAngleMirror, CageRods, Group, Laser, Lens, Mirror,
                       OpticalTable, Scene, Shape, check_part_3d)
 from optodraw.app.palette_groups import palette_place
+from optodraw.app.session import EditorSession
 from optodraw.assembly import AssemblyDefinition
 from optodraw.catalog import component_catalog, describe_component
 from optodraw.components.optics.cage import CUBE_HALF
@@ -259,7 +260,7 @@ def test_a_click_on_an_inner_part_selects_the_assembly():
     held = [item for item in items if item.get("componentId") == use._id]
     assert sorted(item["type"] for item in held) == ["beam", "mesh", "mesh", "mesh", "pivot"]   # its parts and beam
     parts = [item for item in held if item["type"] == "mesh"]
-    assert sorted(item["label"] for item in parts) == ["laser", "lens", "mirror"]
+    assert [item["label"] for item in parts if item["label"]] == ["source"]       # one name, the assembly's
     assert all(item["sid"] for item in parts) and len({item["sid"] for item in parts}) == 3     # each its own sid
     assert all(item["inner"] for item in parts) and any(item.get("stack") for item in parts)  # the CAD stacks too
     pivot = next(item for item in held if item["type"] == "pivot")
@@ -272,7 +273,8 @@ def test_a_click_on_an_inner_part_selects_the_assembly():
     assert tagged.count(use._id) == 1 and fold._id in tagged
     assert not [tag for tag in tagged if tag.startswith(f"{use._id}/")]
     group = next(node for node in ET.fromstring(svg.encode("utf-8")).iter() if node.get("data-component-id") == use._id)
-    assert {"laser", "lens", "mirror"} <= {node.text for node in group.iter() if node.tag.endswith("text")}
+    texts = [node.text for node in group.iter() if node.tag.endswith("text")]
+    assert texts.count("source") == 1 and {"laser", "lens", "mirror"}.isdisjoint(texts)    # its name, in its group
 
 
 def _fold() -> Scene:
@@ -451,3 +453,114 @@ def test_the_light_players_graph_follows_a_beam_into_an_assembly():
     outer = [link for link in graph.links if "laser" in link.a[0] or "laser" in link.b[0]]
     assert len(outer) == 1                                   # the laser's beam is a link, and it ends on the lens
     assert {outer[0].a[0].rstrip("0123456789"), outer[0].b[0].rstrip("0123456789")} == {"laser", "lens"}
+
+
+def test_the_editor_turns_lifts_and_moves_an_assembly():
+    # mutant: in EditorSession.update drop "_assemblies=read_assemblies(self._spec)": the check of the changed use finds
+    # no definition, and the turn and the lift raise
+    scene = Scene(width=200, height=120)
+    scene.add(Assembly(_bench(), name="source", label="source"))
+    session = EditorSession(json.loads(json.dumps(scene.to_spec())))
+    use_id = session.spec["components"][0]["id"]
+    session.update(use_id, {"angle": 30, "z": 5, "rotation_y": 10})
+    session.move_component(use_id, center=[15.0, -5.0])
+    entry = session.spec["components"][0]
+    assert (entry["center"], entry["angle"], entry["z"], entry["rotation_y"]) == ([15.0, -5.0], 30, 5, 10)
+    use = session.scene().root.children[0]
+    assert use.world_position.as_tuple() == pytest.approx((15.0, -5.0, 5.0))
+    assert (use.transform.rotation_deg.z, use.rotation_y) == pytest.approx((30.0, 10.0))
+
+
+def test_the_editor_draws_each_inner_beam_once_after_an_edit():
+    """Counted in the session's retained scene, which an edit of one part updates in place."""
+
+    # mutant: in EditorSession._tag_links drop the skip of a node with an owner: the inner beam of the first use takes
+    # the outer beam's id, and after the fold moves the retained scene holds the outer beam twice and loses that beam
+    scene = Scene(width=300, height=200)
+    pump = scene.add(Laser(center=(-60, 60), label="pump"))
+    fold = scene.add(Mirror(center=(100, 60), angle=45, label="fold"))
+    one = scene.add(Assembly(_bench(), name="source", center=(0, 0), label="one"))
+    scene.add(Assembly(one.definition, center=(0, -60), label="two"))
+    scene.add(Beam((pump, "out"), (fold, "io")))
+    session = EditorSession(json.loads(json.dumps(scene.to_spec())))
+    before = session.scene()
+    fold_id = next(entry["id"] for entry in session.spec["components"] if entry.get("label") == "fold")
+    session.move_component(fold_id, center=[110.0, 60.0])
+    after = session.scene()
+    assert after is before                                   # the retained update, not a new build
+    beams = [node for node in after.root.children if node.component_type == "Beam"]
+    assert sorted(getattr(getattr(node, "owner", None), "label", "") for node in beams) == ["", "one", "two"]
+    assert len({id(node) for node in beams}) == 3
+
+
+def _towers() -> Scene:
+    """Two uses of the bench, named tower A and tower B; tower B is turned 180 degrees."""
+
+    scene = Scene(width=300, height=200)
+    scene.add(Assembly(_bench(), name="source", center=(0, 0), label="tower A"))
+    scene.add(Assembly(_bench(), name="source", center=(120, 0), angle=180, label="tower B"))
+    return scene
+
+
+def test_a_turned_assembly_is_named_once_and_upright_in_2d():
+    # mutant: in SvgRenderer._render_node drop "selected_as(node) is node" from the label test of a part: laser, lens
+    # and mirror are named again in each use, upside down in tower B
+    root = ET.fromstring(_towers().render_svg().as_svg().encode("utf-8"))
+    parents = {child: parent for parent in root.iter() for child in parent}
+    turns: dict[str, list[float]] = {}
+    for node in root.iter():
+        if node.tag.endswith("text") and node.text:
+            turn, up = 0.0, node
+            while up is not None:                              # the sum of the turns of the text and its groups
+                turn += sum(float(a) for a in re.findall(r"rotate\(([-+\d.eE]+)", up.get("transform", "")))
+                up = parents.get(up)
+            turns.setdefault(node.text, []).append(turn)
+    assert {"laser", "lens", "mirror"}.isdisjoint(turns)
+    assert len(turns["tower A"]) == len(turns["tower B"]) == 1
+    assert math.cos(math.radians(turns["tower B"][0])) == pytest.approx(1.0)     # upright, as tower A
+    assert math.cos(math.radians(turns["tower A"][0])) == pytest.approx(1.0)
+
+
+def test_an_assembly_is_named_once_in_3d_and_in_1d():
+    # mutant: in ThreeJsRenderer._walk give each part its own label again: the 3D data names laser, lens and mirror in
+    # each use (in 1D, drop the loop after "labels =" in schematic._build: the 1D view names them too)
+    scene = _towers()
+    items = ThreeJsRenderer(scene)._collect_scene_data()
+    named = {item["label"]: item for item in items if item.get("label")}
+    assert sorted(named) == ["tower A", "tower B"] and sum(bool(item.get("label")) for item in items) == 2
+    assert named["tower B"]["labelAt"] == pytest.approx([120.0, 0.0, 0.0])        # over the assembly's place
+    assert sorted(item.label for item in build_schematic(scene).items if item.label) == ["tower A", "tower B"]
+
+
+def test_the_box_of_an_assembly_is_the_union_of_its_parts():
+    # mutant: drop the Assembly test in layout._estimate_component_bounds: a use gets the guessed box (-12, -12, 12, 12)
+    use = Assembly(_bench(), name="source", center=(50, 20), angle=90)
+    boxes = [np.add(estimate_component_bounds(part), [part.transform.position.x, part.transform.position.y] * 2)
+             for part in use.children]                        # the bench's parts are not turned
+    assert estimate_component_bounds(use) == pytest.approx((min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                                            max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    pair = Group(label="pair")
+    pair.add(Lens(center=(30, 0)))
+    assert estimate_component_bounds(pair) == (-12.0, -12.0, 12.0, 12.0)         # a plain group keeps its old box
+
+
+def test_a_tilted_assembly_is_one_rigid_body():
+    # mutant: in ThreeJsRenderer._walk drop the tilt step from the position of a part on the beam plane: stood up,
+    # the plate turns about the assembly's base while the lens stays at the beam height straight above it
+    stand = Scene(title="stand")
+    stand.add(Shape(center=(0, 0), kind="plate", size_mm=(304.8, 203.2, 12.7), label="plate"))
+    stand.add(Lens(center=(0, 0), label="lens", base_mount="none"))     # no post, flat or turned: the same pieces
+    gaps = []
+    for tilt in (0.0, 90.0):
+        scene = Scene(width=300, height=300)
+        scene.add(Assembly(stand, name="stand", rotation_x=tilt))
+        built = scene_solids(scene)
+
+        def centre(parts: set[str]) -> np.ndarray:
+            ids = {solid.id for solid in built.solids if solid.part in parts}
+            points = np.vstack([face.ring for face in built.faces if face.solid in ids])
+            return (points.min(axis=0) + points.max(axis=0)) / 2.0
+
+        gaps.append(float(np.linalg.norm(centre({"lens1", "mount:lens1"}) - centre({"shape1"}))))
+    assert gaps[0] > 10.0                                     # flat: the lens rides the beam height over the plate
+    assert gaps[1] == pytest.approx(gaps[0])

@@ -149,11 +149,37 @@ def estimate_component_bounds(component) -> tuple[float, float, float, float]:
     return bounds
 
 
+def _assembly_bounds(use) -> tuple[float, float, float, float] | None:
+    """An assembly's box in its own frame: the union of its inner parts' boxes, each placed where the part stands in
+    the assembly (through any group or nested assembly between). None with no part."""
+
+    from optodraw.core.component import LINK_TYPES, Group
+
+    xs: list[float] = []
+    ys: list[float] = []
+    for part in use.walk():
+        if isinstance(part, Group) or part.component_type in LINK_TYPES:
+            continue
+        place, node = part.transform, part._parent
+        while node is not use:
+            place, node = node.transform.compose(place), node._parent
+        x0, y0, x1, y1 = estimate_component_bounds(part)
+        for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+            corner = place.apply_to_point(Vec3(x, y, 0.0))
+            xs.append(float(corner.x))
+            ys.append(float(corner.y))
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
 def _estimate_component_bounds(component) -> tuple[float, float, float, float]:
     """Compute drawing bounds using the original geometry and art rules."""
 
     from optodraw.symbols.art import art_bounds, union
 
+    if getattr(component, "component_type", "") == "Assembly":     # a plain group keeps the default box below
+        bounds = _assembly_bounds(component)
+        if bounds is not None:
+            return bounds
     art = art_bounds(component)
     if art is not None:                     # a painted part: what is drawn, and the ports where beams attach
         try:

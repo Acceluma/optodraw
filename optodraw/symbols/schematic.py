@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from optodraw.core.component import ANNOTATION_TYPES
+from optodraw.core.component import ANNOTATION_TYPES, selected_as
 from optodraw.core.markup import plain
 
 from . import Symbol, lookup
@@ -1316,6 +1316,12 @@ def _build(scene: Any, positions: dict[str, Any] | None, arrangement: str | None
     if not parts:
         return Schematic([], [], unresolved, 300.0, 100.0)
     labels = [str(getattr(node, "label", None) or "") for node in parts]     # no label: no text under the symbol
+    named: set[int] = set()
+    for index, node in enumerate(parts):          # an assembly's one name, under its first part; its parts have none
+        use = selected_as(node)
+        if use is not node:
+            labels[index] = "" if id(use) in named else str(use.label or "")
+            named.add(id(use))
     if _is_bench(edges, "1d" in scene.metadata.get("view_layout", {})):     # light in free space: the bench as built
         directions = _beam_directions(parts, edges)
         symbols = [_beams_meet_at_the_hub(symbol) for symbol in _bench_turns(parts, symbols, edges, directions)]

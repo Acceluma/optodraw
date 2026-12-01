@@ -1149,20 +1149,40 @@ class ThreeJsRenderer:
         return {"type": "pivot", "sid": None, "label": "", "componentId": component_id,
                 "position": [wt.position.x, wt.position.z, -wt.position.y], "rotation": three_euler(wt.rotation_deg)}
 
+    def _tilt_step(self, node: Component, lift: float) -> list[float] | None:
+        """For a part inside an assembly turned out of the table plane: the step, in the page frame, from the place the
+        page and the vector view give a part on the beam plane or a beam point on the part (``beam_height + lift``
+        straight up from where the part stands) to the place the turned body has (that height turned with the
+        assembly that holds the part). None for any other part, which keeps its place exactly."""
+
+        if not _in_tilted_assembly(node):
+            return None
+        use = node._parent
+        while not isinstance(use, Assembly):
+            use = use._parent
+        turn, height = use.world_transform.to_matrix_4x4(), self.beam_height + lift
+        return [turn[0, 2] * height, (turn[2, 2] - 1.0) * height, -turn[1, 2] * height]
+
     def _walk(self, node: Component, items: list, parent_id: str = ""):
         if isinstance(node, Group):
-            if self.editable and isinstance(node, Assembly) and selected_as(node) is node:
+            use = isinstance(node, Assembly) and selected_as(node) is node
+            if self.editable and use:
                 pivot = self._pivot(node)
                 if pivot is not None:
                     items.append(pivot)
+            first = len(items)
             for child in node.children:
                 self._walk(child, items, parent_id)
+            named = next((item for item in items[first:] if item.get("type") == "mesh"), None) if use else None
+            if named is not None and node.label:     # an assembly's one name, at its place, on its first part
+                wt = node.world_transform
+                named.update(label=plain(node.label), labelAt=[wt.position.x, wt.position.z, -wt.position.y])
             return
 
         wt = node.world_transform
         entry: dict[str, Any] = {
             "sid": self._sids.get(id(node)),
-            "label": plain(node.label),
+            "label": plain(node.label) if selected_as(node) is node else "",    # an inner part: its assembly is named
             "position": [wt.position.x, wt.position.z, -wt.position.y],  # Y-up for Three.js
             # a part turned about the vertical only: (0, yaw, 0), which the posts, the CAD mounts and the hole snap
             # read as the yaw at every angle
@@ -1190,8 +1210,10 @@ class ThreeJsRenderer:
             if lift:
                 entry["lift"] = lift  # above the bench beam plane: the run after a periscope
             entry["baseMount"] = getattr(node, "base_mount", "post")  # "post" | "stage" | "xyz_stage" | "rotation_stage" | "post_beam" | "none"
-            if _in_tilted_assembly(node):
-                entry["baseMount"] = "none"           # a tilted assembly is one rigid body: no post under each part
+            step = self._tilt_step(node, lift)
+            if step is not None:                      # a tilted assembly is one rigid body: no post under each part,
+                entry["baseMount"] = "none"           # and its height above the base plane turns with the body
+                entry["position"] = [a + b for a, b in zip(entry["position"], step)]
             hardware = node.hardware() if callable(getattr(node, "hardware", None)) else None
             if hardware:
                 entry["hardware"] = hardware              # the CAD mount round the optic (optodraw.hardware)
@@ -1212,9 +1234,15 @@ class ThreeJsRenderer:
         if isinstance(node, Beam) and getattr(node, "envelope", False):
             return  # 2D figure device: the 3D view already shows the real bundle
         if isinstance(node, Beam):
-            pts = node.resolve_points(self._heights)
+            # a point on a port of a part inside a tilted assembly takes the part's step, so the beam meets the part
+            carriers = {id(a[0]): port_owner(a[0], a[1])[0] for a in node.anchors
+                        if isinstance(a, (tuple, list)) and len(a) == 2 and isinstance(a[0], Component)}
+            steps = {key: self._tilt_step(part, self._heights.lift(part)) for key, part in carriers.items()}
             entry["type"] = "beam"
-            entry["points"] = [[p[0], p[2] if len(p) > 2 else 0, -p[1]] for p in pts]
+            entry["points"] = []
+            for p, owner in node._resolve(self._heights):
+                point, step = [p[0], p[2] if len(p) > 2 else 0, -p[1]], steps.get(owner)
+                entry["points"].append(point if step is None else [a + b for a, b in zip(point, step)])
             entry["color"] = node.color
             entry["width"] = node.display_width  # wavelength-scaled (IR wider)
             entry["anchorSids"] = self._anchor_sids(node.anchors)   # which way the light runs on each beam segment
@@ -2914,6 +2942,12 @@ function addLabel(parent, text) {{
   label.position.set(0, 6, 0);
   parent.add(label);
 }}
+// an assembly's one name (item.labelAt): the label that addLabel just gave its first part goes over the assembly's
+// place on the beam plane. The part's anchor still holds it, so it moves with the assembly
+function odLabelAt(anchor, at) {{
+  const label = anchor.children[anchor.children.length - 1];
+  label.position.copy(anchor.worldToLocal(new THREE.Vector3(at[0], BEAM_PLANE + at[1] + 6, at[2])));
+}}
 
 function liftToTable(mesh, targetY = 0, baseY = Infinity) {{
   if (!liftMeshesToTable) return;
@@ -3164,6 +3198,7 @@ function odBuildAll(data) {{
     scene.add(anchor);
     if (item.chip) {{ anchor.updateMatrixWorld(true); window.__odChipBox.expandByObject(anchor); }}
     {'if (item.label) addLabel(anchor, item.label);' if self.show_labels else ''}
+    {'if (item.label && item.labelAt) odLabelAt(anchor, item.labelAt);' if self.show_labels else ''}
   }} else if (item.type === 'beam' && item.points && item.points.length >= 2) {{
     // free-space beams ride the beam plane (not the floor)
     const points = item.points.map(p => new THREE.Vector3(p[0], p[1] + BEAM_PLANE, p[2]));

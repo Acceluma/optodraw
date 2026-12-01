@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from optodraw.core.component import ANNOTATION_TYPES, Component, Group
+from optodraw.assembly import Assembly
+from optodraw.core.component import ANNOTATION_TYPES, Component, Group, selected_as
 from optodraw.core.beam import Beam, FocusingBeam, drawn_widths
 from optodraw.core.markup import latex
 from optodraw.core.routing import Route, bench_cable
@@ -145,6 +146,8 @@ class TikzRenderer:
                 children[i] = beam
             for child in sorted(children, key=lambda c: id(c) not in cables):
                 lines.extend(self._render_node(child))
+            if isinstance(node, Assembly) and selected_as(node) is node and node.label:    # one name, as a part's
+                lines.append(self._label_node(node))
             return lines
 
         if isinstance(node, Beam) and getattr(node, "envelope", False):
@@ -183,16 +186,22 @@ class TikzRenderer:
                 font = self._font or "\\scriptsize"         # f-strings that nest quotes need Python 3.12; 3.10 is the floor
                 lines.append(f"\\node[{anchor}text={self._color_name(node.color)},font={font}{weight}] at "
                              f"{self._fmt(pos.x, pos.y)} {{{latex(node.label, self._latex_escape)}}};")
-        elif node.label:
-            from optodraw.renderers.labels import label_side, label_spot, top_gap
-
-            wpos = node.world_position
-            side = label_side(node)
-            dx, dy = label_spot(node, gap=top_gap(self._label_pt)) if side == "top" else label_spot(node)
-            anchor = {"top": "base", "left": "east", "right": "west", "bottom": "north", "top-left": "south east",
-                      "top-right": "south west", "bottom-left": "north east", "bottom-right": "north west"}[side]
-            lines.append(f"\\node[anchor={anchor}{self._font_option}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{latex(node.label, self._latex_escape)}}};")
+        elif node.label and selected_as(node) is node:     # a part inside an assembly: the assembly is named instead
+            lines.append(self._label_node(node))
         return lines
+
+    def _label_node(self, node: Component) -> str:
+        """The part's name beside it, upright, on its ``label_side``."""
+
+        from optodraw.renderers.labels import label_side, label_spot, top_gap
+
+        wpos = node.world_position
+        side = label_side(node)
+        dx, dy = label_spot(node, gap=top_gap(self._label_pt)) if side == "top" else label_spot(node)
+        anchor = {"top": "base", "left": "east", "right": "west", "bottom": "north", "top-left": "south east",
+                  "top-right": "south west", "bottom-left": "north east", "bottom-right": "north west"}[side]
+        text = latex(node.label, self._latex_escape)
+        return f"\\node[anchor={anchor}{self._font_option}] at {self._fmt(wpos.x + dx, wpos.y + dy)} {{{text}}};"
 
     def _polyline(self, points: list[tuple[float, float, float]], color: str, width: float,
                   opacity: float | None = None) -> str:

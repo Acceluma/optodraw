@@ -20,6 +20,7 @@ from threading import RLock
 from typing import Any
 
 from optodraw.app.workspaces import FILES
+from optodraw.assembly import read_assemblies
 from optodraw.core.scene import Scene
 from optodraw.figure.inset import LINK_ENDS
 from optodraw.figure.sources import POLYGON_LIMIT
@@ -536,12 +537,15 @@ class EditorSession:
         """Stamp editor ids onto beam/route nodes (components already carry _id).
 
         ``scene_from_spec`` adds beams/routes in spec order, so we can match by
-        order to give them stable ids the renderer/front-end can select."""
+        order to give them stable ids the renderer/front-end can select. A beam
+        or route an assembly brought is not in the spec: it keeps its own id."""
 
         beam_ids = [b.get("id") for b in self._spec.get("beams", []) if b.get("id")]
         route_ids = [r.get("id") for r in self._spec.get("routes", []) if r.get("id")]
         bi = ri = 0
         for node in scene.root.children:
+            if getattr(node, "owner", None) is not None:
+                continue
             ctype = getattr(node, "component_type", "")
             if ctype in {"Beam", "FocusingBeam"} and bi < len(beam_ids):
                 node._id = beam_ids[bi]
@@ -1124,8 +1128,9 @@ class EditorSession:
                         scene_from_spec(candidate)  # reject variants that remove connected ports
                     else:
                         from optodraw.parts.serialization import read_definitions
-                        # a group can hold parts from My parts: their definitions are the scene's
-                        component_from_spec(deepcopy(merged), _definitions=read_definitions(self._spec))  # validate
+                        # a group can hold parts from My parts and uses of assemblies: their definitions are the scene's
+                        component_from_spec(deepcopy(merged), _definitions=read_definitions(self._spec),
+                                            _assemblies=read_assemblies(self._spec))  # validate
                     old, new = entry.get("center"), merged.get("center")
                     if entry.get("type") == "Inset" and _is_point(old) and _is_point(new):
                         self._follow_inset(item_id, float(new[0]) - float(old[0]), float(new[1]) - float(old[1]))

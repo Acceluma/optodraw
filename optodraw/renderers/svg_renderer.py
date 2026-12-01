@@ -326,6 +326,9 @@ class SvgRenderer:
                 children = under + beams + cables + [c for c in children if id(c) not in placed]
             for child in children:
                 self._render_node(g, child)
+            # an assembly carries one name, as a part does; its inner parts carry none
+            if isinstance(node, Assembly) and selected_as(node) is node and node.label and self.show_labels:
+                g.append(self._label_text(node, draw))
             parent_svg.append(g)
             return
 
@@ -411,7 +414,9 @@ class SvgRenderer:
         # Add label if present (suppressed when labels are turned off). The art
         # rotates with the component; the NAME must not — a part placed at 180
         # would otherwise read upside down.
-        if node.label and self.show_labels and node.component_type != "Inset":     # an inset's label is a name
+        # an inset's label is a name; a part inside an assembly is named by the assembly, but a note keeps its text
+        if (node.label and self.show_labels and node.component_type != "Inset"
+                and (selected_as(node) is node or node.component_type in ANNOTATION_TYPES)):
             g.append(self._label_text(node, draw))
 
         parent_svg.append(g)
