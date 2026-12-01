@@ -86,6 +86,9 @@ def test_a_plate_keeps_its_holes_through_a_saved_scene():
     ({"kind": "box", "size_mm": (100, 0, 50)}, "(100, 0, 50)"),
     ({"kind": "cylinder", "size_mm": (-20, 50)}, "(-20, 50)"),
     ({"kind": "plate", "size_mm": (100, 100, 5), "holes": [(45, 0, 20)]}, "(45.0, 0.0, 20.0)"),
+    ({"kind": "box", "size_mm": (100, float("nan"), 50)}, "nan"),
+    ({"kind": "plate", "size_mm": (100, 100, 5), "holes": [(float("nan"), 0, 20)]}, "nan"),
+    ({"kind": "tube", "size_mm": 10, "path": [(0, 0, 0), (float("inf"), 0, 0)]}, "inf"),
 ])
 def test_a_shape_refuses_a_bad_kind_size_or_hole(arguments, named):
     # mutant: drop the hole test in Shape.__init__: a hole that crosses the plate's edge is cut without a word

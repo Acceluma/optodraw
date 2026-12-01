@@ -43,6 +43,9 @@ class Shape(Component):
         self.size_mm = size
         self.holes = tuple(tuple(float(v) for v in hole) for hole in holes or ())
         self.path = tuple(tuple(float(v) for v in point) for point in path or ())
+        numbers = (*size, *(v for hole in self.holes for v in hole), *(v for point in self.path for v in point))
+        if not all(math.isfinite(v) for v in numbers):
+            raise ValueError(f"a Shape takes finite numbers in mm, not {next(v for v in numbers if not math.isfinite(v))}")
         if kind == "plate":
             width, depth, _ = size
             for hole in self.holes:
@@ -59,7 +62,7 @@ class Shape(Component):
         return {}
 
     def symbol_1d(self) -> tuple[str, dict[str, Any]]:
-        # a shape has no symbol of its own; with none, the 1D view draws a labeled block
+        # a shape has no symbol of its own and no ports: the portless platform symbol stands in for it
         return ("platform", {})
 
     def geometry_2d(self) -> dict[str, Any]:
