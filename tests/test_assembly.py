@@ -325,7 +325,7 @@ def test_light_goes_through_an_assembly():
 
 
 def test_a_tilted_assembly_draws_no_inner_posts():
-    # mutant: drop the _in_tilted_assembly test in ThreeJsRenderer._walk: each optic of the tilted use stands on a
+    # mutant: drop the _in_tilted_group test in ThreeJsRenderer._walk: each optic of the tilted use stands on a
     # post of its own
     scene = Scene(width=300, height=200)
     flat = scene.add(Assembly(_bench(), name="source", center=(0, 0)))
@@ -341,6 +341,14 @@ def test_a_tilted_assembly_draws_no_inner_posts():
         assert upright["baseMount"] == "post" and any(part["model"].startswith("post_") for part in upright["stack"])
         assert turned["baseMount"] == "none" and not any(part["model"].startswith("post_") for part in turned["stack"])
         assert turned["tilted"] and turned["stack"][0]["rotation"] == pytest.approx(turned["rotation"])  # mount turns
+
+    grouped = Scene(width=300, height=200)                    # a plain group is one rigid body too
+    rig = grouped.add(Group(label="rig"))
+    rig.rotation_y = -30
+    lens = rig.add(Lens(center=(20, 0), label="lens"))
+    renderer = ThreeJsRenderer(grouped)
+    item = next(item for item in renderer._collect_scene_data() if item.get("sid") == renderer._sids[id(lens)])
+    assert item["baseMount"] == "none" and not any(part["model"].startswith("post_") for part in item["stack"])
 
 
 def _tower() -> Scene:

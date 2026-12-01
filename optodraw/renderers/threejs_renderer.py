@@ -601,12 +601,13 @@ def is_beam_plane_optic(node: Component, category: str, platform: str = "free_sp
     return platform == "free_space"
 
 
-def _in_tilted_assembly(node: Component) -> bool:
-    """True for a part inside an assembly that is turned out of the table plane (``rotation_x`` or ``rotation_y``)."""
+def _in_tilted_group(node: Component) -> bool:
+    """True for a part inside an assembly or a group that is turned out of the table plane (``rotation_x`` or
+    ``rotation_y``)."""
 
     parent = node._parent
     while parent is not None:
-        if isinstance(parent, Assembly) and (abs(parent.rotation_x) > 1e-9 or abs(parent.rotation_y) > 1e-9):
+        if abs(parent.rotation_x) > 1e-9 or abs(parent.rotation_y) > 1e-9:
             return True
         parent = parent._parent
     return False
@@ -1150,17 +1151,14 @@ class ThreeJsRenderer:
                 "position": [wt.position.x, wt.position.z, -wt.position.y], "rotation": three_euler(wt.rotation_deg)}
 
     def _tilt_step(self, node: Component, lift: float) -> list[float] | None:
-        """For a part inside an assembly turned out of the table plane: the step, in the page frame, from the place the
-        page and the vector view give a part on the beam plane or a beam point on the part (``beam_height + lift``
-        straight up from where the part stands) to the place the turned body has (that height turned with the
-        assembly that holds the part). None for any other part, which keeps its place exactly."""
+        """For a part inside an assembly or a group turned out of the table plane: the step, in the page frame, from
+        the place the page and the vector view give a part on the beam plane or a beam point on the part
+        (``beam_height + lift`` straight up from where the part stands) to the place the turned body has (that height
+        turned with the group that holds the part). None for any other part, which keeps its place exactly."""
 
-        if not _in_tilted_assembly(node):
+        if not _in_tilted_group(node):
             return None
-        use = node._parent
-        while not isinstance(use, Assembly):
-            use = use._parent
-        turn, height = use.world_transform.to_matrix_4x4(), self.beam_height + lift
+        turn, height = node._parent.world_transform.to_matrix_4x4(), self.beam_height + lift
         return [turn[0, 2] * height, (turn[2, 2] - 1.0) * height, -turn[1, 2] * height]
 
     def _walk(self, node: Component, items: list, parent_id: str = ""):
