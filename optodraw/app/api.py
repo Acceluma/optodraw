@@ -227,6 +227,7 @@ class InsetOpenBody(BaseModel):
 
 class InsetCloseBody(BaseModel):
     depth: int | None = None            # how many insets stay open: 0 is the page; one level up with none
+    update_library: bool = True         # an assembly left with a change: My parts takes the new version too
 
 
 class InsetBody(BaseModel):
@@ -559,9 +560,13 @@ def materials() -> dict[str, Any]:
 
 @router.get("/scene")
 def get_scene(whole: bool = False) -> dict[str, Any]:
-    """The scene the session holds; with ``whole``, the page, each open inset drawn again (Save)."""
+    """The scene the session holds; with ``whole``, the page, each open inset drawn again (Save). An open assembly
+    whose edit removes a shown port that a link outside ends on gives no page: 400 says why."""
 
-    return _session().whole_spec() if whole else _session().spec
+    try:
+        return _session().whole_spec() if whole else _session().spec
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.post("/scene")
@@ -584,7 +589,7 @@ def set_scene(body: SceneBody) -> dict[str, Any]:
 
 @router.post("/scene/inset/open")
 def open_inset(body: InsetOpenBody) -> dict[str, Any]:
-    """Open a scene inset: the session edits its scene until the way back."""
+    """Open a scene inset, or a use of an assembly: the session edits its scene until the way back."""
 
     try:
         _session().open_inset(body.id)
@@ -597,11 +602,12 @@ def open_inset(body: InsetOpenBody) -> dict[str, Any]:
 
 @router.post("/scene/inset/close")
 def close_inset(body: InsetCloseBody) -> dict[str, Any]:
-    """Go back out of open insets; each changed one draws again."""
+    """Go back out of open insets; each changed one draws again. A changed assembly reaches every use of it, and My
+    parts too with ``update_library``."""
 
     try:
-        _session().close_inset(body.depth)
-    except ValueError as error:
+        _session().close_inset(body.depth, update_library=body.update_library)
+    except (ValueError, OSError) as error:          # OSError: My parts could not keep the new version
         raise HTTPException(status_code=400, detail=str(error)) from error
     return _svg_payload(_session())
 
@@ -1855,7 +1861,10 @@ def export_blender(glb: str = "scene.glb") -> str:
 
 @router.get("/scene/download")
 def download_scene() -> JSONResponse:
-    spec = _session().whole_spec()
+    try:
+        spec = _session().whole_spec()
+    except ValueError as error:                     # an open assembly's edit that breaks a link outside: say why
+        raise HTTPException(status_code=400, detail=str(error)) from error
     title = str(spec.get("title", "scene")).replace(" ", "_")
     return JSONResponse(
         content=spec,

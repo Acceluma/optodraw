@@ -214,6 +214,28 @@ def refuse_hidden_ports(anchors: Any, top: Group) -> None:
                              f"{', '.join(sorted(shown)) or 'none'}")
 
 
+def edited(definition: AssemblyDefinition, opened: dict[str, Any], spec: dict[str, Any]) -> AssemblyDefinition | None:
+    """``definition`` after an edit of its scene from the scene spec ``opened`` (as the editor opened it) to ``spec``,
+    or None when the edit changed no part, link or table: a scene's title, size and metadata are not part of an
+    assembly. A shown port whose inner part and port are still there keeps its name; one that went is left out. Each
+    port of a part new in the edit that no inner beam or route ends on is shown as ``"<part id>.<port>"``, as
+    :class:`Assembly` shows the ports of a scene with no port list."""
+
+    def kept(scene: dict[str, Any]) -> dict[str, Any]:
+        return {key: scene[key] for key in _SPEC_KEYS if key in scene}
+
+    if kept(spec) == kept(opened):
+        return None
+    before = Assembly(AssemblyDefinition(definition.name, kept(opened), {}))._inner
+    after = Assembly(AssemblyDefinition(definition.name, kept(spec), {}))
+    ports = {shown: (part, port) for shown, (part, port) in definition.ports.items()
+             if part in after._inner and port in after._inner[part].ports()}
+    for shown, end in after._free_ports(kept(spec)).items():
+        if end[0] not in before:
+            ports.setdefault(shown, end)
+    return AssemblyDefinition(definition.name, kept(spec), ports)
+
+
 def _in_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
     """An inner beam or route spec with its plain coordinates (a route's points and waypoints, a beam's coordinate
     stops) moved from the assembly's frame into the scene's. Its ends on parts follow the parts."""

@@ -1125,6 +1125,169 @@ def test_an_assembly_goes_to_another_editor_as_one_file(client: TestClient, tmp_
     assert client.get("/api/parts").json()["parts"] == {}
 
 
+# -- Open and Back on an assembly ---------------------------------------------------------------------------------- #
+
+def _bench_as_part(client: TestClient) -> str:
+    """The bench with its laser, lens and mirror saved as the part "bench"; returns the id of the use. The use shows
+    the ports that the links outside end on: lens.out and mirror.io (the beam to the detector), laser.e1 (the cable)."""
+
+    assert client.post("/api/scene", json={"spec": _bench_to_group()}).status_code == 200
+    group_id = client.post("/api/group", json={"ids": ["laser", "lens", "mirror"]}).json()["id"]
+    reply = client.post("/api/parts/assembly", json={"id": group_id, "name": "bench", "ports": {}})
+    assert reply.status_code == 200, reply.text
+    return group_id
+
+
+def _entry(spec: dict, item_id: str) -> dict:
+    return next(entry for entry in spec["components"] if entry.get("id") == item_id)
+
+
+def _in_my_parts(client: TestClient, name: str) -> str:
+    """The digest of the assembly ``name`` in My parts."""
+
+    return client.get("/api/parts").json()["parts"][f"assembly:{name}"]["definition_hash"]
+
+
+def test_an_edit_inside_an_assembly_reaches_every_use(client: TestClient, tmp_path, monkeypatch):
+    """Open on a use edits its assembly's scene, in the outer scene's size, with the assembly's name in the path bar;
+    Back with no change changes nothing. An edit (a new focal length, a new part) reaches every use: each takes the
+    new digest and keeps its id, place, turns and label, the scene's table holds only the new definition, the shown
+    ports stay, the new part shows its free ports, and My parts takes the new version. With update_library false My
+    parts keeps its version, the scene holds the newer one, and the palette's add places the scene's version; the
+    shown ports of a part that went go with it. An assembly inside an open assembly opens one more level, and its
+    edit reaches the outer assembly and the page."""
+
+    # mutant: in _with_edit give the new digest to the opened use only: the other use names the old digest, which the
+    # table no longer holds, and Back answers 400
+    # mutant: in _with_edit keep the old definition in the table: the table holds two digests
+    # mutant: in edited take the whole scene, its title and size too: the definition keeps a title
+    # mutant: in edited leave out the ports of a part new in the edit: the photodiode shows no port
+    # mutant: in EditorSession.close_inset save to My parts with update_library false too: My parts takes the newer one
+    # mutant: in EditorSession.add_component take the version in My parts: the new use names that digest, and the
+    # table holds two
+    # mutant: in EditorSession.open_inset open every entry as an inset: "only an inset opens" (400)
+    import copy
+
+    from optodraw import Assembly, Lens, Scene
+    from optodraw.schema import scene_from_spec
+
+    _own_library(monkeypatch, tmp_path)
+    first = _bench_as_part(client)
+    second = client.post("/api/component", json={"name": "assembly:bench", "params": {"center": [0.0, -40.0]}})
+    assert second.status_code == 200, second.text
+    second = second.json()["id"]
+    turned = {"angle": 90, "z": 3, "rotation_y": 10, "label": "spare"}
+    assert client.patch(f"/api/component/{second}", json={"params": turned}).status_code == 200
+    before = client.get("/api/scene").json()
+    old = _entry(before, first)["assembly"]
+    assert _entry(before, second)["assembly"] == old and _in_my_parts(client, "bench") == old
+
+    opened = client.post("/api/scene/inset/open", json={"id": first})
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["path"] == [{"name": "Page"}, {"id": first, "name": "bench", "kind": "assembly"}]
+    inside = opened.json()["spec"]
+    assert (inside["title"], inside["width"], inside["height"]) == ("bench", before["width"], before["height"])
+    assert [entry["id"] for entry in inside["components"]] == ["laser", "lens", "mirror"]
+    back = client.post("/api/scene/inset/close", json={"depth": 0})
+    assert back.status_code == 200 and back.json()["path"] == [{"name": "Page"}]
+    assert client.get("/api/scene").json() == before and _in_my_parts(client, "bench") == old     # no change at all
+
+    assert client.post("/api/scene/inset/open", json={"id": first}).status_code == 200
+    assert client.patch("/api/component/lens", json={"params": {"focal_length": 60}}).status_code == 200
+    added = client.post("/api/component", json={"name": "Photodiode", "params": {"center": [40.0, 20.0]}}).json()["id"]
+    ports = client.get("/api/ports").json()["ports"][added]
+    shown = {f"{added}.{port['name']}": [added, port["name"]] for port in ports}
+    assert shown
+    back = client.post("/api/scene/inset/close", json={"depth": 0})                # update_library is true by default
+    assert back.status_code == 200, back.text
+    after = back.json()["spec"]
+    new = _entry(after, first)["assembly"]
+    assert new != old and list(after["assemblies"]) == [new]
+    for use in (first, second):
+        assert _entry(after, use) == {**_entry(before, use), "assembly": new}
+    record = after["assemblies"][new]
+    assert record["name"] == "bench" and set(record["spec"]) <= {"components", "routes", "beams", "part_definitions",
+                                                                  "assets", "assemblies"}
+    assert record["ports"] == {**before["assemblies"][old]["ports"], **shown}
+    assert _entry(record["spec"], "lens")["focal_length"] == 60
+    assert (after["beams"], after["routes"]) == (before["beams"], before["routes"])
+    ids = {node._id for node in scene_from_spec(copy.deepcopy(after)).walk()}
+    assert {f"{first}/{added}", f"{second}/{added}"} <= ids                        # every use shows the edit
+    assert _in_my_parts(client, "bench") == new
+
+    assert client.post("/api/scene/inset/open", json={"id": second}).status_code == 200
+    assert client.delete(f"/api/component/{added}").status_code == 200    # no link outside ends on its ports
+    back = client.post("/api/scene/inset/close", json={"depth": 0, "update_library": False})
+    assert back.status_code == 200, back.text
+    newer = _entry(back.json()["spec"], second)["assembly"]
+    assert newer not in (old, new) and _entry(back.json()["spec"], first)["assembly"] == newer
+    assert list(back.json()["spec"]["assemblies"]) == [newer]
+    assert back.json()["spec"]["assemblies"][newer]["ports"] == before["assemblies"][old]["ports"]
+    assert _in_my_parts(client, "bench") == new                                    # My parts keeps its version
+    placed = client.post("/api/component", json={"name": "assembly:bench"})
+    assert placed.status_code == 200, placed.text
+    assert _entry(placed.json()["spec"], placed.json()["id"])["assembly"] == newer  # one name, one version
+    assert list(placed.json()["spec"]["assemblies"]) == [newer]
+
+    pair = Scene(title="pair", width=100, height=60, platform="free_space")
+    pair.add(Lens(center=(-10, 0), focal_length=20, label="near"))
+    pair.add(Lens(center=(10, 0), focal_length=20, label="far"))
+    holder = Scene(title="holder", width=100, height=60, platform="free_space")
+    holder.add(Assembly(pair, name="pair", label="pair"))
+    page = Scene(title="page", width=200, height=120, platform="free_space")
+    page.add(Assembly(holder, name="holder", label="holder"))
+    assert client.post("/api/scene", json={"spec": page.to_spec()}).status_code == 200
+    assert client.post("/api/scene/inset/open", json={"id": "holder"}).status_code == 200
+    deeper = client.post("/api/scene/inset/open", json={"id": "pair"})
+    assert deeper.status_code == 200, deeper.text
+    assert [level["name"] for level in deeper.json()["path"]] == ["Page", "holder", "pair"]
+    assert client.patch("/api/component/far", json={"params": {"focal_length": 30}}).status_code == 200
+    back = client.post("/api/scene/inset/close", json={"depth": 0, "update_library": False})
+    assert back.status_code == 200, back.text
+    (outer,) = back.json()["spec"]["assemblies"].values()
+    (inner,) = outer["spec"]["assemblies"].values()
+    assert _entry(inner["spec"], "far")["focal_length"] == 30
+
+
+def test_back_refuses_an_edit_that_breaks_an_outer_link(client: TestClient, tmp_path, monkeypatch):
+    """Inside an assembly, an edit that removes a shown port that a beam or a cable outside ends on does not go back:
+    Back answers 400 with the use, the port and the link, and the session stays inside with the edit; a Save says why
+    too; My parts keeps its version. Undo inside puts the port back, and Back goes through with no change."""
+
+    # mutant: in _with_edit drop the test of the links outside: the page with the beam on a port the use no longer
+    # shows is still refused, but the message names neither the use nor the beam
+    # mutant: in _with_edit test the beams only: the cable on laser.e1 is not named
+    # mutant: in get_scene let the ValueError through: the Save answers 500
+    _own_library(monkeypatch, tmp_path)
+    use = _bench_as_part(client)
+    page = client.get("/api/scene").json()
+    digest = _entry(page, use)["assembly"]
+    through = next(beam for beam in page["beams"] if [use, "mirror.io"] in beam["path"])
+    cable = next(route for route in page["routes"] if [use, "laser.e1"] in (route["from"], route["to"]))
+
+    opened = client.post("/api/scene/inset/open", json={"id": use}).json()["spec"]
+    assert client.delete("/api/component/mirror").status_code == 200
+    changed = client.get("/api/scene").json()
+    refused = client.post("/api/scene/inset/close", json={"depth": 0})
+    assert refused.status_code == 400
+    assert all(name in refused.json()["detail"] for name in (use, "mirror.io", through["id"])), refused.text
+    assert client.get("/api/render/svg").json()["path"][-1] == {"id": use, "name": "bench", "kind": "assembly"}
+    assert client.get("/api/scene").json() == changed                              # still inside, with the edit
+    saved = client.get("/api/scene", params={"whole": True})
+    assert saved.status_code == 400 and through["id"] in saved.json()["detail"]
+    assert _in_my_parts(client, "bench") == digest
+
+    assert client.post("/api/scene", json={"spec": opened, "depth": 1}).status_code == 200        # Undo
+    assert client.delete("/api/component/laser").status_code == 200
+    refused = client.post("/api/scene/inset/close", json={"depth": 0})
+    assert refused.status_code == 400
+    assert all(name in refused.json()["detail"] for name in (use, "laser.e1", cable["id"])), refused.text
+
+    assert client.post("/api/scene", json={"spec": opened, "depth": 1}).status_code == 200        # Undo
+    assert client.post("/api/scene/inset/close", json={"depth": 0}).status_code == 200
+    assert client.get("/api/scene").json() == page and _in_my_parts(client, "bench") == digest
+
+
 def test_preset_preview_renders_and_404s_on_a_bad_name(client: TestClient):
     assert client.get("/api/presets/confocal_pl/preview").json()["svg"].startswith("<?xml")
     assert client.get("/api/presets/nope/preview").status_code == 404
