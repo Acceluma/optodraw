@@ -910,10 +910,10 @@ function setInsetPath(path) {
 }
 
 // Back to the page before anything that replaces it (New, File > Open): the inset draws again, and the
-// page with it is one undo step. It throws, and the action stops, when the inset cannot go back or the person stays
-// inside an open part.
+// page with it is one undo step. It throws, and the action stops, when the inset cannot go back. It resolves to false,
+// and the action stops with no error, when the person stays inside an open part (Cancel).
 async function leaveInsets() {
-  if (insetPath.length > 1 && !(await closeInsetTo(0))) throw new Error("Cancelled: the part stays open");
+  return insetPath.length > 1 ? closeInsetTo(0) : true;
 }
 
 function renderInsetPath() {
@@ -1506,7 +1506,7 @@ function sceneName() {
 
 document.getElementById("btn-new").addEventListener("click", () =>
   withStatus("New scene", async () => {
-    await leaveInsets();
+    if (!(await leaveInsets())) return;
     const payload = await api.newScene({});
     takeSavedLook(payload.spec);       // a new scene has no saved look: Light
     commit(payload);
@@ -1520,13 +1520,13 @@ document.getElementById("file-open").addEventListener("change", (e) => {
   const reader = new FileReader();
   reader.onload = () => withStatus("Opening", async () => {
     const spec = JSON.parse(reader.result); // a file that is not JSON stops here, before the inset closes
-    await leaveInsets();
+    if (!(await leaveInsets())) return false;
     const payload = await api.setScene(spec, false, true); // a whole page: open insets close
     takeSavedLook(payload.spec);
     commit(payload);
     canvas.select(null);
     properties.clear();
-  }).then(() => noteLargePage(file.size), () => {});
+  }).then((opened) => { if (opened !== false) noteLargePage(file.size); }, () => {});
   reader.readAsText(file);
   e.target.value = "";
 });
@@ -3001,7 +3001,7 @@ document.getElementById("wc-close").addEventListener("click", hideWelcome);
 document.getElementById("wc-new").addEventListener("click", () => {
   hideWelcome();
   withStatus("New scene", async () => {
-    await leaveInsets();
+    if (!(await leaveInsets())) return;
     commit(await api.newScene({}));
     canvas.select(null);
     properties.clear();
@@ -3050,7 +3050,7 @@ function toggleWorkspaceMenu(open) {
 // The answer names a large drawing by its key, so the page's size comes from the page as the session holds it.
 // Back to the page first (leaveInsets): an open part asks about My parts there, and a refusal or Cancel stops here.
 const openWs = (name) => withStatus(`Opening ${name}`, async () => {
-  await leaveInsets();
+  if (!(await leaveInsets())) return;
   loadWorkspace(await api.openWorkspace(name));
 }).then(() => fetch("/api/scene")).then((res) => res.blob()).then((page) => noteLargePage(page.size), () => {});
 // A workspace name becomes a filename, so "My Chip!" and "My Chip" are the same
@@ -3077,7 +3077,7 @@ async function newWs() {
     });
     if (!name) return;
     try {
-      await leaveInsets();                  // a refusal or Cancel stops here, with its words
+      if (!(await leaveInsets())) return;   // Cancel stops here; a refusal stops here with its words
       loadWorkspace(await api.createWorkspace(name));
       setStatus(`Created ${name}`);
       return;
@@ -3111,7 +3111,7 @@ function newFromPreset(name) {
       const kept = els.wsName.textContent;
       const wanted = presetTitle(name);
       const target = (workspaces || []).includes(wanted) ? nextFreeName(wanted, workspaces) : wanted;
-      await leaveInsets();
+      if (!(await leaveInsets())) return;
       loadWorkspace(await api.createWorkspace(target, name));
       els.wsName.textContent = target;
       note = `Opened in a new workspace "${target}" — "${kept}" is untouched.`;
@@ -3135,7 +3135,7 @@ async function deleteWs() {
     confirmText: "Delete", danger: true,
   });
   if (ok) withStatus("Deleting", async () => {
-    await leaveInsets();
+    if (!(await leaveInsets())) return;
     loadWorkspace(await api.deleteWorkspace(cur));
   });
 }
@@ -3260,11 +3260,16 @@ window.addEventListener("message", (e) => {
       }
       canvas.select(data.id); // keep selection -> 3D re-highlights + re-attaches gizmo
     });
-  } else if (data.type === "optodraw-key") {      // Ctrl/Cmd+C, V, D, G, Delete, or A/S/D, pressed while the 3D view had the keyboard
+  } else if (data.type === "optodraw-key") {
+    // Ctrl/Cmd+C, V, D, G, A, K, Delete, A/S/D, ? or an arrow key, pressed while the 3D view had the keyboard
     if (data.key === "c") copySelected();
     else if (data.key === "v") paste();
     else if (data.key === "d") duplicateSelected();
     else if (data.key === "g") { if (data.shift) ungroupSelected(); else groupSelected(); }
+    else if (data.key === "a") canvas.selectMany((currentSpec?.components || []).map((c) => c.id));
+    else if (data.key === "k") cmdk.toggle();
+    else if (data.key === "?") { if (shortcutsMayOpen()) showShortcuts(); }
+    else if (String(data.key).startsWith("Arrow") && canvas.selectedIds.length) nudgeByArrow(data.key, data.shift);
     else if (data.key === "delete") deleteSelected();
     else if (data.key === "align") alignToFirst(["xy", "xz", "yz"].includes(data.axes) ? data.axes : "xy");
   } else if (data.type === "optodraw-undo") {
@@ -3297,6 +3302,18 @@ window.addEventListener("message", (e) => {
   }
 });
 
+// ? opens the list of keys: not over another box, which the list would close, and not under the welcome screen, which
+// would hide it while it takes the keys
+const shortcutsMayOpen = () => !document.querySelector(".od-modal-host:not([hidden])")
+  && document.getElementById("welcome").hidden;
+
+// an arrow key moves the selected parts 1 unit, or 10 with Shift
+function nudgeByArrow(key, shift) {
+  const step = shift ? 10 : 1;
+  const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[key];
+  if (d) nudge(d[0], d[1]);
+}
+
 document.addEventListener("keydown", (e) => {
   const tag = document.activeElement?.tagName;
   const inField = tag === "INPUT" || tag === "TEXTAREA";
@@ -3312,8 +3329,7 @@ document.addEventListener("keydown", (e) => {
   // focus inside its shadow root leaves document.activeElement on <gds-lens>, not on a field
   if (e.composedPath().some((node) => node.tagName === "GDS-LENS")) return;
 
-  // ? opens the list of keys; not over another box, which the list would close
-  if (e.key === "?" && !mod && !inField && !document.querySelector(".od-modal-host:not([hidden])")) {
+  if (e.key === "?" && !mod && !inField && shortcutsMayOpen()) {
     e.preventDefault();
     showShortcuts();
   } else if (e.key === "Escape" && connectMode) {
@@ -3350,9 +3366,7 @@ document.addEventListener("keydown", (e) => {
     alignToFirst(CENTRE_KEYS[e.key.toLowerCase()]);
   } else if (e.key.startsWith("Arrow") && canvas.selectedIds.length && !inField) {
     e.preventDefault();
-    const step = e.shiftKey ? 10 : 1;
-    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
-    if (d) nudge(d[0], d[1]);
+    nudgeByArrow(e.key, e.shiftKey);
   } else if (!mod && !inField && in3d() && canvas.selectedIds.length) {
     // the 3D handle keys, wherever the focus is (the 3D page hears them itself only once it has the focus):
     // X turns the part about its own x (its beam axis), Y about its own y, Z (or R) about the vertical; M/G/T moves
@@ -3491,6 +3505,7 @@ installPartsControls({
     canvas.setHardware(svg.hardware);
     setInsetPath(svg.path); // a reload inside an open inset keeps the path bar
     setWorkspace(svg.workspace);
+    unsavedLine = svg.unsaved ? `Not saved: ${svg.unsaved}` : "";   // a reload keeps the line, as applyPayload sets it
     applySceneStyle(currentSpec);
     syncLayout(); // the Layout button, for a scene that already holds an imported GDS
     renderContextActions([]);
@@ -3501,7 +3516,7 @@ installPartsControls({
     api.pdks().then((r) => { pdkList = r.pdks || []; }).catch(() => {});
     api.stacks().then((r) => { stackList = r.stacks || []; }).catch(() => {});
     if (!localStorage.getItem("od-welcome-hide")) showWelcome();
-    setStatus("ready");
+    if (unsavedLine) setStatus(unsavedLine, true); else setStatus("ready");
     noteLargePage(JSON.stringify(scene).length);   // GET /api/scene holds every drawing, none by key
   } catch (err) {
     setStatus(`Failed to load: ${err.message}`, true);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import time
 
 import pytest
@@ -13,7 +14,7 @@ pytest.importorskip("fastapi")
 from optodraw import Assembly, Beam, Laser, Lens, Mirror, Scene  # noqa: E402
 from optodraw.schema import scene_from_spec  # noqa: E402
 
-from test_editor_layout_view import editor, needs_chrome  # noqa: E402, F401  (the module-scoped editor fixture)
+from test_editor_layout_view import STATIC, editor, needs_chrome  # noqa: E402, F401  (the module-scoped editor fixture)
 
 FRAME = "document.getElementById('view3d').contentWindow"
 
@@ -372,8 +373,11 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     names the part. Back asks "Update My parts too?" with Yes focused. An edit that removes a shown port that a beam
     outside ends on is refused: the status shows the server's words and the page stays inside. Undo puts the port
     back; an allowed edit goes back with No, and both uses take it while My parts keeps its version; one more edit
-    goes back with Enter on the focused Yes, and My parts takes it."""
+    goes back with Enter on the focused Yes, and My parts takes it. New asks the question too, and Cancel there is no
+    error. After a refused edit, a reload shows the "Not saved" line at once."""
 
+    # mutant: in leaveInsets (app.js) throw on Cancel again: a red line and a rejected promise
+    # mutant: in the page's boot (app.js) leave out svg.unsaved: after the reload the status says "ready"
     # mutant: in closeInsetTo (app.js) leave out the question: no box opens
     # mutant: in closeInsetTo send no answer (api.closeInset(depth)): after No, My parts takes the new version
     # mutant: in askUpdateLibrary give Yes the class od-ghost: the box focuses no button, and Enter does not answer Yes
@@ -444,6 +448,15 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     pick("laser")
     press("Delete")
     _poll(editor, lambda spec: not has("laser")(spec))
+    # New goes back to the page first, so it asks too. Cancel there is no error: no red line, no rejected promise,
+    # and the page stays inside
+    editor.js("window.__rejected = []; window.addEventListener('unhandledrejection', "
+              "(e) => window.__rejected.push(String(e.reason)))")
+    editor.js("document.getElementById('btn-new').click()")
+    editor.wait(f"!!{box}")
+    press("Cancel", '.od-modal[aria-label="Update My parts too?"]')
+    editor.wait(f"!{box} && document.getElementById('status').textContent === ''")     # "New scene…" is over
+    assert editor.js("window.__rejected") == [] and editor.js(f"{here} && {here}.textContent") == "source"
     editor.js(back)
     editor.wait(f"!!{box}")
     press("No", '.od-modal[aria-label="Update My parts too?"]')
@@ -474,22 +487,47 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     assert latest not in (digest, newer) and _entry(page, "one")["assembly"] == latest
     assert mine() == latest                                                # Yes: My parts takes the new version
 
+    # a refused edit, then a reload: the page shows the "Not saved" line at once, not after the next edit
+    pick("one")
+    press("Open")
+    editor.wait(f"!!{here} && {here}.textContent === 'source'")
+    pick("mirror")
+    press("Delete")
+    not_saved = "document.getElementById('status')?.textContent.startsWith('Not saved')"   # none while the page loads
+    editor.wait(not_saved)
+    editor.js("window.__before = true")                                     # the page before the reload
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait(f"!window.__before && {not_saved}")
+
 
 @needs_chrome
 def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
-    """? opens the keyboard shortcuts panel. It holds a row for each key the editor handles, in the group of its view,
-    with Cmd in place of Ctrl on a Mac. It fits a 920 x 600 window, and the same window at 200 percent zoom, with its
-    list scrolling inside it. Esc closes it. The Help menu and the command palette open it too."""
+    """? opens the keyboard shortcuts panel, but not under the welcome screen. It holds a row for each row of
+    shortcuts.js and no other, in the group of its view, with Cmd in place of Ctrl on a Mac. It fits a 920 x 600
+    window, and the same window at 200 percent zoom, with its list scrolling inside it. Esc closes it. The Help menu and
+    the command palette open it too. With the 3D view holding the keyboard, ?, Ctrl/Cmd+K, Ctrl/Cmd+A and the arrow
+    keys still reach the editor."""
 
     # mutant: in the page's keydown handler (app.js) leave out the ? branch: no panel opens
     # mutant: in shortcuts.js leave out the "ungroup" row: the rows differ
+    # mutant: in shortcuts.js give a row the view "3D": the panel leaves it out, and the rows differ from the file
     # mutant: in app.css leave out the max-height of .shortcuts-modal: at 920 x 600 the card runs past the window
     # mutant: in shortcuts.js show Ctrl on every system: on a Mac the rows differ
+    # mutant: in shortcutsMayOpen (app.js) leave out the welcome screen: the panel opens under it
+    # mutant: in editor_bridge.js pass Ctrl/Cmd+K, or ? and the arrow keys, no more: from the 3D view no panel or
+    # command palette opens, and nothing moves
     editor.api("POST", "/api/scene", {"spec": _bench().to_spec(), "whole": True})
     editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
     editor.wait("!!document.querySelector('#canvas [data-component-id=\"lens\"]')")
     editor.js("document.querySelectorAll('.welcome, #welcome').forEach(e => e.hidden = true)")
     panel = "document.querySelector('.od-modal[aria-label=\"Keyboard shortcuts\"]')"
+
+    # under the welcome screen the panel would hide and take the keys: ? opens nothing there (the handler is
+    # synchronous, so the panel would be in the page at once)
+    editor.js("document.getElementById('welcome').hidden = false;"
+              "document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true }))")
+    assert editor.js(f"!{panel}")
+    editor.js("document.getElementById('welcome').hidden = true")
 
     editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true }))")
     editor.wait(f"!!{panel}")
@@ -510,6 +548,11 @@ def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
         "turn-y": ["3d", "Y"], "free-turn": ["3d", "Shift"],
     }
     assert {key: rows.get(key) for key in wanted} == wanted
+    source = (STATIC / "js" / "shortcuts.js").read_text(encoding="utf-8")
+    listed = re.findall(r'\{ id: "([\w-]+)", view: "(\w+)"', source)        # each row's id and view, from the file
+    shown = editor.js(f"[...{panel}.querySelectorAll('[data-shortcut]')].map((r) => "
+                      "[r.dataset.shortcut, r.closest('[data-view]').dataset.view])")
+    assert sorted(shown) == sorted(map(list, listed))      # every row of shortcuts.js once, in its view, and no other
 
     try:
         for width, height in ((920, 600), (460, 300)):       # the window, and the same window at 200 percent zoom
@@ -549,3 +592,21 @@ def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     editor.js(f"{entry}.click()")
     editor.wait(f"!!{panel}")
     editor.js(f"{panel}.querySelector('.od-modal-foot button').click()")
+
+    # a click in the 3D view gives it the keyboard: its bridge passes the keys of "All views" up to the editor
+    editor.js("document.getElementById('btn-view-3d').click()")
+    editor.wait(f"(() => {{ try {{ return !!{FRAME}.__odGizmo; }} catch (e) {{ return false; }} }})()")   # the bridge
+    press = ("((key, held) => { const w = " + FRAME + "; w.document.body.dispatchEvent("
+             "new w.KeyboardEvent('keydown', { key, bubbles: true, ...held })); })")
+    editor.js(f"{press}('?', {{ shiftKey: true }})")
+    editor.wait(f"!!{panel}")
+    editor.js(f"{panel}.querySelector('.od-modal-foot button').click()")
+    palette = "document.querySelector('.cmdk-host:not([hidden])')"
+    editor.js(f"{press}('k', {{ ctrlKey: true }})")
+    editor.wait(f"!!{palette}")
+    editor.js("document.getElementById('cmdk-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', "
+              "bubbles: true }))")
+    assert editor.js(f"!{palette}")
+    editor.js(f"{press}('a', {{ ctrlKey: true }}); {press}('ArrowRight', {{}})")      # select all, then one step right
+    moved = _poll(editor, lambda spec: _entry(spec, "laser")["center"][0] != -30)
+    assert [_entry(moved, part)["center"] for part in ("laser", "lens", "mirror")] == [[-29, 0], [1, 0], [31, 0]]

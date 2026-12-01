@@ -827,8 +827,10 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
       }
     }
 
-    // -- a part with no post (an instrument, a box on the bench) stands on the table: its z lifts it, as onto a shelf
-    if (!beamOptic && !isGds && describe && describe.platform === "free_space" && !STRUCTURAL_BASE.has(entry.type)) {
+    // -- a part with no post (an instrument, a box on the bench) stands on the table: its z lifts it, as onto a shelf.
+    // A reference grid is a mark, not a part on the table. z is in scene units, as the 3D view keeps them
+    if (!beamOptic && !isGds && describe && describe.platform === "free_space" && !STRUCTURAL_BASE.has(entry.type)
+        && entry.type !== "Grid") {
       const lift = document.createElement("input");
       lift.type = "number"; lift.step = "1";
       lift.value = entry.z !== undefined && entry.z !== null ? entry.z : 0;
@@ -836,7 +838,7 @@ export function createProperties({ formEl, emptyEl, onChange, onDelete, onAlign,
         const v = lift.value.trim();
         onChange(entry.id, { z: v === "" || Number(v) === 0 ? null : Number(v) });
       });
-      place.appendChild(field("Height above table", lift));
+      place.appendChild(field("Height above table (10 units = 1 in)", lift));
     }
 
     // -- 3D look (the user's own CAD file: in place of the part's mount, or of its whole drawn look) ---

@@ -8,7 +8,7 @@ const MOUSE = new Set(["click", "drag"]);   // a mouse action in a key list: pla
 
 // keys: the ways to press it, each a list of keys held together ("Mod" is Cmd or Ctrl). view: the group it shows in.
 const SHORTCUTS = [
-  // app.js keydown
+  // app.js keydown; the 3D view sends the same keys to it (editor_bridge.js)
   { id: "help", view: "all", keys: [["?"]], does: "Show this list of keys" },
   { id: "palette", view: "all", keys: [["Mod", "K"]], does: "Open or close the command palette" },
   // cmdk.js

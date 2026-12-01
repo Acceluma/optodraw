@@ -1086,12 +1086,15 @@ def save_one_d_layout(positions: dict[str, list[float]]) -> dict[str, Any]:
 @router.get("/render/svg")
 def render_svg() -> dict[str, Any]:
     """The drawing the page starts from. ``"inventory"`` says that the editor has an item list set, so the page asks
-    for it; with none set the page asks nothing new."""
+    for it; with none set the page asks nothing new. ``"unsaved"`` says why the last edit was not saved, as an edit's
+    answer does (:func:`_svg_payload`): a page loaded again shows it at once."""
 
     from .inventory_api import settings as inventory_settings
 
+    unsaved = _session().unsaved
     return {"svg": _editable_svg(_session()), "path": _session().path, "workspace": _store.current,
-            "hardware": _hardware_payload(_session()), **({"inventory": True} if inventory_settings().source else {})}
+            "hardware": _hardware_payload(_session()), **({"inventory": True} if inventory_settings().source else {}),
+            **({"unsaved": unsaved} if unsaved else {})}
 
 
 _LIGHT_CACHE: dict[str, dict[str, Any]] = {}      # light payloads by scene: an unchanged scene does not rebuild

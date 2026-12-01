@@ -221,9 +221,9 @@
         if (window.parent) window.parent.postMessage({ type: 'optodraw-undo', redo: key === 'y' || ev.shiftKey }, '*');
         return;
       }
-      // Ctrl/Cmd+C copy, +V paste, +D duplicate, +G group (+Shift+G ungroup): the editor keeps the clipboard and
-      // the scene, so pass them up to it
-      if ((ev.metaKey || ev.ctrlKey) && (key === 'c' || key === 'v' || key === 'd' || key === 'g')) {
+      // Ctrl/Cmd+C copy, +V paste, +D duplicate, +G group (+Shift+G ungroup), +A select all, +K the command palette:
+      // the editor keeps the clipboard, the scene and the palette, so pass them up to it
+      if ((ev.metaKey || ev.ctrlKey) && ['c', 'v', 'd', 'g', 'a', 'k'].includes(key)) {
         ev.preventDefault();
         if (window.parent) window.parent.postMessage({ type: 'optodraw-key', key: key, shift: ev.shiftKey }, '*');
         return;
@@ -234,6 +234,13 @@
         if (gizmo && gizmo.dragging) return;
         ev.preventDefault();
         if (window.parent) window.parent.postMessage({ type: 'optodraw-key', key: 'delete' }, '*');
+        return;
+      }
+      // ? shows the list of keys and the arrow keys move the selected parts: the editor does both, so pass them up
+      if (ev.key === '?' || ev.key.startsWith('Arrow')) {
+        if (gizmo && gizmo.dragging) return;
+        ev.preventDefault();
+        if (window.parent) window.parent.postMessage({ type: 'optodraw-key', key: ev.key, shift: ev.shiftKey }, '*');
         return;
       }
       // Esc lets go of the selection, so nothing selected moves by accident

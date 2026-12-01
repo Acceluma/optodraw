@@ -498,6 +498,7 @@ class EditorSession:
         self._outer: list[tuple[dict[str, Any], str, dict[str, Any], int]] = []
         self._ws_store: Any = None  # WorkspaceStore, set by bind_workspace
         self._ws_name: str | None = None
+        self._unsaved: str | None = None  # why the last autosave did not save (None: it saved)
 
     # -- workspace persistence --------------------------------------------- #
 
@@ -510,6 +511,12 @@ class EditorSession:
     @property
     def workspace(self) -> str | None:
         return self._ws_name
+
+    @property
+    def unsaved(self) -> str | None:
+        """Why the last autosave did not save, or None: a page that loads again shows it before the next edit."""
+
+        return self._unsaved
 
     def autosave(self) -> str | None:
         """Persist the current spec to the bound workspace (best-effort), and return why it did not: None when it saved
@@ -529,7 +536,9 @@ class EditorSession:
                 logging.getLogger("optodraw").warning(
                     "could not autosave workspace %r: %s", self._ws_name, error
                 )
-                return str(error)
+                self._unsaved = str(error)
+                return self._unsaved
+        self._unsaved = None
         return None
 
     # -- spec access -------------------------------------------------------- #

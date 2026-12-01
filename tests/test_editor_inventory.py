@@ -71,7 +71,11 @@ def test_the_palette_finds_an_item_by_its_model_number_and_adds_it_once(editor, 
 def test_add_items_and_the_item_section(editor, tmp_path, monkeypatch):
     """Add items (in the workspace menu) takes codes one per line or with commas: the parts of the known codes
     arrive, and the status line names the unknown code. The Item section of a new part shows its code and model
-    number, and its Height above table lifts the part in the 3D data."""
+    number, and its Height above table, which names its unit, lifts the part by that many units in the 3D data. A
+    reference grid has no such field."""
+
+    # mutant: in properties.js label the field "Height above table" again: the test finds no field with its unit
+    # mutant: in properties.js leave out the Grid in the field's condition: the grid's Inspector shows the field
 
     _open(editor, monkeypatch, tmp_path)
     entry = "[...document.querySelectorAll('#ws-menu .ws-menu-item')].find(e => e.textContent === 'Add items…')"
@@ -83,7 +87,14 @@ def test_add_items_and_the_item_section(editor, tmp_path, monkeypatch):
               " [...document.querySelectorAll('.od-modal .od-btn')].find(b => b.textContent === 'Add').click(); })()")
     spec = _poll(editor, lambda spec: _holding(spec, "OPT-2") and _holding(spec, "OPT-3"))
     assert sorted(entry["item"]["code"] for entry in spec["components"] if entry.get("item")) == ["OPT-2", "OPT-3"]
-    editor.wait("document.getElementById('status').textContent.includes('unknown: NOPE-9')")
+    editor.wait("document.getElementById('status').textContent.includes('unknown: NOPE-9')")   # the page took it
+
+    grid = editor.api("POST", "/api/component", {"name": "Grid"})            # a mark: it does not stand on the table
+    editor.commit(grid)                                                       # the page takes the answer as its own
+    editor.js(f"window.__odCanvas.select({json.dumps(grid['id'])})")
+    editor.wait("document.querySelector('#props-form .ptype')?.textContent === 'Grid'")
+    assert not editor.js("[...document.querySelectorAll('#props-form .field label')]"
+                         ".some(l => l.textContent.startsWith('Height above table'))")
 
     supply = _holding(spec, "OPT-3")[0]["id"]
     editor.js(f"window.__odCanvas.select({json.dumps(supply)})")
@@ -93,8 +104,9 @@ def test_add_items_and_the_item_section(editor, tmp_path, monkeypatch):
     shown = editor.js(f"[...{section}.querySelectorAll('input')].map(input => input.value)")
     assert "OPT-3" in shown and "AP-30" in shown
 
+    label = "Height above table (10 units = 1 in)"         # z is in scene units: 10 = 1 in, as in the 3D view
     lift = ("[...document.querySelectorAll('#props-form .field')]"
-            ".find(f => f.querySelector('label')?.textContent === 'Height above table').querySelector('input')")
+            f".find(f => f.querySelector('label')?.textContent === '{label}').querySelector('input')")
     editor.js(f"(() => {{ const input = {lift}; input.value = '20'; input.dispatchEvent(new Event('change')); }})()")
     spec = _poll(editor, lambda spec: _entry(spec, supply).get("z") == 20)
     assert _entry(spec, supply)["z"] == 20

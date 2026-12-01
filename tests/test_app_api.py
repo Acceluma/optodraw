@@ -1707,13 +1707,14 @@ def test_an_assembly_inside_another_keeps_one_version_in_the_scene(client: TestC
 def test_a_refused_edit_inside_an_assembly_keeps_the_file_on_disk_loadable(client: TestClient, tmp_path,
                                                                             monkeypatch):
     """A beam outside names the laser inside a use by its bare id ("<use id>/laser"). Inside, a delete of the laser
-    is refused at once: its answer says the page is not saved and names the beam, and the workspace file on disk stays
-    the page from before, which loads. Save and the download answer 400, and so does Back, with the beam's id; a
-    switch to another workspace answers 400, and the session stays inside. With the laser back, the next edit is
-    saved."""
+    is refused at once: its answer says the page is not saved and names the beam, and so does the drawing a page loaded
+    again starts from. The workspace file on disk stays the page from before, which loads. Save and the download
+    answer 400, and so does Back, with the beam's id; a switch to another workspace answers 400, and the session stays
+    inside. With the laser back, the next edit is saved."""
 
     # mutant: in _with_edit test only the ends [use id, shown port]: the delete writes a file that does not load
     # mutant: in _svg_payload leave out "unsaved": the delete's answer does not say that the page is not saved
+    # mutant: in render_svg leave out "unsaved": the drawing a page loaded again starts from does not say it
     # mutant: in open_workspace catch KeyError only: the switch raises the ValueError (500)
     import copy
     import json
@@ -1752,6 +1753,7 @@ def test_a_refused_edit_inside_an_assembly_keeps_the_file_on_disk_loadable(clien
     assert client.post("/api/workspaces/Other/open").status_code == 400
     assert len(client.get("/api/render/svg").json()["path"]) == 2 and client.get("/api/workspaces").json()[
         "current"] == home
+    assert "direct" in client.get("/api/render/svg").json().get("unsaved", "")   # a page loaded again says it at once
     assert on_disk() == page
 
     assert client.post("/api/scene", json={"spec": opened.json()["spec"], "depth": 1}).status_code == 200   # Undo
