@@ -284,6 +284,8 @@ def test_a_click_on_an_inner_part_selects_the_assembly():
     tagged = re.findall(r'data-component-id="([^"]*)"', svg)
     assert tagged.count(use._id) == 1 and fold._id in tagged
     assert not [tag for tag in tagged if tag.startswith(f"{use._id}/")]
+    inner = re.findall(r'data-part-id="([^"]*)"', svg)        # the 2D animation finds a part inside by this id
+    assert len(set(inner)) == len(inner) >= 3 and all(tag.startswith(f"{use._id}/") for tag in inner)
     group = next(node for node in ET.fromstring(svg.encode("utf-8")).iter() if node.get("data-component-id") == use._id)
     texts = [node.text for node in group.iter() if node.tag.endswith("text")]
     assert texts.count("source") == 1 and {"laser", "lens", "mirror"}.isdisjoint(texts)    # its name, in its group

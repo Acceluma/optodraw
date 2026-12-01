@@ -297,12 +297,12 @@ class SvgRenderer:
 
         if isinstance(node, Group):
             g_attrs = {"transform": self._node_transform(node)}
-            # an assembly or a group is one part in the editor: its id is on the group round its inner parts, which
-            # carry none
-            if self.editable and selected_as(node, groups=True) is node:
-                component_id = self.component_ids.get(id(node))
-                if component_id:
-                    g_attrs["data-component-id"] = component_id
+            # an assembly or a group is one part in the editor: its id is on the group round its inner parts. A part
+            # inside carries its own id as data-part-id, which no click reads: the 2D animation finds the part by it
+            component_id = self.component_ids.get(id(node)) if self.editable else None
+            if component_id:
+                outer = selected_as(node, groups=True) is node
+                g_attrs["data-component-id" if outer else "data-part-id"] = component_id
             g = draw.Group(**g_attrs)
             children = list(node.children)
             # Background carriers (substrates, tables, breadboards) always render
@@ -339,10 +339,10 @@ class SvgRenderer:
 
         is_link = isinstance(node, (Beam, Route, FocusingBeam)) or getattr(node, "component_type", "") in {"Beam", "Route", "WaveguideRoute", "FiberRoute", "FocusingBeam"}
         g_attrs: dict[str, Any] = {} if is_link else {"transform": self._node_transform(node)}
-        if self.editable and selected_as(node, groups=True) is node:   # a part in an assembly or a group selects it
-            component_id = self.component_ids.get(id(node))
-            if component_id:
-                g_attrs["data-component-id"] = component_id
+        component_id = self.component_ids.get(id(node)) if self.editable else None
+        if component_id:   # a part in an assembly or a group selects it, and keeps its own id for the 2D animation
+            outer = selected_as(node, groups=True) is node
+            g_attrs["data-component-id" if outer else "data-part-id"] = component_id
         if getattr(node, "component_type", "") in ANNOTATION_TYPES and node.opacity < 1.0:
             g_attrs["opacity"] = node.opacity           # an inset fades as one layer: backing, drawing and frame
         g = draw.Group(**g_attrs)

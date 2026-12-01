@@ -31,8 +31,12 @@ export function createSvgAnimator(svgRoot, payloadMap, opts = {}) {
     ]));
   }
 
+  // a part of the page by its id; a part inside a group or an assembly carries its id as data-part-id
+  const partGroup = (cid) =>
+    svgRoot.querySelector(`[data-component-id="${CSS.escape(cid)}"], [data-part-id="${CSS.escape(cid)}"]`);
+
   for (const [cid, payload] of Object.entries(payloadMap)) {
-    const group = svgRoot.querySelector(`[data-component-id="${CSS.escape(cid)}"]`);
+    const group = partGroup(cid);
     if (!group) continue;
 
     if (payload.pulse) {
@@ -104,7 +108,7 @@ export function createSvgAnimator(svgRoot, payloadMap, opts = {}) {
 
   // Free beams have no component group. Do not animate unrelated component outlines.
   const freePulse = Object.entries(payloadMap).find(([cid, payload]) =>
-    payload.pulse && !svgRoot.querySelector(`[data-component-id="${CSS.escape(cid)}"]`));
+    payload.pulse && !partGroup(cid));
   if (freePulse) {
     const pulse = freePulse[1].pulse;
     const segs = pulse.segments || [];
