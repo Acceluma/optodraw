@@ -699,7 +699,7 @@ function renderContextActions(ids) {
     mk(f.label, `Make a ${f.label} of this inset, beside it`, () => addFigure(f).catch(() => {}));
   }
   const parts = ids.filter((id) => (currentSpec?.components || []).some((c) => c.id === id));
-  if (parts.length >= 2) mk("Group", "Group: the parts move, turn and lift as one (Ctrl+G)", () => groupSelected());
+  if (groupable(parts)) mk("Group", "Group: the parts move, turn and lift as one (Ctrl+G)", () => groupSelected());
   if (parts.some((id) => entryFor(id)?.type === "Group")) {
     mk("Ungroup", "Ungroup: the parts come back, each where it is (Ctrl+Shift+G)", () => ungroupSelected());
   }
@@ -717,6 +717,17 @@ function entryFor(id) {
   }
   return null;
 }
+
+// every entry of a component list, the parts inside groups too
+function allEntries(list) {
+  return (list || []).flatMap((entry) => [entry, ...allEntries(entry?.children)]);
+}
+
+// the types Group refuses (NON_PART_TYPES of optodraw/core/component.py, less Group and Assembly): links, marks, grid
+const NOT_GROUPED = new Set(["Beam", "FocusingBeam", "Route", "WaveguideRoute", "FiberRoute", "MetalRoute", "Note",
+  "Callout", "Bracket", "DashedLink", "SectionMark", "Region", "Glyph", "Inset", "ZoomLink", "CutLink", "Grid"]);
+// whether the server groups these component ids: two or more parts, groups or uses, and no mark or link among them
+const groupable = (ids) => ids.length >= 2 && ids.every((id) => !NOT_GROUPED.has(entryFor(id)?.type));
 
 function selLabel(id) {
   const e = entryFor(id);
@@ -1104,6 +1115,9 @@ function paste() {
 // carries its wiring along instead of leaving route shapes behind.
 function transformAttachedLinks(next, movedIds, fn) {
   const moved = new Set(movedIds);
+  for (const e of next.components || []) {          // a moved group carries the links between the parts inside it
+    if (moved.has(e.id)) for (const inner of allEntries(e.children)) if (inner.id) moved.add(inner.id);
+  }
   for (const r of next.routes || []) {
     const src = Array.isArray(r.from) ? r.from[0] : r.from;
     const dst = Array.isArray(r.to) ? r.to[0] : r.to;
@@ -1163,6 +1177,12 @@ function alignToFirst(axes = "xy") {
   }, { reselect: ids });
 }
 
+// turnAbout([px, py], deg): the point (x, y) turned by deg about (px, py)
+const turnAbout = ([px, py], deg) => {
+  const rad = (deg * Math.PI) / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+  return (x, y) => [px + (x - px) * cos - (y - py) * sin, py + (x - px) * sin + (y - py) * cos];
+};
+
 // Rotate the selection about its collective center; a single component simply
 // rotates in place. Attached routes/beams rotate along with the system.
 function rotateSelected(deg) {
@@ -1172,14 +1192,15 @@ function rotateSelected(deg) {
     return applySpec("Rotate", (next) => {
       const e = next.components.find((c) => c.id === ids[0]);
       e.angle = (((Number(e.angle) || 0) + deg) % 360 + 360) % 360;
+      // a group turns about its centre: the links between its parts turn with it
+      if (e.type === "Group") transformAttachedLinks(next, ids, turnAbout(ctr(e), deg));
     }, { reselect: ids });
   }
   const centers = ids.map((id) => ctr(currentSpec.components.find((c) => c.id === id)));
   const xs = centers.map((c) => c[0]), ys = centers.map((c) => c[1]);
   const px = (Math.min(...xs) + Math.max(...xs)) / 2;
   const py = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const rad = (deg * Math.PI) / 180, cos = Math.cos(rad), sin = Math.sin(rad);
-  const rot = (x, y) => [px + (x - px) * cos - (y - py) * sin, py + (x - px) * sin + (y - py) * cos];
+  const rot = turnAbout([px, py], deg);
   return applySpec("Rotate", (next) => {
     for (const id of ids) {
       const e = next.components.find((c) => c.id === id);
@@ -1717,7 +1738,7 @@ traceBtn.addEventListener("click", () => {
     applySpec("Light off", (next) => { next.beams = (next.beams || []).filter((b) => !b.traced_from); });
     return;
   }
-  const sources = (currentSpec?.components || []).filter(isSource);
+  const sources = allEntries(currentSpec?.components).filter(isSource);   // a source inside a group too
   if (!sources.length) { setStatus("Add a light source (laser / lamp) first", true); return; }
   withStatus("Switching the light on", async () => {
     let payload = null;
@@ -1788,7 +1809,7 @@ document.getElementById("route-ref-toggle").addEventListener("click", async () =
   try {
     const { ports } = await api.ports();
     const lines = [];
-    for (const c of currentSpec?.components || []) {
+    for (const c of allEntries(currentSpec?.components)) {     // a text link can name a part inside a group
       const names = (ports[c.id] || []).map((p) => p.name);
       if (names.length) lines.push(`<div class="rp-comp">${c.id}</div>${names.map((n) => `&nbsp;&nbsp;.${n}`).join("")}`);
     }
@@ -2924,7 +2945,7 @@ document.getElementById("btn-view-1d").addEventListener("click", () => {
 // The imported GDS parts the Layout view can show: a GDSModel with a file source. Ids start again in each scene,
 // so a part is known by its file key (id, source, cell: the geometry) and its full key (that and its layer stack).
 function gdsParts() {
-  return (currentSpec?.components || [])
+  return allEntries(currentSpec?.components)                // a part inside a group too
     .filter((c) => c.type === "GDSModel" && typeof c.source === "string" && c.source)
     .map((c) => {
       const file = JSON.stringify([c.id, c.source, c.cell_name || null]);
@@ -2945,7 +2966,9 @@ function inLayout() { return !els.viewLayout.hidden; }
 // Show a part in the Layout view, select it (so the inspector offers its cross-section), and draw the panel's
 // cut of it as a ruler.
 async function openLayout(part, { reload = false } = {}) {
-  if (!reload) canvas.select(part.id);     // a reload is the same part in new colours: keep the inspector as it is
+  // the canvas shows a part inside a group as the group: select the outermost group that holds it
+  const outer = (currentSpec?.components || []).find((c) => allEntries([c]).some((e) => e.id === part.id));
+  if (!reload) canvas.select(outer?.id ?? part.id);   // a reload is the same part in new colours: keep the inspector
   await layoutView.open(part, { reload });
   if (xsLineFile && xsLineFile.file === part.file) layoutView.showCut(xsLineFile.line);
 }
@@ -3167,7 +3190,7 @@ function commandSources() {
   act("Select all", "", "i-fit", () => canvas.selectMany((currentSpec?.components || []).map((c) => c.id)), "⌘A");
   if (canvas.selectedIds.length) {
     const parts = selComponentIds();
-    if (parts.length >= 2) {
+    if (groupable(parts)) {
       act("Group selection", "The parts move, turn and lift as one", "i-layers", groupSelected, "⌘G");
     }
     if (parts.some((id) => entryFor(id)?.type === "Group")) {

@@ -21,7 +21,7 @@ from typing import Any
 
 from optodraw.app.workspaces import FILES
 from optodraw.assembly import read_assemblies
-from optodraw.core.component import NON_PART_TYPES
+from optodraw.core.component import NON_PART_TYPES, Group
 from optodraw.core.scene import Scene
 from optodraw.core.transform import Transform, Vec3
 from optodraw.figure.inset import LINK_ENDS
@@ -837,11 +837,12 @@ class EditorSession:
         """Resolve a text reference to a component id (exact id, then label, ci)."""
 
         ref = str(ref).strip()
-        ids = {c["id"] for c in self._spec.get("components", []) if c.get("id")}
+        components = [c for c in _entries(self._spec.get("components")) if c.get("id")]   # the parts in groups too
+        ids = {c["id"] for c in components}
         if ref in ids:
             return ref
         low = ref.lower()
-        for c in self._spec.get("components", []):
+        for c in components:
             if str(c.get("id", "")).lower() == low or str(c.get("label", "")).lower() == low:
                 return c["id"]
         return None
@@ -1184,7 +1185,7 @@ class EditorSession:
         source_id = entry.get("traced_from")
         beam_id = entry.get("id")
         source = None
-        for candidate in self._spec.get("components", []):
+        for candidate in _entries(self._spec.get("components")):     # a source inside a group too
             if candidate.get("id") == source_id:
                 source = candidate
                 break
@@ -1368,12 +1369,13 @@ class EditorSession:
 
     def group(self, ids: list[str]) -> str:
         """Put the parts ``ids`` (two or more, each at the top of the scene) into one new group, in the scene's order
-        and at the place in the list of the first of them. The group stands at the centre of their bounds with no
-        turn, and each part stays where it is in the scene: its place becomes relative to the group's. Beams and
-        routes name parts by id, so they stay. Returns the group's id. An id that is not a part at the top of the
-        scene raises KeyError; a mark, a link or the grid raises ValueError."""
+        and at the place in the list of the first of them. The group stands at the centre of the bounds of their parts
+        (the parts inside a nested group or a use too) with no turn, and each part stays where it is in the scene: its
+        place becomes relative to the group's. Beams and routes name parts by id, so they stay. Returns the group's
+        id. An id that is not a part at the top of the scene raises KeyError; a mark, a link or the grid raises
+        ValueError."""
 
-        from optodraw.layout import estimate_component_bounds
+        from optodraw.layout import _assembly_bounds, estimate_component_bounds
 
         with self._lock:
             wanted = set(ids)
@@ -1386,8 +1388,10 @@ class EditorSession:
             nodes = self._nodes()
             corners = []
             for item_id in wanted:
-                x0, y0, x1, y1 = estimate_component_bounds(nodes[item_id])
-                place = nodes[item_id].world_transform
+                node = nodes[item_id]
+                box = _assembly_bounds(node) if isinstance(node, Group) else None   # not a plain group's default box
+                x0, y0, x1, y1 = box or estimate_component_bounds(node)
+                place = node.world_transform
                 corners += [place.apply_to_point(Vec3(x, y, 0.0)) for x in (x0, x1) for y in (y0, y1)]
             xs, ys = [float(p.x) for p in corners], [float(p.y) for p in corners]
             middle = [round((min(xs) + max(xs)) / 2.0, 3), round((min(ys) + max(ys)) / 2.0, 3)]
@@ -1410,8 +1414,9 @@ class EditorSession:
     def ungroup(self, group_id: str) -> list[str]:
         """Give back the parts of the group ``group_id``, at the top of the scene in the group's place in the list,
         each where it is in the scene: the group's place and turns go into each part's own. Returns their ids (a part
-        that had none gets one). An id that is not at the top of the scene raises KeyError; an entry that is not a
-        plain group (a part, a use of an assembly) raises ValueError."""
+        that had none gets its label when no other entry has it as an id, else a new one). An id that is not at the
+        top of the scene raises KeyError; an entry that is not a plain group (a part, a use of an assembly), a group
+        that holds a mark or a link, or a scene that would not load raises ValueError."""
 
         with self._lock:
             kind = self._find(group_id).get("type")
@@ -1420,10 +1425,25 @@ class EditorSession:
             candidate = deepcopy(self._spec)
             index = next(i for i, entry in enumerate(candidate["components"]) if entry.get("id") == group_id)
             children = candidate["components"][index].get("children") or []
+            for child in children:      # at the top of the scene a link is not drawn and a mark loses its place
+                if child.get("type") in NON_PART_TYPES - {"Group", "Assembly"}:
+                    raise ValueError(f"{group_id!r} holds a {child.get('type')}: only parts, groups and assemblies "
+                                     f"come out of a group")
+            taken = self._existing_ids()
+            for child in children:      # the label as the id: a link that names the part by it still finds it
+                if not child.get("id"):
+                    name = str(child.get("label") or "")
+                    while not name or name in taken:
+                        name = self._new_id("c")
+                    child["id"] = name
+                    taken.add(name)
             for child, node in zip(children, self._nodes()[group_id].children, strict=True):
                 _place(child, node.world_transform)
             candidate["components"][index:index + 1] = children
-            scene_from_spec(deepcopy(candidate))
+            try:
+                scene_from_spec(deepcopy(candidate))
+            except KeyError as error:   # a link names a part the scene no longer finds
+                raise ValueError(f"ungrouping {group_id!r} leaves a scene that does not load: {error}") from error
             self._spec = candidate
             self._ensure_ids()
             self._refresh_traces()

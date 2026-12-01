@@ -30,7 +30,7 @@ from optodraw.animation3d.controls import light_changes, light_controls
 from optodraw.animation3d.payload import animation_settings, build_light_payload, disabled_payload
 from optodraw.animation_engine.errors import AnimationError, NotModelledYet
 from optodraw.app.fragments import Fragments
-from optodraw.app.session import SessionStore
+from optodraw.app.session import SessionStore, _entries
 from optodraw.components.optics.optomech import BEAM_HEIGHT
 from optodraw.app.workspaces import safe_name as _safe_workspace_name
 
@@ -1033,7 +1033,7 @@ def save_one_d_layout(positions: dict[str, list[float]]) -> dict[str, Any]:
 
     session = _session()
     spec = session.spec
-    ids = {entry.get("id") for entry in spec.get("components", [])}
+    ids = {entry.get("id") for entry in _entries(spec.get("components"))}   # a part inside a group has its own place
     cleaned = {}
     for component_id, point in positions.items():
         if component_id not in ids:

@@ -3360,9 +3360,11 @@ function odBuildAll(data) {{
     if (item.chip) {{ linkGroup.updateMatrixWorld(true); window.__odChipBox.expandByObject(linkGroup); }}
   }} else if (item.type === 'pivot') {{
     // an assembly in the editor: an empty frame at its place and turn. The gizmo attaches to it, and the bridge
-    // moves the inner parts, links and stacks with its id with it, so a move or a turn changes the assembly
+    // moves the inner parts, links and stacks with its id with it, so a move or a turn changes the assembly. It
+    // stands at the group's own height, not on the beam plane: a tilt turns the parts about the point the editor
+    // turns them about (ThreeJsRenderer._tilt_step), so nothing jumps at the release
     const pivot = new THREE.Group();
-    pivot.position.set(item.position[0], BEAM_PLANE + (item.position[1] || 0), item.position[2]);
+    pivot.position.set(item.position[0], item.position[1] || 0, item.position[2]);
     pivot.rotation.set(...item.rotation);
     pivot.userData.componentId = item.componentId;
     pivot.userData.movable = true;

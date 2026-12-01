@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import time
 
 import pytest
@@ -134,16 +135,22 @@ def _world(spec: dict) -> dict:
 
 @needs_chrome
 def test_a_group_moves_as_one_in_2d_and_3d(editor):
-    """Ctrl+G groups three parts picked in the Outline. In 2D the group carries the one id, and a drag that starts on
-    an inner part moves the whole group: its parts go with it, the part outside stays. In 3D no click target names an
-    inner part, the move handle sits on the group's own pivot, and a drag of it carries every inner part and saves the
-    group's new centre."""
+    """Ctrl+G groups three parts picked in the Outline, and is one undo step. In 2D the group carries the one id, and
+    a drag that starts on an inner part moves the whole group: its parts and the stop of a beam between them go with
+    it, the part outside stays. In 3D no click target names an inner part, the move handle sits on the group's own
+    pivot, a drag of it carries every inner part and saves the group's new centre, and a tilt leaves each part where
+    the drag left it. Ctrl+Shift+G gives the parts back where they are, and is one undo step."""
 
     # mutant: in SvgRenderer._render_node drop "groups=True" from the test of a part: the lens carries its own id, a
     # press on it selects the lens, and the drag changes nothing the scene keeps
     # mutant: in ThreeJsRenderer._walk give a pivot to an assembly only: the group has no handle and its parts carry
     # their own ids
+    # mutant: in transformAttachedLinks (app.js) test the moved ids only: the stop stays at (15, 8)
+    # mutant: in the page code of ThreeJsRenderer put the pivot at BEAM_PLANE + z again: after the tilt each part
+    # lands about 2 h sin 10 degrees (h the beam height) from where the drag left it
     scene = _bench()
+    lens, mirror = (next(node for node in scene.root.children if node.label == label) for label in ("lens", "mirror"))
+    scene.add(Beam((lens, "out"), (15.0, 8.0), (mirror, "io")))          # a stop between two parts of the group
     scene.add(Mirror(center=(30, -40), angle=-45, label="fold"))            # stays out of the group
     editor.api("POST", "/api/scene", {"spec": scene.to_spec(), "whole": True})
     editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
@@ -162,6 +169,16 @@ def test_a_group_moves_as_one_in_2d_and_3d(editor):
     assert [entry["id"] for entry in grouped["components"]] == [gid, "fold"]
 
     shape = f"document.querySelector('#canvas [data-component-id=\"{gid}\"]')"
+    editor.wait(f"!!{shape}")
+    # Group is one undo step: Ctrl+Z gives the scene with no group, Ctrl+Y gives the group back. The page waits for
+    # each answer before the next key
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
+    undone = _poll(editor, lambda spec: not any(entry.get("type") == "Group" for entry in spec["components"]))
+    assert [entry["id"] for entry in undone["components"]] == ["laser", "lens", "mirror", "fold"]
+    editor.wait(f"!{shape}")
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true }))")
+    redone = _poll(editor, lambda spec: any(entry.get("id") == gid for entry in spec["components"]))
+    assert _entry(redone, gid) == group
     editor.wait(f"!!{shape}")
     assert editor.js("['laser', 'lens', 'mirror', 'fold'].map((id) => !!document.querySelector("
                      "'#canvas [data-component-id=\"' + id + '\"]'))") == [False, False, False, True]
@@ -188,6 +205,8 @@ def test_a_group_moves_as_one_in_2d_and_3d(editor):
     for part in ("laser", "lens", "mirror"):                # the parts went with the group, the fold stayed
         assert after[part] == pytest.approx((before[part][0] + 40.0, before[part][1], before[part][2]), abs=1e-6)
     assert after["fold"] == pytest.approx(before["fold"], abs=1e-6)
+    stop = next(p for beam in dragged["beams"] for p in beam["path"] if isinstance(p[0], (int, float)))
+    assert stop[:2] == pytest.approx([55.0, 8.0], abs=1e-6)  # the stop between two parts of the group went with them
 
     editor.js("document.getElementById('btn-view-3d').click()")
     editor.wait(f"(() => {{ try {{ return !!{FRAME}.__odFilledKeys; }} catch (e) {{ return false; }} }})()")
@@ -206,6 +225,7 @@ def test_a_group_moves_as_one_in_2d_and_3d(editor):
       const before = riders.map(world), still = others.map(world);
       const posted = [];
       window.addEventListener('message', (e) => {{ if (e.data && /^optodraw-move/.test(e.data.type)) posted.push(e.data); }});
+      w.__odOld = w.__odPickables;                       // the page builds a new list when the move comes back
       gizmo.dispatchEvent({{ type: 'dragging-changed', value: true }});
       held.position.x += 7; held.updateMatrixWorld(true);
       gizmo.dispatchEvent({{ type: 'objectChange' }});
@@ -225,3 +245,53 @@ def test_a_group_moves_as_one_in_2d_and_3d(editor):
     assert seen["posted"][0][2] == pytest.approx(gx + 7.0, abs=1e-6)
     moved = _poll(editor, lambda spec: abs(_entry(spec, gid)["center"][0] - gx) > 1e-6)
     assert _entry(moved, gid)["center"][0] == pytest.approx(gx + 7.0, abs=0.01)   # the editor moved the group
+
+    # The tilt handle (Y): during the drag each part turns about the pivot; after the release the editor turns the
+    # group about the same point, so each part stays where the drag left it. A part is paired with itself after the
+    # page builds its content again by its engine id (odSid); the CAD stacks go, as a tilted group has no posts.
+    pivot = f"{FRAME}.__odPickables.find((p) => p.userData.componentId === '{gid}' && p.userData.movable !== false)"
+    editor.wait(f"(() => {{ const w = {FRAME}, p = {pivot}; return w.__odPickables !== w.__odOld && !!p "
+                f"&& Math.abs(p.position.x - {gx + 7.0}) < 1e-6; }})()")     # the view of the moved group
+    tilt = editor.js(f"""(async () => {{ const w = {FRAME};
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      await w.__odModelsReady();
+      w.postMessage({{ type: 'optodraw-highlight', id: '{gid}' }}, '*');
+      w.postMessage({{ type: 'optodraw-gizmo', mode: 'tilt' }}, '*');
+      await pause(200);
+      const gizmo = w.__odGizmo, held = gizmo.object;
+      if (!held || held.userData.componentId !== '{gid}') return null;
+      const places = () => Object.fromEntries(w.__odPickables
+        .filter((p) => p.userData.componentId === '{gid}' && p.userData.odSid)
+        .map((p) => {{ p.updateMatrixWorld(true); const e = p.matrixWorld.elements;
+                       return [p.userData.odSid, [e[12], e[13], e[14]]]; }}));
+      const out = {{ before: places() }};
+      gizmo.dispatchEvent({{ type: 'dragging-changed', value: true }});
+      held.rotateZ(20 * Math.PI / 180); held.updateMatrixWorld(true);       // the tilt ring is the pivot's local z
+      gizmo.dispatchEvent({{ type: 'objectChange' }});
+      out.during = places();
+      const old = w.__odPickables;
+      w.document.dispatchEvent(new PointerEvent('pointerup'));
+      gizmo.dispatchEvent({{ type: 'dragging-changed', value: false }});
+      for (let i = 0; i < 300 && w.__odPickables === old; i += 1) await pause(100);
+      await w.__odModelsReady();
+      out.rebuilt = w.__odPickables !== old;            // else "after" reads the parts the drag left: no test
+      out.after = places();
+      return out; }})()""")
+    assert tilt and tilt["rebuilt"] and len(tilt["during"]) == 3 and sorted(tilt["after"]) == sorted(tilt["during"])
+    assert max(math.dist(tilt["during"][sid], tilt["before"][sid]) for sid in tilt["during"]) > 1.0   # they turned
+    for sid, place in tilt["during"].items():
+        assert math.dist(place, tilt["after"][sid]) < 0.05, sid
+
+    # Ungroup is one undo step too: Ctrl+Shift+G gives the parts back where they are, Ctrl+Z gives the group back
+    tilted = _saved(editor)
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'G', ctrlKey: true, shiftKey: true, "
+              "bubbles: true }))")
+    apart = _poll(editor, lambda spec: not any(entry.get("type") == "Group" for entry in spec["components"]))
+    assert [entry["id"] for entry in apart["components"]] == ["laser", "lens", "mirror", "fold"]
+    places, turned = _world(apart), _world(tilted)
+    for part in ("laser", "lens", "mirror", "fold"):
+        assert places[part] == pytest.approx(turned[part], abs=1e-6)
+    editor.wait("!!document.querySelector('#canvas [data-component-id=\"laser\"]')")      # the page took the answer
+    editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
+    back = _poll(editor, lambda spec: any(entry.get("id") == gid for entry in spec["components"]))
+    assert _entry(back, gid) == _entry(tilted, gid)

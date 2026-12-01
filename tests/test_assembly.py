@@ -11,8 +11,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
-from optodraw import (Assembly, Beam, CageCube, CageRightAngleMirror, CageRods, Group, Laser, Lens, Mirror,
-                      OpticalTable, Scene, Shape, check_part_3d)
+from optodraw import (Assembly, Beam, Breadboard, CageCube, CageRightAngleMirror, CageRods, Group, Laser, Lens,
+                      Mirror, OpticalTable, Scene, Shape, check_part_3d)
 from optodraw.app.palette_groups import palette_place
 from optodraw.app.session import EditorSession
 from optodraw.assembly import AssemblyDefinition
@@ -283,6 +283,17 @@ def test_a_click_on_an_inner_part_selects_the_assembly():
     group = next(node for node in ET.fromstring(svg.encode("utf-8")).iter() if node.get("data-component-id") == use._id)
     texts = [node.text for node in group.iter() if node.tag.endswith("text")]
     assert texts.count("source") == 1 and {"laser", "lens", "mirror"}.isdisjoint(texts)    # its name, in its group
+
+    # mutant: in SvgRenderer._render_node sort the direct carriers only: the group with the board draws after the
+    # laser that stands on the board, and covers it
+    bench = Scene(width=200, height=200)
+    laser = bench.add(Laser(center=(0, 0), label="laser"))
+    rig = bench.add(Group(label="rig"))                     # a group made after the laser, with the board in it
+    rig.add(Breadboard(center=(0, 0)))
+    rig.add(Lens(center=(20, 0), label="lens"))
+    drawn = bench.render_svg(editable=True, component_ids={id(laser): "laser", id(rig): "rig"}).as_svg()
+    order = re.findall(r'data-component-id="([^"]*)"', drawn)
+    assert order.index("rig") < order.index("laser")       # the board first, then the laser on it
 
 
 def _fold() -> Scene:

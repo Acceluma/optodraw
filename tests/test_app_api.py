@@ -754,8 +754,15 @@ def _places(spec: dict) -> dict[str, float]:
 
 def test_group_and_ungroup_keep_every_part_and_link_in_place(client: TestClient):
     """Group puts three parts into one group and Ungroup gives them back: each part and each port stays where it is in
-    the scene, the beams and routes stay, and Undo (the editor sends the scene from before) gives that scene back.
-    Ungroup is checked on a group that was turned, lifted and tilted."""
+    the scene, and the beams and routes stay. Ungroup is checked on a group that was turned, lifted and tilted. A
+    group that holds a link does not ungroup, and a new group stands at the middle of the parts inside a nested group.
+    The browser test checks that Undo gives the scene from before."""
+
+    import copy
+
+    from optodraw.core.transform import Vec3
+    from optodraw.layout import estimate_component_bounds
+    from optodraw.schema import scene_from_spec
 
     # mutant: in EditorSession.group keep each part's centre as it was: the parts jump by the group's centre
     # mutant: in EditorSession.ungroup write node.transform, not node.world_transform: the parts lose the group's turn
@@ -769,8 +776,6 @@ def test_group_and_ungroup_keep_every_part_and_link_in_place(client: TestClient)
     assert [entry["id"] for entry in grouped["components"]] == [group_id, "detector"]    # in the place of the first
     assert (grouped["beams"], grouped["routes"]) == (flat["beams"], flat["routes"])
     assert _places(grouped) == pytest.approx(_places(flat), abs=1e-6)
-    assert client.post("/api/scene", json={"spec": flat}).json()["spec"] == flat        # Undo
-    assert client.post("/api/scene", json={"spec": grouped}).status_code == 200          # Redo
 
     turn = {"angle": 90, "z": 5, "rotation_y": 15}
     assert client.patch(f"/api/component/{group_id}", json={"params": turn}).status_code == 200
@@ -782,7 +787,37 @@ def test_group_and_ungroup_keep_every_part_and_link_in_place(client: TestClient)
     assert [entry["id"] for entry in back["components"]] == ["laser", "lens", "mirror", "detector"]
     assert (back["beams"], back["routes"]) == (flat["beams"], flat["routes"])
     assert _places(back) == pytest.approx(_places(turned), abs=1e-6)
-    assert client.post("/api/scene", json={"spec": turned}).json()["spec"] == turned    # Undo
+
+    # mutant: in EditorSession.ungroup drop the test of a link or a mark child: the route goes to the top, unseen
+    held = {"title": "held", "width": 200, "height": 120, "components": [
+        {"type": "Group", "id": "ring", "center": [50, 0], "angle": 90, "children": [
+            {"type": "Laser", "id": "source", "center": [0, 0]},
+            {"type": "WaveguideRoute", "id": "bus", "points": [[0, 0], [30, 0], [30, 20]]}]}]}
+    assert client.post("/api/scene", json={"spec": held}).status_code == 200
+    kept = client.get("/api/scene").json()
+    assert client.post("/api/ungroup", json={"id": "ring"}).status_code == 400
+    assert client.get("/api/scene").json() == kept                                      # the session keeps its scene
+
+    # mutant: in EditorSession.group take estimate_component_bounds of every entry: the nested group's default box,
+    # not its lenses, sets the centre
+    nested = {"title": "nested", "width": 200, "height": 120, "components": [
+        {"type": "Group", "id": "pair", "center": [0, 30], "angle": 0, "children": [
+            {"type": "Lens", "id": "near", "center": [-20, 0], "focal_length": 40},
+            {"type": "Lens", "id": "far", "center": [20, 0], "focal_length": 40}]},
+        {"type": "Laser", "id": "source", "center": [-60, 0]}]}
+    xs, ys = [], []
+    for node in scene_from_spec(copy.deepcopy(nested)).walk():
+        if node._id in ("near", "far", "source"):
+            x0, y0, x1, y1 = estimate_component_bounds(node)
+            for x, y in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+                corner = node.world_transform.apply_to_point(Vec3(x, y, 0.0))
+                xs.append(float(corner.x))
+                ys.append(float(corner.y))
+    assert client.post("/api/scene", json={"spec": nested}).status_code == 200
+    reply = client.post("/api/group", json={"ids": ["pair", "source"]})
+    assert reply.status_code == 200
+    outer = next(entry for entry in reply.json()["spec"]["components"] if entry["id"] == reply.json()["id"])
+    assert outer["center"] == pytest.approx([(min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0], abs=1e-3)
 
 
 def test_a_beam_to_a_part_in_a_group_follows_the_group_in_the_drawn_scene(client: TestClient):
@@ -809,6 +844,55 @@ def test_a_beam_to_a_part_in_a_group_follows_the_group_in_the_drawn_scene(client
     moved = [group["center"][0], group["center"][1] + 25.0]
     assert client.post(f"/api/component/{reply['id']}/move", json={"center": moved, "angle": 0}).status_code == 200
     assert start() == pytest.approx((before[0], before[1] + 25.0, before[2]))
+
+
+def test_the_editor_finds_a_part_inside_a_group(client: TestClient):
+    """The paths that name a part by its id find a part inside a group: a text link to it applies, and applies again;
+    a traced ray from it takes an edit; the 1D view saves its place. Ungroup of a group whose parts have labels and no
+    ids gives each part its label as its id, so that a beam that names them by label still loads."""
+
+    # mutant: in EditorSession._resolve_component_ref read the top-level list: "unknown component 'laser'"
+    # mutant: in EditorSession._update_traced_beam read the top-level list: the colour edit answers 404
+    # mutant: in save_one_d_layout read the top-level list: the laser's 1D place is not saved
+    # mutant: in EditorSession.ungroup give the parts no id before the check: the beam names L1, which is gone
+    import copy
+
+    from optodraw import Laser, Lens, Mirror, Scene
+    from optodraw.schema import scene_from_spec
+
+    scene = Scene(title="bench", width=200, height=120, platform="free_space")
+    scene.add(Laser(center=(-50, 0), label="laser"))
+    scene.add(Lens(center=(-20, 0), focal_length=40, label="lens"))
+    scene.add(Mirror(center=(40, 0), angle=45, label="mirror"))
+    assert client.post("/api/scene", json={"spec": scene.to_spec()}).status_code == 200
+    assert client.post("/api/group", json={"ids": ["laser", "lens"]}).status_code == 200
+
+    text = {"text": "laser.out -> mirror.io", "wavelength": 633}
+    for _ in range(2):                                      # an Apply replaces every text link: the link stays
+        reply = client.post("/api/route/text", json=text)
+        assert reply.status_code == 200 and reply.json()["errors"] == []
+        links = [beam["path"] for beam in reply.json()["spec"]["beams"] if beam.get("from_text")]
+        assert links == [[["laser", "out"], ["mirror", "io"]]]
+
+    assert client.post("/api/trace", json={"source_id": "laser"}).status_code == 200
+    ray = next(beam for beam in client.get("/api/scene").json()["beams"] if beam.get("traced_from") == "laser")
+    assert client.patch(f"/api/component/{ray['id']}", json={"params": {"color": "#00ff00"}}).status_code == 200
+    group = next(entry for entry in client.get("/api/scene").json()["components"] if entry.get("type") == "Group")
+    assert next(child for child in group["children"] if child["id"] == "laser")["beam_color"] == "#00ff00"
+
+    assert client.put("/api/scene/1d/layout", json={"laser": [10.0, 20.0], "mirror": [50.0, 20.0]}).status_code == 200
+    assert client.get("/api/scene").json()["metadata"]["one_d_layout"]["laser"] == [10.0, 20.0]
+
+    labelled = {"title": "labels", "width": 200, "height": 120, "components": [
+        {"type": "Group", "label": "pair", "center": [10, 5], "angle": 90, "children": [
+            {"type": "Laser", "label": "L1", "center": [0, 0]},
+            {"type": "Lens", "label": "F1", "center": [20, 0], "focal_length": 10}]}],
+        "beams": [{"type": "Beam", "path": [["L1", "out"], ["F1", "in"]]}]}
+    assert client.post("/api/scene", json={"spec": labelled}).status_code == 200
+    group_id = client.get("/api/scene").json()["components"][0]["id"]
+    reply = client.post("/api/ungroup", json={"id": group_id})
+    assert reply.status_code == 200 and reply.json()["ids"] == ["L1", "F1"]
+    scene_from_spec(copy.deepcopy(reply.json()["spec"]))   # it loads: the beam finds L1 and F1 by their ids
 
 
 def test_preset_preview_renders_and_404s_on_a_bad_name(client: TestClient):

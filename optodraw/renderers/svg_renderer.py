@@ -310,6 +310,10 @@ class SvgRenderer:
             # matter when the carrier was added to the scene.
             background = sorted((c for c in children if getattr(c, "component_type", "") in _BACKGROUND_TYPES),
                                 key=lambda c: _CARRIERS.index(c.component_type))
+            # a group or an assembly that holds a carrier at any depth comes after them: its board must not cover a
+            # part outside it that stands on the board
+            background += [c for c in children if isinstance(c, Group)
+                           and any(getattr(p, "component_type", "") in _BACKGROUND_TYPES for p in c.walk())]
             if background:
                 children = background + [c for c in children if c not in background]
             beams = [c for c in children if isinstance(c, (Beam, FocusingBeam))]
