@@ -319,9 +319,9 @@ class Scene:
     def from_items(cls, inventory: Inventory, codes: Iterable[str], *, table: Component | None = None,
                    title: str = "Setup") -> Scene:
         """A setup from the items ``codes`` of ``inventory``, each once, in their order: an ``OpticalTable`` (``table``,
-        or one made to fit) and the part of each item (``Inventory.part``) in rows on it, not connected. A part's id is
-        its item's code with each character other than ``A-Z a-z 0-9 _ -`` as ``_``, and a number at the end when two
-        codes give one id."""
+        or one made to fit) and the part of each item (``Inventory.part``) on shelves on it
+        (``optodraw.inventory.shelves``), not connected. A part's id is its item's code with each character other than
+        ``A-Z a-z 0-9 _ -`` as ``_``, and a number at the end when two codes give one id."""
 
         from optodraw.inventory import scene_from_items
 
