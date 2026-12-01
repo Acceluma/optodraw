@@ -261,12 +261,28 @@ def _new_holders(table: dict[str, Any], changed: _Changed) -> _Changed:
     return {digest: made for digest, made in found.items() if made is not None and digest not in changed}
 
 
-def _with_edit(around: dict[str, Any], use_id: str, scene: dict[str, Any], opened: dict[str, Any],
-               carried: _Changed | None = None) -> tuple[dict[str, Any], _Changed]:
+def _changed_inside(opened: dict[str, Any], scene: dict[str, Any]) -> _Changed:
+    """The assemblies that an edit changed in the tables of a scene, from ``opened`` to ``scene``, by their old digest
+    and matched by name (one name has one version in a scene): an assembly that was opened inside this scene and
+    edited. Each new one is built once, for the ids of its parts."""
+
+    before = {record.get("name"): digest for digest, record in _records(opened.get("assemblies")).items()}
+    changed: _Changed = {}
+    for digest, record in _records(scene.get("assemblies")).items():
+        old = before.get(record.get("name"))
+        if old is not None and old != digest:
+            definition = AssemblyDefinition.from_dict(record)
+            changed[old] = (definition, frozenset(Assembly(definition)._inner))
+    return changed
+
+
+def _with_edit(around: dict[str, Any], use_id: str, scene: dict[str, Any],
+               opened: dict[str, Any]) -> tuple[dict[str, Any], _Changed]:
     """``around`` with the edit ``scene`` of the assembly whose use ``use_id`` opened as ``opened``, and what changed,
     the opened assembly first. Its new definition takes the old one's place in the table, and every use of the old one
     takes it, each with its id, place, turns and label; each record that holds it changes too (:func:`_new_holders`),
-    and so do the records that hold one of ``carried``, the changes of the open levels inside this one. With no change
+    and so do the uses and the records that hold an assembly the edit changed inside (:func:`_changed_inside`), so
+    that a way back one level at a time and a way back to the page at once give the same page. With no change
     of a part, a link or a table: ``around`` as it is, and nothing. A beam or a route outside that ends on a shown port
     or a part of a changed use that the edit removes (``[use id, port]``, ``"<use id>/<inner id>"`` or
     ``["<use id>/<inner id>", port]``) raises ValueError, which names the use, the port or the part, and the link."""
@@ -277,9 +293,9 @@ def _with_edit(around: dict[str, Any], use_id: str, scene: dict[str, Any], opene
     made = edited(read_assemblies(spec)[old], opened, scene)
     if made is None:
         return spec, {}
-    changed = {old: made}
-    changed.update(_new_holders(spec.get("assemblies") or {}, {**(carried or {}), **changed}))
-    versions = {**(carried or {}), **changed}
+    changed = {**_changed_inside(opened, scene), old: made}
+    changed.update(_new_holders(spec.get("assemblies") or {}, changed))
+    versions = changed
     uses = [entry for entry in entries if entry.get("type") == "Assembly" and entry.get("assembly") in versions]
     digests = {use.get("id"): use["assembly"] for use in uses}
 
@@ -484,13 +500,13 @@ class EditorSession:
     def autosave(self) -> str | None:
         """Persist the current spec to the bound workspace (best-effort), and return why it did not: None when it saved
         or has no workspace. With an inset open, that is the page with the scene in the inset's record; the inset draws
-        again on the way back (:meth:`close_inset`). An open assembly whose edit is refused (:func:`_with_edit`) writes
-        nothing: the last good file stays."""
+        again on the way back (:meth:`close_inset`). An open assembly whose edit is refused (:func:`_with_edit`), or
+        leaves a page that does not load, writes nothing: the last good file stays (:meth:`_kept_page`)."""
 
         if self._ws_store is not None and self._ws_name:
             try:
                 with self._lock:
-                    page = self._page(redraw=False)
+                    page = self._kept_page("the page is not saved")     # with an open assembly, only a page that loads
                 self._ws_store.save(self._ws_name, page)
             except Exception as error:
                 # Editing continues either way — but silence here means a full
@@ -672,15 +688,13 @@ class EditorSession:
         an open assembly goes back as a new definition (:func:`_with_edit`), and the changes of the assembly levels
         inside it reach the records of its scene too; the new definitions come back, innermost first."""
 
-        spec, made, carried = deepcopy(self._spec), [], {}
+        spec, made = deepcopy(self._spec), []
         for level in reversed(self._outer[target:]):
             around, item_id, opened, _ = level
             if _opened(level).get("type") == "Assembly":
-                spec, versions = _with_edit(around, item_id, spec, opened, carried)
+                spec, versions = _with_edit(around, item_id, spec, opened)
                 made += [definition for definition, _ in versions.values()]
-                carried = {**carried, **versions}
                 continue
-            carried = {}                            # a scene inset holds a scene of its own: its versions stay there
             changed = spec != opened
             spec = (_with_scene(around, item_id, spec if changed else None, redraw=redraw) if changed or redraw
                     else deepcopy(around))

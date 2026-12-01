@@ -1307,8 +1307,8 @@ def test_an_assembly_inside_another_keeps_one_version_in_the_scene(client: TestC
     parts as it was. Inside pair, a use of pair cannot be placed."""
 
     # mutant: in _with_edit leave out _new_holders: holder keeps the old pair, and the scene holds two versions
-    # mutant: in EditorSession._fold carry no change of an inner level: after Back from holder › pair, alone keeps
-    # the old pair
+    # mutant: in _with_edit leave out _changed_inside: after Back and Back from holder › pair, alone keeps the old
+    # pair
     # mutant: in EditorSession._keep_versions save every changed definition: My parts gains pair
     # mutant: in EditorSession.close_insets go back with update_library true: the switch puts pair into My parts
     # mutant: in EditorSession.add_component drop the test of the open path: pair goes inside itself (200)
@@ -1354,6 +1354,17 @@ def test_an_assembly_inside_another_keeps_one_version_in_the_scene(client: TestC
     mine = client.get("/api/parts").json()["parts"]
     assert list(mine) == ["assembly:holder"]                                        # not pair, which it did not hold
     assert mine["assembly:holder"]["definition_hash"] == _entry(after, "holder")["assembly"]
+
+    # Back one level at a time (the page's Back button) gives the same page as one Back to the page
+    assert client.post("/api/scene/inset/open", json={"id": "holder"}).status_code == 200
+    assert client.post("/api/scene/inset/open", json={"id": "pair"}).status_code == 200
+    assert client.patch("/api/component/far", json={"params": {"focal_length": 55}}).status_code == 200
+    assert client.post("/api/scene/inset/close", json={"depth": 1, "update_library": False}).status_code == 200
+    back = client.post("/api/scene/inset/close", json={"depth": 0, "update_library": False})
+    assert back.status_code == 200, back.text
+    after = back.json()["spec"]
+    assert one_each(after) and far(after) == 55
+    assert _entry(after["assemblies"][_entry(after, "alone")["assembly"]]["spec"], "far")["focal_length"] == 55
 
     assert client.post("/api/scene/inset/open", json={"id": "alone"}).status_code == 200
     assert client.patch("/api/component/near", json={"params": {"focal_length": 15}}).status_code == 200
@@ -1417,6 +1428,26 @@ def test_a_refused_edit_inside_an_assembly_keeps_the_file_on_disk_loadable(clien
     assert changed.status_code == 200 and "unsaved" not in changed.json()
     saved = on_disk()
     assert _entry(saved["assemblies"][_entry(saved, use)["assembly"]]["spec"], "lens")["focal_length"] == 60
+
+    # a note outside is anchored on a text inset inside the use: the links have no word for it, the load check has
+    assert client.post("/api/inset", json={"kind": "Text", "source": {"text": "inside"}, "center": [0, 30]}
+                       ).status_code == 200
+    inset = client.get("/api/scene").json()["components"][-1]["id"]
+    assert client.post("/api/scene/inset/close", json={"depth": 0, "update_library": False}).status_code == 200
+    page = client.get("/api/scene").json()
+    page["components"].append({"type": "Note", "id": "note_out", "text": "here",
+                               "center": {"anchor": f"{use}/{inset}", "point": [0, 0]}})
+    assert client.post("/api/scene", json={"spec": page, "edit": True, "depth": 0}).status_code == 200
+    page = on_disk()
+    assert client.post("/api/scene/inset/open", json={"id": use}).status_code == 200
+    made = client.post("/api/generate", json={"name": "mzm_mesh", "params": {"modes": 3, "layers": 2}})
+    assert made.status_code == 409                          # a generated scene would take the place of the part
+    deleted = client.delete(f"/api/component/{inset}")
+    assert deleted.status_code == 200 and inset in deleted.json().get("unsaved", "")
+    assert on_disk() == page
+    assert client.get("/api/scene", params={"whole": True}).status_code == 400
+    assert client.post("/api/workspaces/Other/open").status_code == 400
+    assert len(client.get("/api/render/svg").json()["path"]) == 2 and on_disk() == page
 
 
 def test_preset_preview_renders_and_404s_on_a_bad_name(client: TestClient):

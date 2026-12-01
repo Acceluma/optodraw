@@ -1957,6 +1957,9 @@ def generate_scene(body: GenerateBody) -> dict[str, Any]:
 
     from optodraw.app import generators
 
+    if _session().depth:                            # as a preset: it replaces the page, not an open inset or part
+        raise HTTPException(status_code=409, detail="go back to the page first: a generated scene replaces the "
+                                                    "whole page")
     try:
         scene = generators.build(body.name, body.params)
     except KeyError as error:
