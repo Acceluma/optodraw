@@ -30,12 +30,13 @@ class EditorParts:
     def _filename(name):
         return hashlib.sha256(name.encode("utf-8")).hexdigest() + ".json"
 
-    def _files(self, folder, limit):
-        """Each file of ``folder`` with its JSON, after the checks of the folder, the count and the size."""
+    def _files(self, folder, limit, pattern="*.json"):
+        """Each file of ``folder`` that ``pattern`` matches with its JSON, after the checks of the folder, the count
+        and the size."""
 
         if folder.is_symlink():
             raise ValueError("My parts folder cannot be a symlink")
-        for count, path in enumerate(sorted(folder.glob("*.json"))):
+        for count, path in enumerate(sorted(folder.glob(pattern))):
             if count >= 1000 or path.is_symlink() or path.stat().st_size > limit:
                 raise ValueError(f"Invalid My parts file or size limit: {path.name}")
             yield path, json.loads(path.read_text(encoding="utf-8"))
@@ -70,10 +71,14 @@ class EditorParts:
             raise KeyError(f"Unknown My part: {name}") from None
 
     def assembly(self, name):
-        try:
-            return self.assemblies()[name]
-        except KeyError:
-            raise KeyError(f"Unknown My parts assembly: {name}") from None
+        """The assembly ``name`` in My parts, read from its one file (the name's file name is the only pattern)."""
+
+        for path, record in self._files(self.assembly_root, _MAX_ASSEMBLY, self._filename(name)):
+            definition = AssemblyDefinition.from_dict(record)
+            if path.name != self._filename(definition.name):
+                raise ValueError(f"My parts filename does not match {definition.name}")
+            return definition
+        raise KeyError(f"Unknown My parts assembly: {name}")
 
     def save(self, definition: PartDefinition | AssemblyDefinition, replace: bool = False):
         """Keep a user part or an assembly under its name. A changed definition under a name that My parts holds

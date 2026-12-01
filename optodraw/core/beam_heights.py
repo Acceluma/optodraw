@@ -15,7 +15,7 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
-from optodraw.core.component import Component
+from optodraw.core.component import Component, port_owner
 
 _TOL = 1e-6
 _LOWEST = 4.0         # the lowest beam height above the table the scene allows
@@ -76,7 +76,7 @@ def _owner(anchor: Any) -> tuple[Any, str | None]:
     if isinstance(anchor, Component):
         return anchor, None
     if isinstance(anchor, (tuple, list)) and len(anchor) == 2 and isinstance(anchor[0], Component):
-        return anchor[0], str(anchor[1])
+        return port_owner(anchor[0], str(anchor[1]))     # a port an assembly shows: its inner part's, as Beam._resolve
     return None, None
 
 

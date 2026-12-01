@@ -1050,7 +1050,8 @@ def save_one_d_layout(positions: dict[str, list[float]]) -> dict[str, Any]:
 
     session = _session()
     spec = session.spec
-    ids = {entry.get("id") for entry in _entries(spec.get("components"))}   # a part inside a group has its own place
+    # every part of the scene has its own place: one inside a group, and one inside a use ("<use id>/<id>")
+    ids = {entry.get("id") for entry in _entries(spec.get("components"))} | {node._id for node in session.scene().walk()}
     cleaned = {}
     for component_id, point in positions.items():
         if component_id not in ids:

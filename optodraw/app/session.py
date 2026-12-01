@@ -126,9 +126,10 @@ def _link_ends(link: dict[str, Any]) -> list[Any]:
 
 
 def _into_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
-    """A beam or a route between the parts of a group, with its plain points (a route's points, a beam's coordinate
-    stops) moved from the scene into the group's ``frame``: ``optodraw.assembly._in_frame`` moves them back for each
-    use of the assembly, so this is its inverse."""
+    """A beam or a route between the parts of a group, with its plain points (a route's points and waypoints, a beam's
+    coordinate stops) moved from the scene into the group's ``frame``: ``optodraw.assembly._in_frame`` moves them back
+    for each use of the assembly, so this is its inverse. A point in the plan (two values) has no place in a frame
+    that stands on its edge: ValueError."""
 
     matrix = frame.to_matrix_4x4()
 
@@ -139,9 +140,20 @@ def _into_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
         if len(value) == 3:
             point = np.linalg.solve(matrix, [*value, 1.0])[:3]
         else:       # _in_frame reads [x, y] as the point at height 0 in the frame, seen from above
+            if abs(np.linalg.det(matrix[:2, :2])) < 1e-9:
+                raise ValueError(f"the group is turned on its edge, out of the table plane, so the point {value} of a "
+                                 f"link inside it, given in the plan, has no place in the part")
             point = np.linalg.solve(matrix[:2, :2], np.subtract(value, matrix[:2, 3]))
         return [round(float(v), 9) for v in point]
 
+    def moved_step(step: Any) -> Any:       # a waypoint {"x", "y"} of a route, as the page writes it
+        if not (isinstance(step, dict) and "x" in step and "y" in step):
+            return step
+        x, y = moved([step["x"], step["y"]])
+        return {**step, "x": x, "y": y}
+
+    if isinstance(link.get("steps"), list):
+        link = {**link, "steps": [moved_step(step) for step in link["steps"]]}
     key = "points" if "points" in link else "path"
     return {**link, key: [moved(value) for value in link[key]]} if key in link else link
 
@@ -1151,16 +1163,8 @@ class EditorSession:
             scene = scene_from_spec(deepcopy(self._spec))
         except Exception:
             return  # spec mid-edit or invalid: keep the existing beams
-        component_ids: set[str] = set()
-
-        def _collect_ids(entries: list) -> None:
-            for candidate in entries:
-                if isinstance(candidate, dict):
-                    if candidate.get("id"):
-                        component_ids.add(candidate["id"])
-                    _collect_ids(candidate.get("children") or [])
-
-        _collect_ids(self._spec.get("components", []))
+        # from the built scene, not the spec: a laser inside a use of an assembly is "<use id>/<id>", in no spec entry
+        component_ids = {node._id for node in scene.walk() if node._id}
         kept = [b for b in beams if not b.get("traced_from")]
         for source, olds in by_source.items():
             if source not in component_ids:
@@ -1257,6 +1261,10 @@ class EditorSession:
                 source = candidate
                 break
         if source is None:
+            use = self._find(str(source_id).split("/", 1)[0])   # KeyError: no such source
+            if use.get("type") == "Assembly":
+                raise ValueError(f"the source of this ray, {source_id!r}, is inside an assembly: its light is set "
+                                 f"in the assembly")
             raise KeyError(source_id)
         unsupported = set(params) - set(self._TRACED_BEAM_PARAM_MAP)
         if unsupported:
@@ -1520,12 +1528,14 @@ class EditorSession:
                      keep: Callable[[AssemblyDefinition], Any]) -> AssemblyDefinition:
         """Make the plain group ``group_id`` the assembly ``name`` and put a use of it in the group's place, in one
         edit. The definition holds the group's parts where they stand in the group, and the beams and routes whose
-        ends are all inside it; the use keeps the group's id, place, turns and label. ``ports`` maps a shown name to
-        an inner ``(part id, port name)``. Each inner port that a beam or a route outside ends on is shown too (as
-        ``"<part id>.<port>"`` when ``ports`` leaves it out), and that link then ends on the use. ``keep`` stores the
-        definition (My parts) once the new scene loads; when either fails, nothing changes. An id that is not at the
-        top of the scene raises KeyError; another entry than a plain group, a group that holds a link or a mark, and
-        a scene that does not load raise ValueError. Returns the definition."""
+        ends are all inside it; the use keeps the group's id, place, turns and label (the assembly's name when the
+        group has none). ``ports`` maps a shown name to an inner ``(part id, port name)``. Each inner port that a beam
+        or a route outside ends on is shown too (as ``"<part id>.<port>"`` when ``ports`` leaves it out), and that link
+        then ends on the use. A ray traced from a part inside and a 1D place of one name the part by its new id,
+        ``"<use id>/<part id>"``. ``keep`` stores the definition (My parts) once the new scene loads; when either
+        fails, nothing changes. An id that is not at the top of the scene raises KeyError; another entry than a plain
+        group, a group that holds a link or a mark, a group on its edge with a link inside that has a point in the
+        plan, and a scene that does not load raise ValueError. Returns the definition."""
 
         from optodraw.parts.serialization import add_definition, read_definitions
 
@@ -1579,6 +1589,8 @@ class EditorSession:
                             link[side] = on_use(link[side])
                     if "path" in link:
                         link["path"] = [on_use(end) if inside(end) else end for end in link["path"]]
+                    if inside(link.get("traced_from")):     # a ray traced from a laser inside: its stops are points
+                        link["traced_from"] = on_use(link["traced_from"])
                     outer[key].append(link)
 
             spec: dict[str, Any] = {"components": children, "routes": inner["routes"], "beams": inner["beams"]}
@@ -1596,11 +1608,15 @@ class EditorSession:
             definition = AssemblyDefinition(name, spec, shown)
 
             use = {"type": "Assembly", "id": group_id, "assembly": definition.digest,
-                   **{key: group[key] for key in ("label", "center", "angle", "z", "rotation_x", "rotation_y")
-                      if key in group}}
+                   "label": group.get("label") or name,     # the parts inside show no names: the use names itself
+                   **{key: group[key] for key in ("center", "angle", "z", "rotation_x", "rotation_y") if key in group}}
             candidate = deepcopy(self._spec)
             candidate["components"] = [use if entry.get("id") == group_id else entry
                                        for entry in candidate["components"]]
+            metadata = candidate.get("metadata")
+            layout = metadata.get("one_d_layout") if isinstance(metadata, dict) else None
+            if isinstance(layout, dict):    # the 1D view finds a part's place by the part's id
+                metadata["one_d_layout"] = {on_use(key) if inside(key) else key: place for key, place in layout.items()}
             candidate["assemblies"] = {**(candidate.get("assemblies") or {}),
                                        definition.digest: deepcopy(definition.to_dict())}
             candidate["beams"], candidate["routes"] = outer["beams"], outer["routes"]
@@ -1646,13 +1662,18 @@ class EditorSession:
                                     if isinstance(child, dict):
                                         collect_ids(child)
 
+                            def gone(name: Any) -> bool:    # "<use id>/<inner id>" goes with the use
+                                return isinstance(name, str) and (name in removed_ids
+                                                                  or name.split("/", 1)[0] in removed_ids)
+
                             def references_removed(endpoint: Any) -> bool:
                                 if isinstance(endpoint, str):
-                                    return endpoint in removed_ids
+                                    return gone(endpoint)
                                 if isinstance(endpoint, (list, tuple)):
-                                    return bool(endpoint) and endpoint[0] in removed_ids
+                                    return bool(endpoint) and gone(endpoint[0])
                                 if isinstance(endpoint, dict):
-                                    return any(endpoint.get(field) in removed_ids for field in ("id", "component", "component_id"))
+                                    return any(gone(endpoint.get(field))
+                                               for field in ("id", "component", "component_id"))
                                 return False
 
                             collect_ids(entry)
@@ -1660,7 +1681,7 @@ class EditorSession:
                             # after; it goes only when fewer than two stops are left
                             beams = []
                             for beam in self._spec.get("beams", []):
-                                if beam.get("traced_from") in removed_ids:
+                                if gone(beam.get("traced_from")):
                                     continue
                                 path = beam.get("path")
                                 if isinstance(path, list):
@@ -1679,8 +1700,8 @@ class EditorSession:
                             metadata = self._spec.get("metadata")
                             layout = metadata.get("one_d_layout") if isinstance(metadata, dict) else None
                             if isinstance(layout, dict):
-                                for removed_id in removed_ids:
-                                    layout.pop(removed_id, None)
+                                for key in [key for key in layout if gone(key)]:
+                                    layout.pop(key)
                             if nodes is not None:
                                 self._release_insets(self._spec, before, nodes)
                         self._refresh_traces()  # drop orphaned traces / re-fold around the gap

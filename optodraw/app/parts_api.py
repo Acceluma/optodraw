@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
@@ -167,8 +168,10 @@ def export_part(name: str, definition_hash: str | None = None):
             assembly = store().assembly(name[len(ASSEMBLY):])
             stem = re.sub(r"[^A-Za-z0-9 ._-]", "_", assembly.name).strip() or "assembly"   # a header is Latin-1
             data = json.dumps(assembly.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
-            return Response(data, media_type="application/json",
-                            headers={"Content-Disposition": f'attachment; filename="{stem}.odassembly"'})
+            # filename* (RFC 6266) gives a browser the whole name, in UTF-8, percent-encoded
+            disposition = (f'attachment; filename="{stem}.odassembly"; '
+                           f"filename*=UTF-8''{quote(assembly.name, safe='')}.odassembly")
+            return Response(data, media_type="application/json", headers={"Content-Disposition": disposition})
         definition = definition_for(name, definition_hash)
         with tempfile.TemporaryDirectory() as temporary:
             path = save_part(definition, Path(temporary) / "part.odpart")

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from optodraw import (Assembly, Beam, Breadboard, CageCube, CageRightAngleMirror, CageRods, Group, Laser, Lens,
-                      Mirror, OpticalTable, Scene, Shape, check_part_3d)
+                      Mirror, OpticalTable, Periscope, Scene, Shape, check_part_3d)
 from optodraw.app.palette_groups import palette_place
 from optodraw.app.session import EditorSession
 from optodraw.assembly import AssemblyDefinition
@@ -595,3 +595,25 @@ def test_a_tilted_assembly_is_one_rigid_body():
         gaps.append(float(np.linalg.norm(centre({"lens1", "mount:lens1"}) - centre({"shape1"}))))
     assert gaps[0] > 10.0                                     # flat: the lens rides the beam height over the plate
     assert gaps[1] == pytest.approx(gaps[0])
+
+
+def test_a_periscope_inside_an_assembly_keeps_the_beam_at_its_height():
+    # mutant: in beam_heights._owner take the assembly for an anchor on a port it shows: the run after the periscope
+    # is not raised, and the beam slopes from the top mirror back down to the lens on the bench
+    drawn = []
+    for wrapped in (False, True):
+        scene = Scene(width=200, height=120)
+        parts = Scene(title="lift") if wrapped else scene      # the laser and the periscope: one assembly, or bare
+        laser = parts.add(Laser(center=(-60, 0), label="laser"))
+        periscope = parts.add(Periscope(center=(-20, 0), label="periscope"))
+        stops = [(laser, "out"), (periscope, "in"), (periscope, "out")]
+        if wrapped:
+            use = scene.add(Assembly(parts, name="lift"))
+            stops = [(use, f"{part.label}.{port}") for part, port in stops]      # the ports the assembly shows
+        lens = scene.add(Lens(center=(30, 0), label="lens"))
+        scene.add(Beam(*stops, (lens, "in")))
+        (beam,) = [item for item in ThreeJsRenderer(scene)._collect_scene_data() if item.get("type") == "beam"]
+        drawn.append(np.array(beam["points"]))                 # (x, height, -y)
+    bare, inside = drawn
+    assert bare[-1][1] > bare[0][1] + 1.0                       # the bare periscope lifts the beam to the lens
+    assert inside == pytest.approx(bare)

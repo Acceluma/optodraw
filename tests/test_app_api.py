@@ -908,7 +908,7 @@ def _own_library(monkeypatch, folder) -> None:
 
 
 def _drawn(spec: dict) -> list[list[float]]:
-    """Where the scene of ``spec`` draws its links: each beam's stops and each route's two ends, as numbers, sorted."""
+    """Where the scene of ``spec`` draws its links: each beam's stops and each route's points, as numbers, sorted."""
 
     import copy
 
@@ -920,30 +920,49 @@ def _drawn(spec: dict) -> list[list[float]]:
         if node.component_type in ("Beam", "FocusingBeam"):
             drawn.append([float(v) for point in node.resolve_points() for v in point])
         elif node.component_type in LINK_TYPES:
-            drawn.append([float(v) for point in (node.points[0], node.points[-1]) for v in point.as_tuple()])
+            drawn.append([float(v) for point in node.points for v in point.as_tuple()])
     return sorted(drawn, key=lambda numbers: [round(v, 3) for v in numbers])
 
 
 def test_save_as_part_turns_the_group_into_a_use_and_keeps_the_outer_links(client: TestClient, tmp_path,
                                                                            monkeypatch):
     """Save as part on a turned, lifted group: My parts keeps the assembly, and a use of it takes the group's place
-    with the group's id, place and turns. The beams between parts inside go into the definition, one with a stop
-    between two of them too, and each beam and route is drawn where it was. The cable names the port the request
-    shows; the beam to the detector ends on two ports the request left out, which the use shows all the same.
-    GET /api/parts lists the assembly and a new scene adds it. Undo (the page sends the scene from before) gives the
-    group back, and a save of a changed part under a name My parts holds is refused with no change."""
+    with the group's id, place and turns, and the assembly's name as its label. The beams and the cable between parts
+    inside go into the definition, a beam with a stop between two of them and the cable with two waypoints too, and
+    each beam and route is drawn where it was, point by point; the cable inside moves with the use. The cable outside
+    names the port the request shows; the beam to the detector ends on two ports the request left out, which the use
+    shows all the same; a beam that names the laser by its bare id names it on the use, and a delete of the use takes
+    that beam too. The 1D place of the laser follows it. GET /api/parts lists the assembly and a new scene adds it.
+    Undo (the page sends the scene from before) gives the group back; a save of a changed part under a name My parts
+    holds, and a save of the group stood on its edge, are refused with no change."""
 
     # mutant: in EditorSession.save_as_part do not show the ports that outer links end on: the beam to the detector
     # ends on lens.out, which the use does not show, and the save answers 400
     # mutant: in _into_frame give the link back as it is: the stop between the lens and the mirror is drawn turned 30
     # degrees about the group's centre
     # mutant: in EditorSession.save_as_part set the new scene before keep: the refused save leaves a use in the scene
+    # mutant: in _in_frame leave a route's steps as they are: the cable inside keeps its waypoints when the use moves
+    # mutant: in EditorSession.save_as_part leave metadata.one_d_layout as it is: the laser's place stays at "laser"
+    # mutant: in EditorSession.delete count only a whole id as removed: the beam on "<use id>/laser" stays, and the
+    # scene after the delete does not load
+    # mutant: in _into_frame drop the test of the plan matrix: the save of the group on its edge answers 200
+    import copy
+
+    import numpy as np
+
+    from optodraw.schema import scene_from_spec
+
     _own_library(monkeypatch, tmp_path)
     bench = _bench_to_group()
-    bench["beams"].append({"type": "Beam", "path": [["lens", "out"], [0.0, 10.0], ["mirror", "io"]], "wavelength": 532})
+    bench["components"].append({"type": "Photodiode", "id": "monitor", "center": [-50.0, 25.0]})
+    bench["routes"].append({"id": "sense", "from": ["monitor", "e1"], "to": ["laser", "e1"], "kind": "electrical",
+                            "steps": [{"x": -60.0, "y": 12.0}, {"x": -40.0, "y": 12.0}]})
+    bench["beams"] += [{"type": "Beam", "path": [["lens", "out"], [0.0, 10.0], ["mirror", "io"]], "wavelength": 532},
+                       {"type": "Beam", "id": "direct", "path": ["laser", "detector"]}]    # bare ids, as Beam(a, b)
     assert client.post("/api/scene", json={"spec": bench}).status_code == 200
-    group_id = client.post("/api/group", json={"ids": ["laser", "lens", "mirror"]}).json()["id"]
+    group_id = client.post("/api/group", json={"ids": ["laser", "lens", "mirror", "monitor"]}).json()["id"]
     assert client.patch(f"/api/component/{group_id}", json={"params": {"angle": 30, "z": 5}}).status_code == 200
+    assert client.put("/api/scene/1d/layout", json={"laser": [10.0, 20.0], "detector": [60.0, 20.0]}).status_code == 200
     grouped = client.get("/api/scene").json()
     group = next(entry for entry in grouped["components"] if entry["id"] == group_id)
 
@@ -952,21 +971,36 @@ def test_save_as_part_turns_the_group_into_a_use_and_keeps_the_outer_links(clien
     assert reply.status_code == 200, reply.text
     saved, digest = reply.json()["spec"], reply.json()["part"]["definition_hash"]
     assert [entry["id"] for entry in saved["components"]] == [group_id, "detector"]
-    assert saved["components"][0] == {"type": "Assembly", "id": group_id, "assembly": digest,
+    assert saved["components"][0] == {"type": "Assembly", "id": group_id, "assembly": digest, "label": "bench",
                                       "center": group["center"], "angle": 30, "z": 5}
     record = saved["assemblies"][digest]
     assert record["name"] == "bench" and record["spec"]["components"] == group["children"]
     assert record["ports"] == {"cable": ["laser", "e1"], "lens.out": ["lens", "out"], "mirror.io": ["mirror", "io"]}
-    first, through, stopped = grouped["beams"]          # laser to lens; lens off the mirror to the detector; the stop
+    # laser to lens; lens off the mirror to the detector; the stop; the laser to the detector by bare ids
+    first, through, stopped, direct = grouped["beams"]
     assert [beam["id"] for beam in record["spec"]["beams"]] == [first["id"], stopped["id"]]
     on_use = [[group_id, "lens.out"], [group_id, "mirror.io"], ["detector", "in"]]
-    assert saved["beams"] == [{**through, "path": on_use}]
-    (cable,) = grouped["routes"]
+    assert saved["beams"] == [{**through, "path": on_use}, {**direct, "path": [f"{group_id}/laser", "detector"]}]
+    cable, sense = grouped["routes"]
     assert saved["routes"] == [{**cable, "to": [group_id, "cable"]}]
+    assert [route["id"] for route in record["spec"]["routes"]] == [sense["id"]]
+    assert saved["metadata"]["one_d_layout"] == {f"{group_id}/laser": [10.0, 20.0], "detector": [60.0, 20.0]}
     before, after = _drawn(grouped), _drawn(saved)
-    assert len(after) == len(before) == 4
+    assert len(after) == len(before) == 6
     for was, now in zip(before, after):
         assert now == pytest.approx(was, abs=1e-6)
+
+    def drawn_sense(spec: dict) -> np.ndarray:         # the points of the cable inside, where the scene draws them
+        node = next(node for node in scene_from_spec(copy.deepcopy(spec)).root.children
+                    if node._id == f"{group_id}/{sense['id']}")
+        return np.array([point.as_tuple() for point in node.points])
+
+    moved = client.post(f"/api/component/{group_id}/move", json={"center": [group["center"][0] + 30.0,
+                                                                            group["center"][1]]})
+    assert moved.status_code == 200, moved.text
+    assert drawn_sense(moved.json()["spec"]) == pytest.approx(drawn_sense(saved) + [30.0, 0.0, 0.0], abs=1e-6)
+    assert client.delete(f"/api/component/{group_id}").status_code == 200
+    scene_from_spec(copy.deepcopy(client.get("/api/scene").json()))      # it loads: the beam on the laser went too
 
     listed = client.get("/api/parts").json()["parts"]["assembly:bench"]
     assert (listed["kind"], listed["name"], listed["definition_hash"]) == ("assembly", "bench", digest)
@@ -978,6 +1012,13 @@ def test_save_as_part_turns_the_group_into_a_use_and_keeps_the_outer_links(clien
     assert refused.status_code == 400 and "already registered" in refused.json()["detail"]
     assert client.get("/api/scene").json() == grouped
 
+    # stood on its edge, the group has no plan: the stop between the lens and the mirror has no place in the part
+    assert client.patch(f"/api/component/{group_id}", json={"params": {"rotation_x": 90}}).status_code == 200
+    upright = client.get("/api/scene").json()
+    refused = client.post("/api/parts/assembly", json={"id": group_id, "name": "upright", "ports": {}})
+    assert refused.status_code == 400 and "edge" in refused.json()["detail"]
+    assert client.get("/api/scene").json() == upright
+
     assert client.post("/api/scene/new", json={}).status_code == 200
     added = client.post("/api/component", json={"name": "assembly:bench"})
     assert added.status_code == 200, added.text
@@ -986,18 +1027,51 @@ def test_save_as_part_turns_the_group_into_a_use_and_keeps_the_outer_links(clien
     assert added.json()["spec"]["assemblies"] == {digest: record}
 
 
+def test_save_as_part_keeps_the_light_of_a_laser_inside(client: TestClient, tmp_path, monkeypatch):
+    """A laser traced before its group is saved as a part shines on from the use: the same number of rays, each
+    traced from the laser by its new id "<use id>/laser", and they stay when the next edit traces them again."""
+
+    # mutant: in EditorSession.save_as_part leave traced_from as it is: the trace after the save finds no part
+    # "laser", and the light goes off
+    # mutant: in EditorSession._refresh_traces take the ids from the spec's entries again: "<use id>/laser" is in none
+    # of them, and the light goes off
+    _own_library(monkeypatch, tmp_path)
+    assert client.post("/api/scene", json={"spec": _bench_to_group()}).status_code == 200
+    assert client.post("/api/trace", json={"source_id": "laser"}).status_code == 200
+    group_id = client.post("/api/group", json={"ids": ["laser", "lens", "mirror"]}).json()["id"]
+    rays = [beam for beam in client.get("/api/scene").json()["beams"] if beam.get("traced_from")]
+    reply = client.post("/api/parts/assembly", json={"id": group_id, "name": "source", "ports": {}})
+    assert reply.status_code == 200, reply.text
+    traced = [beam for beam in reply.json()["spec"]["beams"] if beam.get("traced_from")]
+    assert len(traced) == len(rays) > 0
+    assert {beam["traced_from"] for beam in traced} == {f"{group_id}/laser"}
+    moved = client.post("/api/component/detector/move", json={"center": [25.0, 40.0]})
+    assert moved.status_code == 200, moved.text
+    assert {beam["traced_from"] for beam in moved.json()["spec"]["beams"] if beam.get("traced_from")} == {
+        f"{group_id}/laser"}
+    # the laser is inside the part now: an edit of its ray says so, and a 1D place of it is kept under its new id
+    ray = next(beam for beam in moved.json()["spec"]["beams"] if beam.get("traced_from"))
+    refused = client.patch(f"/api/component/{ray['id']}", json={"params": {"wavelength": 532}})
+    assert refused.status_code == 400 and "source" in refused.json()["detail"]
+    placed = client.put("/api/scene/1d/layout", json={f"{group_id}/laser": [10, 20], "detector": [50, 20]})
+    assert placed.json()["positions"] == {f"{group_id}/laser": [10.0, 20.0], "detector": [50.0, 20.0]}
+
+
 _TAP_SVG = ('<svg viewBox="-10 -5 20 10"><rect x="-10" y="-5" width="20" height="10"/>'
             '<circle id="port:in" cx="-10" cy="0" data-orientation="180"/><circle id="port:out" cx="10" cy="0"/></svg>')
 
 
 def test_an_assembly_goes_to_another_editor_as_one_file(client: TestClient, tmp_path, monkeypatch):
     """An assembly that holds a user part leaves one editor as one file and loads in another editor whose library is
-    empty: the user part travels inside it, and does not join that library. The import builds the assembly first:
-    a file that does not load is refused, and My parts does not keep it."""
+    empty: the user part travels inside it, and does not join that library. The download keeps a name in any script.
+    The import builds the assembly first: a file that does not load, or a malformed one, is refused, and My parts
+    does not keep it."""
 
     # mutant: in EditorSession.save_as_part leave out the part_definitions of the user parts inside: the file names a
     # user part that the second editor does not have
     # mutant: in import_part drop the Assembly(definition) build: the broken file is kept, and My parts lists it
+    # mutant: in Assembly._build catch no AttributeError: the record whose components are a string answers 500
+    # mutant: in export_part leave out filename*: a name in another script downloads as "__ bench.odassembly"
     import json
 
     from optodraw.parts import UserPart
@@ -1015,8 +1089,13 @@ def test_an_assembly_goes_to_another_editor_as_one_file(client: TestClient, tmp_
     record = reply.json()["spec"]["assemblies"][digest]
     exported = client.get("/api/parts/export", params={"name": "assembly:tap bench"})
     assert exported.status_code == 200
-    assert exported.headers["content-disposition"] == 'attachment; filename="tap bench.odassembly"'
+    assert exported.headers["content-disposition"] == ('attachment; filename="tap bench.odassembly"; '
+                                                       "filename*=UTF-8''tap%20bench.odassembly")
     assert exported.json() == record
+    renamed = client.post("/api/parts/import", content=json.dumps({**record, "name": "光学 bench"}).encode())
+    assert renamed.status_code == 200, renamed.text
+    header = client.get("/api/parts/export", params={"name": "assembly:光学 bench"}).headers["content-disposition"]
+    assert "filename*=UTF-8''%E5%85%89%E5%AD%A6%20bench.odassembly" in header       # the whole name, in UTF-8
 
     _own_library(monkeypatch, tmp_path / "two")
     assert client.get("/api/parts").json()["parts"] == {}
@@ -1032,6 +1111,9 @@ def test_an_assembly_goes_to_another_editor_as_one_file(client: TestClient, tmp_
     refused = client.post("/api/parts/import", content=json.dumps(broken).encode())
     assert refused.status_code == 400
     assert "'broken'" in refused.json()["detail"] and "FutureMount" in refused.json()["detail"]
+    malformed = {**record, "name": "malformed", "spec": {"components": "x"}}
+    refused = client.post("/api/parts/import", content=json.dumps(malformed).encode())
+    assert refused.status_code == 400 and "'malformed'" in refused.json()["detail"]
     assert list(client.get("/api/parts").json()["parts"]) == ["assembly:tap bench"]
 
     from optodraw.app import parts                      # a file over the size My parts reads is refused, not kept

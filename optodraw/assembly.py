@@ -129,7 +129,7 @@ class Assembly(Group):
 
         try:
             inner = scene_from_spec(spec)
-        except (KeyError, ValueError, TypeError) as error:
+        except (KeyError, ValueError, TypeError, AttributeError) as error:    # a malformed record ("components": "x")
             raise _named(name, error) from error
         ids = _assign_component_ids(inner)
         parts = {ids[id(node)]: node for node in inner.walk() if id(node) in ids}
@@ -215,8 +215,8 @@ def refuse_hidden_ports(anchors: Any, top: Group) -> None:
 
 
 def _in_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
-    """An inner beam or route spec with its plain coordinates (a route's points, a beam's coordinate stops) moved from
-    the assembly's frame into the scene's. Its ends on parts follow the parts."""
+    """An inner beam or route spec with its plain coordinates (a route's points and waypoints, a beam's coordinate
+    stops) moved from the assembly's frame into the scene's. Its ends on parts follow the parts."""
 
     def moved(value: Any) -> Any:
         if not (isinstance(value, list) and len(value) in (2, 3)
@@ -225,6 +225,14 @@ def _in_frame(link: dict[str, Any], frame: Transform) -> dict[str, Any]:
         point = frame.apply_to_point(Vec3(*value) if len(value) == 3 else Vec3(value[0], value[1], 0.0))
         return [float(point.x), float(point.y)] + ([float(point.z)] if len(value) == 3 else [])
 
+    def moved_step(step: Any) -> Any:       # a waypoint {"x", "y"} of a route, as the page writes it
+        if not (isinstance(step, dict) and "x" in step and "y" in step):
+            return step
+        x, y = moved([step["x"], step["y"]])
+        return {**step, "x": x, "y": y}
+
+    if isinstance(link.get("steps"), list):
+        link = {**link, "steps": [moved_step(step) for step in link["steps"]]}
     key = "points" if "points" in link else "path"
     return {**link, key: [moved(value) for value in link[key]]} if key in link else link
 
