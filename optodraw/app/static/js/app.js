@@ -1191,6 +1191,7 @@ function duplicateSelected() {
     for (const id of ids) {
       const copy = clone(next.components.find((c) => c.id === id));
       newIds(copy);
+      for (const e of allEntries([copy])) delete e.item;    // a copy is another thing: it stands for no lab item
       const c = ctr(copy); copy.center = [c[0] + gridSize, c[1] + gridSize];
       next.components.push(copy); created.push(copy.id);
     }
@@ -1212,6 +1213,7 @@ function paste() {
     for (const src of clipboard) {
       const copy = clone(src);
       newIds(copy);
+      for (const e of allEntries([copy])) delete e.item;    // a copy is another thing: it stands for no lab item
       const c = ctr(copy); copy.center = [c[0] + step, c[1] + step];
       next.components.push(copy); created.push(copy.id);
     }
