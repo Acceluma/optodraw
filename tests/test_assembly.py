@@ -164,6 +164,11 @@ def test_two_uses_of_one_assembly_are_saved_once_and_drawn_twice():
         (100.0, 20.0 * math.cos(tilt), 12.0 - 20.0 * math.sin(tilt)))
     assert sum(node.component_type == "Beam" for node in loaded.walk()) == 3      # one in each use, one outside
     assert scene_from_spec(scene.to_spec()).to_spec() == scene.to_spec()
+    def as_a_browser_writes(text: str) -> float:              # JSON.stringify gives 20 for 20.0
+        return int(float(text)) if float(text).is_integer() else float(text)
+
+    through_a_browser = json.loads(json.dumps(saved), parse_float=as_a_browser_writes)
+    assert list(scene_from_spec(through_a_browser).to_spec()["assemblies"]) == list(saved["assemblies"])
 
 
 def test_the_inner_beams_are_drawn_once_and_saved_only_in_the_definition():

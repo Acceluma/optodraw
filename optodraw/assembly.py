@@ -29,6 +29,18 @@ def _named(name: str, error: Exception) -> ValueError:
     return ValueError(f"assembly {name!r}: {message}")
 
 
+def _whole_numbers(value: Any) -> Any:
+    """``value`` with each float that is a whole number as an int: JSON from a browser has 20 where Python wrote 20.0."""
+
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _whole_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_whole_numbers(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class AssemblyDefinition:
     """What an assembly is: its name, the scene spec of its parts, beams and routes (no title, size or metadata), and
@@ -54,9 +66,10 @@ class AssemblyDefinition:
 
     @cached_property
     def digest(self) -> str:
-        """The first 16 hex characters of the SHA-256 of the record's canonical JSON (sorted keys, no spaces)."""
+        """The first 16 hex characters of the SHA-256 of the record's canonical JSON (sorted keys, no spaces, a whole
+        number written without a fraction, so a file that went through a browser keeps its key)."""
 
-        payload = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
+        payload = json.dumps(_whole_numbers(self.to_dict()), sort_keys=True, separators=(",", ":"), allow_nan=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     @classmethod
