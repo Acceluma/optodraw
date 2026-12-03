@@ -40,7 +40,8 @@ CABLE_COLOR = "#475569"
 CABLE_CLEAR = 2.0     # a cable keeps this far off a part
 CABLE_LEAD = 3.0      # and runs this far straight out of its port before it turns
 CABLE_ROOM = 25.0     # its grid reaches this far past the parts
-CABLE_CROSS = 30.0    # and it goes this many grid cells round before it crosses a cable or a fibre
+CABLE_CROSS = 50.0    # and it pays this many grid cells for each cell of a cable or a fibre that it crosses (a link and the free
+                      # track on each side are three cells): under the cost of a shared track, so a crossing is not at a bend
 
 
 def _on_chip(part) -> bool:

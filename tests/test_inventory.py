@@ -714,3 +714,27 @@ def test_a_link_has_room_between_two_shelves():
     assert controller.world_position.y > splitter.world_position.y + 10.0       # the splitter is on the next shelf
     fibre = scene.route((controller, "out"), (splitter, "in1"), kind="fiber")
     assert min(float(p.y) for p in fibre.points) > splitter.drawn_box()[1]
+
+    # a cable to a pin that a fibre closes in goes round the bench, not over the fibre: the bias pin of a modulator at
+    # the end of a shelf, whose output fibre turns down to the next shelf
+    # mutant: in routing give CABLE_CROSS the value 30: the supply's cable crosses the modulator's output fibre
+    kinds = ["Tunable Laser", "Polarization Controller", "Intensity Modulator", "EDFA", "Fiber Splitter",
+             "Polarization Controller", "Photodetector", "Oscilloscope", "DC Power Supply"]
+    bench = Inventory.load([{"code": f"F-{i}", "kind": kind, "name": kind} for i, kind in enumerate(kinds)])
+    scene = Scene.from_items(bench, [f"F-{i}" for i in range(len(kinds))])
+    _, laser, first, modulator, amplifier, splitter, second, detector, _, supply = scene.root.children
+    ends = [((laser, "out"), (first, "in")), ((first, "out"), (modulator, "in")), ((modulator, "out"), (amplifier, "in")),
+            ((amplifier, "out"), (splitter, "in1")), ((splitter, "out1"), (second, "in")),
+            ((second, "out"), (detector, "in"))]
+    fibres = [scene.route(a, b, kind="fiber", path_type="smooth") for a, b in ends]
+    cable = scene.route((supply, "out"), (modulator, "dc"), kind="electrical")
+
+    def runs(link):
+        points = [(float(point.x), float(point.y)) for point in link.points]
+        return list(zip(points, points[1:]))
+
+    def side(a, b, c) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    assert not any(side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+                   for a, b in runs(cable) for fibre in fibres for c, d in runs(fibre))

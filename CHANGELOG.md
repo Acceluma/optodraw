@@ -72,7 +72,8 @@ All notable changes to Optodraw are documented here.
   over a hole of the table (on the editor's grid), so a link starts on a grid point. A fibre between parts of a
   bench goes round the parts, as a cable does; it ran through its own part when its port faced away. A part's
   place holds its label, so a link has a free lane between two rows of parts. A cable or a fibre on a bench
-  goes a short way round before it crosses another. `scene.items()`,
+  goes round before it crosses another, also a long way: a cable to a pin that a fibre closes in goes round the
+  bench. `scene.items()`,
   `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
   ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
   a part with no item. `scene.refresh_items(inventory)` takes the list's changes, and gives a part with no look
@@ -111,6 +112,8 @@ All notable changes to Optodraw are documented here.
 
 ### Fixed
 
+- The editor shows no tooltip for the 3D view. The tooltip "3D preview" stayed for as long as the pointer was
+  over the view, and it lay over the buttons above the view.
 - A chip on a bench with a table under it stands on its die, and the die's carrier stands on the table top. The
   carrier stood inside the table and the chip floated above the die by the table's thickness.
 - `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a
