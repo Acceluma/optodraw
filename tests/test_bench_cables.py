@@ -78,3 +78,19 @@ def test_a_bench_cable_has_no_short_jog():
             same_way = ((b[0] - a[0]) * (d[0] - c[0]) > 0 and a[1] == b[1] and c[1] == d[1]
                         or (b[1] - a[1]) * (d[1] - c[1]) > 0 and a[0] == b[0] and c[0] == d[0])
             assert not (same_way and math.dist(b, c) < 3.0), (cable.end_port, p)
+
+
+@pytest.mark.parametrize("path_type", ["manhattan", "smooth"])
+def test_a_fibre_on_a_bench_goes_round_the_parts(path_type):
+    """A fibre left a port against its facing, ran back through its own part and through the part in its way."""
+
+    # mutant: in route_ports give only an electrical route the path round the parts: the fibre runs through all three
+    scene = optodraw.Scene(title="", width=200, height=110, platform="free_space")
+    first = scene.add(optodraw.PolarizationController(center=(70, 0)))
+    between = scene.add(optodraw.FiberAmplifier(center=(0, 0)))
+    last = scene.add(optodraw.AmplifiedPhotodetector(center=(-60, 0)))
+    fibre = scene.route((first, "out"), (last, "in"), kind="fiber", path_type=path_type)
+    points = [(float(p.x), float(p.y)) for p in fibre.points]
+    past_the_leads = [p for p in points if min(math.dist(p, points[0]), math.dist(p, points[-1])) > 6.0]
+    for part in (first, between, last):                     # a port is a little inside its part's drawn box
+        assert not _inside(past_the_leads, part.drawn_box()), part.component_type

@@ -60,6 +60,12 @@ def bench_cable(kind: str, start_component, end_component) -> bool:
     return kind == "electrical" and any(part is not None for part in ends) and not any(map(_on_chip, ends))
 
 
+def _laid_round_parts(kind: str, start_component, end_component) -> bool:
+    """A cable or a fibre between parts of a bench: a person lays it round the parts, not through them."""
+
+    return bench_cable("electrical" if kind == "fiber" else kind, start_component, end_component)
+
+
 def _on_bench(part) -> bool:
     """A part of the bench (an instrument, a laser, a modulator): a cable that reaches one runs round the parts. A wire
     between circuit parts keeps the compact route of a circuit drawing."""
@@ -99,7 +105,7 @@ def _cable_path(start: Port, end: Port, start_component, end_component) -> list[
     for node in root.walk():
         kind = getattr(node, "component_type", "")
         if isinstance(node, Route):
-            if bench_cable(node.kind, node.start_component, node.end_component) and len(node.points) >= 2:
+            if _laid_round_parts(node.kind, node.start_component, node.end_component) and len(node.points) >= 2:
                 cables.append([(float(p.x), float(p.y)) for p in node.points])
             continue
         if not kind or kind in _TRANSPARENT_TO_ROUTES or not hasattr(node, "drawn_box"):
@@ -1401,9 +1407,9 @@ def route_ports(
         route_width2 = None
     route_backend = "local"
     route_bend_radius = bend_radius
-    cabled = (_cable_path(start, end, start_part, end_part)
-              if cable and any(map(_on_bench, (start_part, end_part))) and steps is None
-              and path_type in {"manhattan", "L"} else None)
+    around = (_laid_round_parts(kind, start_part, end_part) and any(map(_on_bench, (start_part, end_part)))
+              and steps is None)
+    cabled = _cable_path(start, end, start_part, end_part) if around and path_type in {"manhattan", "L"} else None
     if cabled is not None:
         backbone = cabled
     elif _should_use_gdsfactory_backend(kind, path_type, steps, backend):
@@ -1446,6 +1452,14 @@ def route_ports(
             route_bend_radius,
         )
 
+    # A fibre on a bench keeps its S-bend where the way is clear. Through a part, its own or another, it goes round.
+    if around and kind == "fiber" and path_type == "smooth":
+        own = [box for box in map(_port_hull_box, (start_part, end_part)) if box]
+        if (_backbone_crosses_boxes(backbone, own)
+                or _backbone_crosses_boxes(backbone, _obstacle_boxes(start_part, end_part), clear_of_ends=0.0)):
+            cabled = _cable_path(start, end, start_part, end_part)
+            backbone = backbone if cabled is None else cabled
+
     # Routes must not run OVER the devices they connect (their port-hull boxes).
     boxes = []
     for comp in (start_part, end_part):
@@ -1477,7 +1491,7 @@ def route_ports(
     # as-is; but when "smooth" falls back to a manhattan/L backbone (perpendicular,
     # U-turn, or waypointed ports) it is polygonal and still needs its corners
     # rounded — otherwise the S-bend route type draws SHARP 90° corners.
-    pre_curved = path_type == "smooth" and len(backbone) > 8
+    pre_curved = path_type == "smooth" and len(backbone) > 8 and cabled is None
     route_points = backbone if pre_curved else (_rounded_path_points(backbone, route_bend_radius) if (use_smooth or path_type == "smooth") else backbone)
     if snapped and route_points:
         # The snap steered the approach, but the metal must still land on the

@@ -69,7 +69,8 @@ All notable changes to Optodraw are documented here.
   `Scene.from_items(inventory, codes)` puts the part of each item on a table. A part has a real size only when its
   item or its model gives one: with none, an instrument is its symbol and an item with no part is a small box, so
   a long list makes a compact figure. A long name is cut for the part's label. The first port of each part is
-  over a hole of the table (on the editor's grid), so a link starts on a grid point. `scene.items()`,
+  over a hole of the table (on the editor's grid), so a link starts on a grid point. A fibre between parts of a
+  bench goes round the parts, as a cable does; it ran through its own part when its port faced away. `scene.items()`,
   `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
   ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
   a part with no item. `scene.refresh_items(inventory)` takes the list's changes. The guide "Setups from items" has
