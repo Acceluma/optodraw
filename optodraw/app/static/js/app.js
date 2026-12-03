@@ -1721,6 +1721,20 @@ document.addEventListener("click", (e) => {
   if (!els.helpMenu.hidden && !e.target.closest("#help-control")) toggleHelpMenu(false);
 });
 
+// A menu hangs from one end of its button. When the button stands near an edge of the window (a narrow window wraps
+// the top bar), the open menu moves sideways until all of it is inside.
+function keepInWindow(menu) {
+  menu.style.translate = "";
+  if (menu.hidden) return;
+  const box = menu.getBoundingClientRect(), room = 8;
+  const shift = Math.max(room - box.left, 0) || Math.min(window.innerWidth - room - box.right, 0);
+  if (shift) menu.style.translate = `${shift}px 0`;
+}
+for (const menu of document.querySelectorAll(".route-menu")) {
+  new MutationObserver(() => keepInWindow(menu)).observe(menu, { attributes: true, attributeFilter: ["hidden"] });
+}
+window.addEventListener("resize", () => document.querySelectorAll(".route-menu:not([hidden])").forEach(keepInWindow));
+
 // Import a GDS layout as a GDSModel component (visible in 2D + 3D).
 document.getElementById("file-gds").addEventListener("change", (e) => {
   const file = e.target.files[0];

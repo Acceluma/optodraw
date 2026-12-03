@@ -528,6 +528,34 @@ def test_the_3d_view_has_no_tooltip_of_its_own(editor):
 
 
 @needs_chrome
+def test_a_menu_opens_inside_the_window(editor):
+    # the Help menu hangs from the right end of its button. In a narrow window the top bar wraps, the button stands
+    # at the left edge, and the menu ran out of the window. A menu that hangs from the left end did so on the right
+    # mutant: in app.js leave out the call of keepInWindow: the first menu starts left of the window
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait("!!document.getElementById('btn-help')")
+    inside = editor.js("""(async () => {
+      const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const within = (menu) => { const box = menu.getBoundingClientRect();
+        return box.width > 150 && box.left >= 0 && box.right <= window.innerWidth; };
+      const help = document.getElementById('help-control'), seen = [];
+      help.style.cssText = 'position: fixed; top: 4px; left: 4px';
+      const helpMenu = document.getElementById('help-menu');
+      for (let tries = 0; tries < 100 && helpMenu.hidden; tries++) {    // the page's code may still load
+        document.getElementById('btn-help').click();
+        await frame();
+      }
+      seen.push(within(helpMenu));
+      const menu = document.querySelector('.route-menu:not(.export-menu)');
+      menu.parentElement.style.cssText = 'position: fixed; top: 4px; right: 4px';
+      menu.hidden = false;
+      await frame();
+      seen.push(within(menu));
+      return seen; })()""")
+    assert inside == [True, True]
+
+
+@needs_chrome
 def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     """? opens the keyboard shortcuts panel, but not under the welcome screen. It holds a row for each row of
     shortcuts.js and no other, in the group of its view, with Cmd in place of Ctrl on a Mac. It fits a 920 x 600

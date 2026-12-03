@@ -114,6 +114,8 @@ All notable changes to Optodraw are documented here.
 
 - The editor shows no tooltip for the 3D view. The tooltip "3D preview" stayed for as long as the pointer was
   over the view, and it lay over the buttons above the view.
+- A menu of the editor's top bar opens inside the window. In a narrow window the Help button stands at the left
+  edge, and its menu ran out of the window.
 - A chip on a bench with a table under it stands on its die, and the die's carrier stands on the table top. The
   carrier stood inside the table and the chip floated above the die by the table's thickness.
 - `render_tikz(include_library=False)` leaves the symbol library out of the 2D export too, as it did for 1D, so a
