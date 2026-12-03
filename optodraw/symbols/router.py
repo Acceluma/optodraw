@@ -518,9 +518,9 @@ def _keeps_near(points, near, cell, width, reach) -> bool:
     return True
 
 
-def _astar(a, b, first, last, width, height, closed, used_h, used_v, near=None, opened=frozenset()):
+def _astar(a, b, first, last, width, height, closed, used_h, used_v, near=None, opened=frozenset(), cross=CROSS):
     """The cheapest grid path from cell ``a`` (leaving along ``first``) to ``b`` (arriving along ``last``).
-    Cells in ``opened`` are free although a symbol covers them."""
+    Cells in ``opened`` are free although a symbol covers them; ``cross`` is the cost of crossing another link."""
 
     def free(c):
         if not (0 <= c[0] < width and 0 <= c[1] < height):
@@ -566,7 +566,7 @@ def _astar(a, b, first, last, width, height, closed, used_h, used_v, near=None, 
             if along[k]:
                 extra += SHARE
             elif across[k]:
-                extra += CROSS
+                extra += cross
             if nxt == b and step != last:
                 extra += TURN
             if near is not None:

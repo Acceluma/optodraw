@@ -40,6 +40,7 @@ CABLE_COLOR = "#475569"
 CABLE_CLEAR = 2.0     # a cable keeps this far off a part
 CABLE_LEAD = 3.0      # and runs this far straight out of its port before it turns
 CABLE_ROOM = 25.0     # its grid reaches this far past the parts
+CABLE_CROSS = 30.0    # and it goes this many grid cells round before it crosses a cable or a fibre
 
 
 def _on_chip(part) -> bool:
@@ -183,11 +184,11 @@ def _cable_path(start: Port, end: Port, start_component, end_component) -> list[
                     if 0 <= x < width and 0 <= y < height:
                         used[y * width + x] = 1
     path = _astar(cell(*a_at), cell(*b_at), n1, (-n2[0], -n2[1]), width, height, closing([*boxes.values(), *labels]),
-                  used_h, used_v)
+                  used_h, used_v, cross=CABLE_CROSS)
     if path is None and labels:                             # over a label beats through an instrument: check_figure
         labels = []                                         # reports the label, and the author moves it
         path = _astar(cell(*a_at), cell(*b_at), n1, (-n2[0], -n2[1]), width, height, closing(boxes.values()),
-                      used_h, used_v)
+                      used_h, used_v, cross=CABLE_CROSS)
     if path is None:
         return None
     corners = [[origin[0] + cx * pitch, origin[1] + cy * pitch] for cx, cy in path[1:-1]]

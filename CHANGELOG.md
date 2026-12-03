@@ -71,7 +71,8 @@ All notable changes to Optodraw are documented here.
   a long list makes a compact figure. A long name is cut for the part's label. The first port of each part is
   over a hole of the table (on the editor's grid), so a link starts on a grid point. A fibre between parts of a
   bench goes round the parts, as a cable does; it ran through its own part when its port faced away. A part's
-  place holds its label, so a link has a free lane between two rows of parts. `scene.items()`,
+  place holds its label, so a link has a free lane between two rows of parts. A cable or a fibre on a bench
+  goes a short way round before it crosses another. `scene.items()`,
   `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
   ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
   a part with no item. `scene.refresh_items(inventory)` takes the list's changes. The guide "Setups from items" has

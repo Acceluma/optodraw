@@ -94,3 +94,20 @@ def test_a_fibre_on_a_bench_goes_round_the_parts(path_type):
     past_the_leads = [p for p in points if min(math.dist(p, points[0]), math.dist(p, points[-1])) > 6.0]
     for part in (first, between, last):                     # a port is a little inside its part's drawn box
         assert not _inside(past_the_leads, part.drawn_box()), part.component_type
+
+
+def test_a_cable_goes_a_short_way_round_before_it_crosses_a_fibre():
+    """A cable from a generator over a fibre to a scope under it ran straight across the fibre, with the way round
+    the detector three holes longer."""
+
+    # mutant: in _cable_path give the search the 1D price of a crossing: the cable crosses the fibre
+    scene = optodraw.Scene(title="", width=200, height=110, platform="free_space")
+    laser = scene.add(optodraw.Laser(center=(-25, 0), label="Laser"))
+    detector = scene.add(optodraw.AmplifiedPhotodetector(center=(10, 0), label="PD"))
+    generator = scene.add(optodraw.WaveformGenerator(center=(0, 30), label="Generator"))
+    scope = scene.add(optodraw.Oscilloscope(center=(0, -35), label="Scope"))
+    fibre = scene.route((laser, "out"), (detector, "in"), kind="fiber")
+    cable = scene.route((generator, "sync"), (scope, "ch1"), kind="electrical")
+    (x0, y), (x1, _) = ((float(p.x), float(p.y)) for p in (fibre.points[0], fibre.points[-1]))
+    runs = list(zip(cable.points, cable.points[1:]))
+    assert not any(min(a.x, b.x) < x1 and x0 < max(a.x, b.x) and min(a.y, b.y) < y < max(a.y, b.y) for a, b in runs)
