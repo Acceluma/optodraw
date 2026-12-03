@@ -188,6 +188,7 @@ _UNUSABLE = frozenset({"retired", "missing", "in_repair"})
 LABEL_LETTERS = 28   # a longer name is cut for its part's label, so the labels of a full bench stay apart
 LABEL_SIZE = 3.0     # the height of a 2D label's letters at the default font, in scene units
 CELL_GAP = 10.0      # the free space between two parts on the shelves of ``shelves``, in scene units (1 in)
+GRID = 10.0          # the editor's grid and the hole pitch of an imperial table, in scene units
 # A part with a real size this tall (mm) or taller stands on the back shelves of ``scene_from_items``.
 BACK_ROW_MM = 80.0   # on a bench the instruments stand behind the optics, and the 3D start view looks from the front
 # The shelf widths that ``scene_from_items`` tries with no table, as shares of its first width
@@ -700,8 +701,9 @@ def safe_id(code: str, taken: Container[str] = ()) -> str:
 _Box = tuple[float, float, float, float]
 
 
-def shelves(boxes: Iterable[_Box], left: float, top: float, width: float,
-            taken: Iterable[_Box] = ()) -> list[tuple[float, float]]:
+def shelves(boxes: Iterable[_Box], left: float, top: float, width: float, taken: Iterable[_Box] = (), *,
+            anchors: Iterable[tuple[float, float]] | None = None,
+            grid: tuple[float, float, float] = (0.0, 0.0, GRID)) -> list[tuple[float, float]]:
     """The layout of parts on shelves, the one rule of ``Scene.from_items`` and of the editor's Add items: the step
     ``(dx, dy)`` that takes each box ``(x0, y0, x1, y1)`` of ``boxes`` (a part's drawn box, y up) to its place, in the
     order given. The area runs from its top left ``(left, top)`` to the right over ``width`` and down with no end. The
@@ -709,35 +711,70 @@ def shelves(boxes: Iterable[_Box], left: float, top: float, width: float,
     that would pass the area's right edge starts a new shelf below: a shelf is as deep as its deepest part plus
     ``CELL_GAP``. A place that meets one of the boxes ``taken`` (what stands there already), or comes nearer to it than
     ``CELL_GAP``, is passed over: the part moves right past that box, then to a new shelf. A part wider than the area
-    stands alone on its shelf."""
+    stands alone on its shelf. With ``anchors``, a point of each box (``part_anchor``: a part's first port), the part
+    moves on, to the right and down by less than one pitch, until that point is on a point of ``grid`` =
+    (x, y, pitch): one point of the grid and its pitch (``table_grid``)."""
 
+    def onward(value: float, origin: float) -> float:          # how far ``value`` is before the next grid line
+        rest = (origin - value) % grid[2]
+        return 0.0 if grid[2] - rest < 1e-9 else rest
+
+    boxes = list(boxes)
+    points = list(anchors) if anchors is not None else [None] * len(boxes)
     busy = [tuple(float(v) for v in box) for box in taken]
     start, right = left + CELL_GAP / 2.0, left + width - CELL_GAP / 2.0
     x, y, depth, steps = start, top - CELL_GAP / 2.0, 0.0, []
-    for x0, y0, x1, y1 in boxes:
+    for (x0, y0, x1, y1), point in zip(boxes, points):
         w, d = x1 - x0, y1 - y0
+        first = start + (onward(point[0] + start - x0, grid[0]) if point else 0.0)     # its leftmost place on a shelf
         while True:
-            if x > start and x + w > right:                     # past the right edge: a new shelf
+            if point:
+                x += onward(point[0] + x - x0, grid[0])
+            drop = grid[2] - onward(point[1] + y - y1, grid[1]) if point else 0.0       # down to the grid line
+            drop = 0.0 if grid[2] - drop < 1e-9 else drop
+            if x > first + 1e-9 and x + w > right:              # past the right edge: a new shelf
                 x, y, depth = start, y - depth - CELL_GAP, 0.0
                 continue
             near = [b for b in busy if b[0] - CELL_GAP < x + w and x < b[2] + CELL_GAP
-                    and b[1] - CELL_GAP < y and y - d < b[3] + CELL_GAP]
+                    and b[1] - CELL_GAP < y - drop and y - drop - d < b[3] + CELL_GAP]
             if not near:
                 break
             x = max(b[2] for b in near) + CELL_GAP
-        steps.append((x - x0, y - y1))
-        x, depth = x + w + CELL_GAP, max(depth, d)
+        steps.append((x - x0, y - drop - y1))
+        x, depth = x + w + CELL_GAP, max(depth, d + drop)
     return steps
 
 
-def _back_first(boxes: list[_Box], back: list[bool], left: float, top: float,
-                width: float) -> list[tuple[float, float]]:
+def part_anchor(part: Component) -> tuple[float, float]:
+    """The point of ``part`` that the shelves put on the grid: its first port, or its middle when it has no port."""
+
+    port = next(iter(part.world_ports().values()), None)
+    at = port.center if port is not None else part.world_position
+    return (at.x, at.y)
+
+
+def table_grid(table: Component | None) -> tuple[float, float, float]:
+    """The grid of ``shelves`` on ``table``: one of its holes and their pitch, so a part's port stands over a hole.
+    With no table, a table with no holes or a turned table, it is the editor's grid: ``GRID`` from the origin."""
+
+    grid = getattr(table, "_hole_grid", None)
+    if grid is None or table.transform.rotation_deg.z % 360.0:
+        return (0.0, 0.0, GRID)
+    cols, rows, x, y, _ = grid()
+    if not cols or not rows:
+        return (0.0, 0.0, GRID)
+    return (table.world_position.x + x, table.world_position.y + y, table.hole_pitch)
+
+
+def _back_first(boxes: list[_Box], back: list[bool], left: float, top: float, width: float,
+                anchors: list[tuple[float, float]], grid: tuple[float, float, float]) -> list[tuple[float, float]]:
     """The steps of ``shelves`` for ``boxes``, in their order: the boxes that ``back`` marks on the back shelves, from
     ``top``, and the others on the shelves in front of them, each group in the order given."""
 
     steps: dict[int, tuple[float, float]] = {}
     for row in ([i for i, at_back in enumerate(back) if at_back], [i for i, at_back in enumerate(back) if not at_back]):
-        steps.update(zip(row, shelves([boxes[i] for i in row], left, top, width)))
+        steps.update(zip(row, shelves([boxes[i] for i in row], left, top, width,
+                                      anchors=[anchors[i] for i in row], grid=grid)))
         if row:                     # the next shelves start one gap in front of these
             top = min(boxes[i][1] + steps[i][1] for i in row) - CELL_GAP / 2.0
     return [steps[i] for i in range(len(boxes))]
@@ -771,15 +808,16 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         boxes.append((x0 - spare, y0, x1 + spare, y1))
     sizes_mm = [getattr(part, "size_mm", None) for part in parts]          # a Shape's size can have fewer values
     back = [size is not None and len(size) == 3 and size[2] >= BACK_ROW_MM for size in sizes_mm]
+    anchors, grid = [part_anchor(part) for part in parts], table_grid(table)
     if table is not None:
         x0, y0, x1, y1 = table.drawn_box()
-        steps = _back_first(boxes, back, x0, y1, x1 - x0)
+        steps = _back_first(boxes, back, x0, y1, x1 - x0, anchors, grid)
     elif parts:
         sizes = [(x1 - x0 + CELL_GAP, y1 - y0 + CELL_GAP) for x0, y0, x1, y1 in boxes]
         first = max(math.sqrt(1.5 * sum(w * d for w, d in sizes)), *(w for w, _ in sizes))
         best = None
         for share in _SHELF_SHARES:         # shelves leave room free, so the first width gives a deeper bench
-            tried = _back_first(boxes, back, 0.0, 0.0, first * share)
+            tried = _back_first(boxes, back, 0.0, 0.0, first * share, anchors, grid)
             placed = [(x0 + dx, y0 + dy, x1 + dx, y1 + dy) for (x0, y0, x1, y1), (dx, dy) in zip(boxes, tried)]
             box = (min(b[0] for b in placed), min(b[1] for b in placed),
                    max(b[2] for b in placed), max(b[3] for b in placed))
@@ -787,9 +825,13 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
             if best is None or miss < best[0]:
                 best = (miss, tried, box)
         _, steps, (x0, y0, x1, y1) = best
-        middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        # the table at the origin with a hole under each port: the parts move by whole steps of the grid, and the
+        # table has an odd number of holes each way, so that one is at its middle
+        middle = (round((x0 + x1) / 2.0 / GRID) * GRID, round((y0 + y1) / 2.0 / GRID) * GRID)
         steps = [(dx - middle[0], dy - middle[1]) for dx, dy in steps]
-        table = OpticalTable(length=x1 - x0 + CELL_GAP, width=y1 - y0 + CELL_GAP)
+        holes = [2 * math.ceil((max(high - at, at - low) + CELL_GAP / 2.0) / GRID - 1e-9) + 1
+                 for low, high, at in ((x0, x1, middle[0]), (y0, y1, middle[1]))]
+        table = OpticalTable(length=holes[0] * GRID, width=holes[1] * GRID)
     else:
         table, steps = OpticalTable(), []
     scene = Scene(title=title)

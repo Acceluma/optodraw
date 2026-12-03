@@ -421,11 +421,27 @@ def test_a_scene_from_items_holds_each_item_once_on_a_table():
     # table given; the scene keeps the order given; the made table is near 3 by 2
     # mutant: in scene_from_items lay out the parts in the order given: the oscilloscope stands in front of the laser
     # mutant: in scene_from_items keep the first shelf width: the made table is deeper than wide
+    # each part stands with its first port over a hole of the table (a part with no port: its middle), so a fibre or
+    # a beam between two parts runs along a row of holes, which the editor's grid shows; a made table has its holes
+    # on the editor's grid
+    # mutant: in shelves leave out the step to the grid: the ports stand between the holes
+    # mutant: in scene_from_items make the table as long as the parts need: its holes are off the editor's grid
     link = Inventory.load(LINK)
     codes = [row["code"] for row in LINK]
-    for given in (None, build_component("OpticalTable", length=400, width=300)):
+    for given in (None, build_component("OpticalTable", length=400, width=300),
+                  build_component("OpticalTable", center=(3, 4), length=450, width=350, holes="metric")):
         table, *parts = Scene.from_items(link, codes, table=given).root.children
         assert [part.item.code for part in parts] == codes
+        _, _, hole_x, hole_y, _ = table._hole_grid()
+        hole_x, hole_y = hole_x + table.world_position.x, hole_y + table.world_position.y
+        for part in parts:
+            port = next(iter(part.world_ports().values()), None)
+            at = port.center if port else part.world_position
+            off = [abs((v - hole + table.hole_pitch / 2) % table.hole_pitch - table.hole_pitch / 2)
+                   for v, hole in ((at.x, hole_x), (at.y, hole_y))]
+            assert max(off) < 1e-6, (part.item.code, off)
+        if given is None:
+            assert abs(hole_x % 10.0) < 1e-9 and abs(hole_y % 10.0) < 1e-9
         tall = [part.drawn_box() for part in parts[7:]]                           # the oscilloscope and the supply
         assert min(box[1] for box in tall) > max(part.drawn_box()[3] for part in parts[:7])
         if given is None:

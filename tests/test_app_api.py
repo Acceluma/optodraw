@@ -1287,6 +1287,10 @@ def test_adding_codes_puts_each_item_once(client: TestClient, tmp_path, monkeypa
     assert on(built["bench"].drawn_box(), [built[part_id].drawn_box() for part_id in answer["added"]])
     parts = [node for node in _session().scene().walk() if node.component_type not in ("OpticalTable", "Group")]
     assert len(parts) == 5 and apart([node.drawn_box() for node in parts])     # the lens and the grouped mirror too
+    # each new part has its first port over a hole of the bench (5 past each ten here), as Scene.from_items puts it
+    # mutant: in EditorSession.add_items give shelves no anchors: the ports stand between the holes
+    firsts = [next(iter(built[part_id].world_ports().values())).center for part_id in answer["added"]]
+    assert all(abs(at.x % 10 - 5) < 1e-6 and abs(at.y % 10 - 5) < 1e-6 for at in firsts)
 
     before = client.get("/api/scene").json()
     again = client.post("/api/inventory/add", json={"codes": codes}).json()
