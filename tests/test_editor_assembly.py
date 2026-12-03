@@ -508,6 +508,26 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
 
 
 @needs_chrome
+def test_the_3d_view_has_no_tooltip_of_its_own(editor):
+    # the frame of the 3D view has a title, its name for a screen reader. As a tooltip it stayed for as long as the
+    # pointer was over the view (a page gets no mouse event from inside a frame) and lay over the buttons above it
+    # mutant: in tooltip.js take the title of a frame as a tooltip again: "3D preview" shows over the view
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait("!!document.querySelector('.od-tip') && !!document.getElementById('view3d')")
+    shown = editor.js("""(async () => {
+      const tip = document.querySelector('.od-tip'), frame = document.getElementById('view3d'), seen = [];
+      for (const target of [frame, document.querySelector('[title]:not(iframe), [data-tip]:not(iframe)')]) {
+        for (const kind of ['mouseover', 'focusin']) target.dispatchEvent(new Event(kind, { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 400));
+        seen.push(!tip.hidden && tip.textContent !== '');
+        target.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      }
+      return [...seen, frame.title]; })()""")
+    assert shown == [False, True, "3D preview"]
+
+
+@needs_chrome
 def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     """? opens the keyboard shortcuts panel, but not under the welcome screen. It holds a row for each row of
     shortcuts.js and no other, in the group of its view, with Cmd in place of Ctrl on a Mac. It fits a 920 x 600

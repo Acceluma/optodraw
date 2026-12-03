@@ -57,8 +57,15 @@ export function initTooltips() {
     el.removeAttribute("title");
   }
 
+  // A frame's title is its name for a screen reader, not a hint: the page gets no mouse event from inside a frame,
+  // so a tooltip of a frame (the 3D view) stayed for as long as the pointer was in it, over the buttons above it.
+  const hinted = (target) => {
+    const el = target.closest("[title], [data-tip]");
+    return el && el.tagName !== "IFRAME" ? el : null;
+  };
+
   document.addEventListener("mouseover", (e) => {
-    const el = e.target.closest("[title], [data-tip]");
+    const el = hinted(e.target);
     if (!el || el === active) return;
     promoteTitle(el);
     if (el.disabled && el.getAttribute("data-tip-when-disabled") !== "true") {
@@ -74,7 +81,7 @@ export function initTooltips() {
     else if (!active) clearTimeout(timer);
   });
   document.addEventListener("focusin", (e) => {
-    const el = e.target.closest("[title], [data-tip]");
+    const el = hinted(e.target);
     if (!el) return;
     promoteTitle(el);
     clearTimeout(timer);
