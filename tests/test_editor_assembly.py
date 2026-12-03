@@ -420,6 +420,9 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     here = "document.querySelector('#inset-path .ip-here')"
     box = "document.querySelector('.od-modal[aria-label=\"Update My parts too?\"]')"
     back = "document.querySelector('#inset-path .ip-back').click()"
+    # Back asks only when the page's own undo history holds an edit, and the page takes an edit when the server's
+    # answer arrives: after the server has it, wait for the page too
+    undo_off = "document.getElementById('btn-undo').disabled"
 
     editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
     editor.wait("!!document.querySelector('#canvas [data-component-id=\"one\"]')")
@@ -433,6 +436,7 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     pick("mirror")
     press("Delete")
     _poll(editor, lambda spec: not has("mirror")(spec))
+    editor.wait(f"!{undo_off}")
     editor.js(back)
     editor.wait(f"!!{box}")
     editor.wait("document.activeElement && document.activeElement.textContent === 'Yes'")    # Yes is the default
@@ -445,9 +449,11 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
 
     editor.js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))")
     assert has("mirror")(_poll(editor, has("mirror")))                     # Undo: the port is back
+    editor.wait(undo_off)
     pick("laser")
     press("Delete")
     _poll(editor, lambda spec: not has("laser")(spec))
+    editor.wait(f"!{undo_off}")
     # New goes back to the page first, so it asks too. Cancel there is no error: no red line, no rejected promise,
     # and the page stays inside
     editor.js("window.__rejected = []; window.addEventListener('unhandledrejection', "
@@ -474,6 +480,7 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
     pick("lens")
     press("Delete")
     _poll(editor, lambda spec: not has("lens")(spec))
+    editor.wait(f"!{undo_off}")
     editor.js(back)
     editor.wait(f"!!{box}")
     editor.wait("document.activeElement && document.activeElement.textContent === 'Yes'")
