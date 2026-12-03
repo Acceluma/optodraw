@@ -290,13 +290,14 @@ class Inventory:
                 self.warnings.append(f"row {number}: {error}; the item has no size")
             if item.code in numbers:
                 raise InventoryError(f"code {item.code} is in rows {numbers[item.code]} and {number}")
+            kept = dict(row)
             for key, kinds, what in (("params", Mapping, "a record of the part's values"),
                                      ("ports", (list, tuple), 'a list of "name:kind" texts')):
-                if row.get(key) not in (None, "") and not isinstance(row[key], kinds):
-                    raise InventoryError(f"row {number}: {key} is {what}, not {row[key]!r}")
+                if kept.get(key) not in (None, "") and not isinstance(kept[key], kinds):
+                    self.warnings.append(f"row {number}: {key} is {what}, not {kept.pop(key)!r}; the item has no {key}")
             numbers[item.code] = number
             self._items[item.code] = item
-            self._rows[item.code] = dict(row)
+            self._rows[item.code] = kept
 
     @classmethod
     def load(cls, source: Any, models: Any = None, *, timeout: float = 10.0) -> Inventory:
@@ -305,11 +306,11 @@ class Inventory:
         http and https only). A URL whose path ends in ``.csv`` gives CSV, any other gives JSON. A record's keys are
         those of ``Item.from_dict``; the row keeps the others (in a CSV, see ``_csv_records``). A relative ``look`` of
         a list file is in the list's folder. A list from a URL names no file on this computer, so a ``look`` of it
-        that is not a URL is left out with one line in ``warnings``; a look that is a URL is not read either
-        (``part``). ``models`` is the path of the model map (``load_models``), read first. A row with no code, a code
+        that is not a URL and a ``source`` in its ``params`` (the file a part draws) are left out with one line in
+        ``warnings``; a look that is a URL is not read either (``part``). ``models`` is the path of the model map (``load_models``), read first. A row with no code, a code
         twice, a source or a model map that could not be read, or a fault in the map raises InventoryError; a size
-        that cannot be read gives the item no size and one line in ``warnings``. The ``source`` and the error texts
-        show a URL as ``shown_url`` does."""
+        that cannot be read gives the item no size and one line in ``warnings``, and so do ``params`` and ``ports`` of
+        the wrong form. The ``source`` and the error texts show a URL as ``shown_url`` does."""
 
         models = {} if models is None else load_models(models)
         if isinstance(source, (Mapping, list, tuple)):
@@ -341,6 +342,10 @@ class Inventory:
                                           f"{_look_path(look)!r} is not used")
             elif look and not url:
                 row["look"] = _in_folder(look, Path(name).expanduser().parent)
+            if url and "source" in (row.get("params") or {}):
+                row["params"] = {key: value for key, value in row["params"].items() if key != "source"}
+                inventory.warnings.append(f"item {code}: a list from a URL names no file on this computer, so its "
+                                          f"source is not used")
         return inventory
 
     def __getitem__(self, code: str) -> Item:
@@ -953,15 +958,25 @@ def refresh_scene_items(scene: Scene, inventory: Inventory) -> int:
     """Give each part of ``scene`` the item of its code as ``inventory`` has it now, and return the number of parts
     whose copy changed. A label that still shows the old item's name (or code) takes the new one. A ``size_mm`` takes
     the new item's size when it is still the size the old item gave it: the old item's size, or with none the size of
-    its model in ``inventory.models``, or no size at all. A part inside a use of an assembly keeps
-    its copy: the assembly's definition holds it. A code the list does not have stays as it is."""
+    its model in ``inventory.models``, or no size at all. A part with no look of its own takes the look of its model
+    in ``inventory.models`` (a file, not a URL), also when its item did not change. A part inside a use of an assembly
+    keeps its copy: the assembly's definition holds it. A code the list does not have stays as it is."""
+
+    from optodraw.hardware.vendor import as_vendor
 
     changed = 0
     for node in _outside_uses(scene.root):
         old = node.item
-        if old is None or old.code not in inventory or inventory[old.code] == old:
+        if old is None or old.code not in inventory:
             continue
         new = inventory[old.code]
+        look = inventory.models.get(new.model_number, {}).get("look")
+        if node.look is not None or not look or _is_url(_look_path(look)):
+            look = None
+        if new == old and look is None:
+            continue
+        if look is not None:
+            node.look = as_vendor(look)
         if node.label == item_label(old):
             node.label = item_label(new)
         size = getattr(node, "size_mm", None)

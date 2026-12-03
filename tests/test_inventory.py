@@ -280,6 +280,25 @@ def test_a_url_that_does_not_answer_gives_one_clear_error(monkeypatch):
     assert "secret" not in str(refused.value) and "reader" not in str(refused.value)
 
 
+def test_a_list_from_a_url_names_no_file_of_this_computer(monkeypatch, tmp_path):
+    # the list of a site cannot make optodraw read a file of the reader's computer: not as a look, not as the file a
+    # part draws (``source``)
+    # mutant: in Inventory.load keep the look of a URL list: the scene names the local file
+    # mutant: in Inventory.load keep the source of a URL list: the scene names the local file
+    import optodraw.inventory as module
+
+    local = tmp_path / "private.glb"
+    local.write_bytes(b"glTF")
+    rows = [{"code": "C-1", "name": "Chip", "part": "CustomModel", "params": {"source": str(local)}},
+            {"code": "M-1", "name": "Mount", "kind": "Mirror", "look": str(local)}]
+    monkeypatch.setattr(module, "_get", lambda url, timeout: json.dumps(rows).encode())
+    inventory = Inventory.load("https://site.example/items.json")
+    scene = Scene.from_items(inventory, ["C-1", "M-1"])
+    assert str(local) not in json.dumps(scene.to_spec())
+    assert [code for code in ("C-1", "M-1") for line in inventory.warnings
+            if code in line and "no file on this computer" in line] == ["C-1", "M-1"]
+
+
 def test_search_matches_every_word():
     assert [item.code for item in Inventory.load(ITEMS).search("acme 1x2")] == ["OPT-2"]
 
@@ -524,13 +543,12 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
         "AQ-1": {"part": "OSA"},
         "AM-3": {"part": "Mirror", "params": {"flip_horizontal": True, "beam_height": 30.0}},
     }), encoding="utf-8")
-    inventory = Inventory.load([{"code": "PS-1", "model_number": "AP-30", "kind": "DC Power Supply"},
-                                {"code": "PS-2", "model_number": "AP-30", "width_mm": 100, "depth_mm": 150,
-                                 "height_mm": 50},
-                                {"code": "OPT-5", "model_number": "AM-2", "kind": "Lens"},
-                                {"code": "OSA-1", "model_number": "AQ-1", "kind": "Optical Spectrum Analyzer"},
-                                {"code": "OPT-6", "model_number": "AM-3", "kind": "Mirror"}],
-                               models=folder / "models.json")
+    rows = [{"code": "PS-1", "model_number": "AP-30", "kind": "DC Power Supply"},
+            {"code": "PS-2", "model_number": "AP-30", "width_mm": 100, "depth_mm": 150, "height_mm": 50},
+            {"code": "OPT-5", "model_number": "AM-2", "kind": "Lens"},
+            {"code": "OSA-1", "model_number": "AQ-1", "kind": "Optical Spectrum Analyzer"},
+            {"code": "OPT-6", "model_number": "AM-3", "kind": "Mirror"}]
+    inventory = Inventory.load(rows, models=folder / "models.json")
     first, second, mirror, osa, flipped = (inventory.part(code) for code in ("PS-1", "PS-2", "OPT-5", "OSA-1", "OPT-6"))
     assert (first.component_type, first.size_mm, first.port_kinds) == (
         "Equipment", (110.0, 160.0, 260.0), {"out+": "electrical", "out-": "electrical"})
@@ -547,6 +565,12 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
     bench.add(flipped)
     assert scene_from_spec(bench.to_spec()).root.children[0].flip_horizontal is True
     assert inventory.warnings == []
+
+    # a scene from before the model had a look takes the look at its next refresh, though no item changed
+    # mutant: in refresh_scene_items pass a part whose item did not change: the supply keeps its box look
+    saved = Scene.from_items(Inventory.load(rows), ["PS-1", "OPT-5"])
+    assert saved.root.children[1].look is None and saved.refresh_items(inventory) == 1
+    assert saved.root.children[1].look.path == first.look.path and saved.refresh_items(inventory) == 0
 
 
 def test_the_model_map_names_a_parameter_the_part_does_not_have(tmp_path):
@@ -574,10 +598,17 @@ def test_the_model_map_names_a_parameter_the_part_does_not_have(tmp_path):
     lens = inventory.part("L-1")
     assert (lens.component_type, lens.focal_length) == ("Lens", 50.0)
     assert len(inventory.warnings) == 1 and "L-1" in inventory.warnings[0] and "'diameter'" in inventory.warnings[0]
+    # nor can params or ports of the wrong form: the item is in the list without them, with one warning each
+    # mutant: in Inventory raise for params that are no record: one row of a site stops the whole list
+    inventory = Inventory.load([ITEMS[0], {"code": "L-2", "kind": "Lens", "params": "f=50", "ports": "out:optical"}])
+    assert inventory.part("L-2").component_type == "Lens" and ITEMS[0]["code"] in inventory
+    assert [line.split(" is ")[0] for line in inventory.warnings] == ["row 2: params", "row 2: ports"]
 
 
-SIZED = ["Computer", "Oscilloscope", "SMU", "FPGABoard", "OSA", "OpticalPowerMeter", "WaveformGenerator",
-         "LaserDriver", "DAQ", "VNA", "LockInAmplifier", "VacuumPump", "RFSpectrumAnalyzer"]
+SIZED = {"Computer": "Computer", "Oscilloscope": "Oscilloscope", "SMU": "SMU", "FPGABoard": "FPGA Board", "OSA": "OSA",
+         "OpticalPowerMeter": "Optical Power Meter", "WaveformGenerator": "Waveform Generator",
+         "LaserDriver": "Laser Driver", "DAQ": "DAQ", "VNA": "VNA", "LockInAmplifier": "Lock-in amplifier",
+         "VacuumPump": "Vacuum Pump", "RFSpectrumAnalyzer": "RF spectrum analyser"}       # the words on each plan
 
 
 @pytest.mark.parametrize("name", SIZED)
@@ -627,8 +658,7 @@ def test_an_instrument_takes_its_real_size_and_its_ports_follow(name):
     plan, text, *marks = drawing = sized.geometry_2d()["children"]
     assert [node["type"] for node in drawing] == ["rect", "text", *["circle"] * len(sized.ports())]
     assert (plan["w"], plan["h"]) == pytest.approx((size[0] / 2.54, size[1] / 2.54))
-    shown = {"Oscilloscope": "Oscilloscope", "FPGABoard": "FPGA Board", "RFSpectrumAnalyzer": "RF spectrum analyser"}
-    assert text["text"] != "" and text["text"] == shown.get(name, text["text"])
+    assert text["text"] == SIZED[name]
     x0, y0, x1, y1 = _bounds_from_geometry(sized.geometry_2d())
     for port, mark in zip(sized.ports().values(), marks):
         nearest = (min(max(port.center.x, x0), x1), min(max(port.center.y, y0), y1))

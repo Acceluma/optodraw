@@ -75,8 +75,10 @@ All notable changes to Optodraw are documented here.
   goes a short way round before it crosses another. `scene.items()`,
   `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
   ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
-  a part with no item. `scene.refresh_items(inventory)` takes the list's changes. The guide "Setups from items" has
-  the steps.
+  a part with no item. `scene.refresh_items(inventory)` takes the list's changes, and gives a part with no look
+  of its own the look of its model. A list from a URL names no file on the reader's computer: a `look` path and a
+  part's `source` file in such a list are left out, with a warning. A row whose `params` or `ports` have the wrong
+  form stays in the list without them, with a warning. The guide "Setups from items" has the steps.
 - `Equipment` is an item that optodraw has no part for: a box of its real size (`size_mm`, width, depth and height
   in mm) with named ports such as `"in:fiber"`. Thirteen instrument parts (`Oscilloscope`, `OSA`, `SMU`, `VNA`,
   `Computer` and eight more) take `size_mm` too: the part is drawn at that size in 2D and 3D, and its ports move
