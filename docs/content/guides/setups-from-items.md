@@ -22,9 +22,9 @@ inventory = Inventory.load("items.csv")         # or a .json file, or an http(s)
 scene = Scene.from_items(inventory, ["OPT-1", "OPT-2", "OPT-5"])
 ```
 
-`Scene.from_items` puts one part per code on a table and connects nothing. The `kind` picks the part: "EDFA"
-gives a `FiberAmplifier`. An item with no part of its own is an `Equipment`, a box of the item's size with the
-row's `ports`, such as `"in:fiber"`. Every part takes `item=`. The example
+`Scene.from_items` puts one part per code on a table and connects nothing. A vendor `model_number` (`SM1L10`)
+gives that vendor part. Otherwise the `kind` picks: "EDFA" gives a `FiberAmplifier`. Any other item is an `Equipment`, a box with the row's size and `ports`, such as
+`"in:fiber"`. Every part takes `item=`. The example
 `docs/examples/setups-from-items/01-setup.py` adds a fibre and a beam.
 
 ## What the scene gives back
