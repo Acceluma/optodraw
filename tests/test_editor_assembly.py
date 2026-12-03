@@ -511,7 +511,8 @@ def test_open_and_back_in_the_editor(editor, tmp_path, monkeypatch):
 def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     """? opens the keyboard shortcuts panel, but not under the welcome screen. It holds a row for each row of
     shortcuts.js and no other, in the group of its view, with Cmd in place of Ctrl on a Mac. It fits a 920 x 600
-    window, and the same window at 200 percent zoom, with its list scrolling inside it. Esc closes it. The Help menu and
+    window, and the same window at 200 percent zoom, with its list scrolling inside it. Esc closes it. In a frame of
+    730 x 590 on a site, the top bar wraps and cuts no button, and Scene settings fits and scrolls. The Help menu and
     the command palette open it too. With the 3D view holding the keyboard, ?, Ctrl/Cmd+K, Ctrl/Cmd+A and the arrow
     keys still reach the editor."""
 
@@ -521,6 +522,8 @@ def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     # mutant: in app.css leave out the max-height of .shortcuts-modal: at 920 x 600 the card runs past the window
     # mutant: in shortcuts.js show Ctrl on every system: on a Mac the rows differ
     # mutant: in shortcutsMayOpen (app.js) leave out the welcome screen: the panel opens under it
+    # mutant: in app.css leave out flex-wrap of .tb-row: in a narrow frame the view buttons are past the right edge
+    # mutant: in app.css leave out the max-height of .od-modal: Scene settings runs past the top and the bottom
     # mutant: in editor_bridge.js pass Ctrl/Cmd+K, or ? and the arrow keys, no more: from the 3D view no panel or
     # command palette opens, and nothing moves
     editor.api("POST", "/api/scene", {"spec": _bench().to_spec(), "whole": True})
@@ -581,6 +584,26 @@ def test_the_shortcuts_panel_lists_the_keys_the_editor_handles(editor):
     editor.wait(f"{panel}.contains(document.activeElement)")                  # the box focuses its Close button
     editor.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
     assert editor.js(f"!{panel}")
+
+    try:                                    # the editor in a frame of a site page: narrower than its top bar is long
+        editor.pipe.call("Emulation.setDeviceMetricsOverride",
+                         {"width": 730, "height": 590, "deviceScaleFactor": 1, "mobile": False}, editor.session)
+        editor.wait("innerWidth === 730 && innerHeight === 590")
+        cut = editor.js("[...document.querySelectorAll('.topbar button')].filter((b) => b.offsetParent && "
+                        "(b.getBoundingClientRect().right > innerWidth || b.getBoundingClientRect().left < 0))"
+                        ".map((b) => b.id || b.textContent.trim())")
+        assert cut == [] and editor.js("document.documentElement.scrollWidth") <= 730
+        editor.js("document.getElementById('btn-scene').click()")
+        seen = editor.wait("""(() => { const card = document.querySelector('.od-modal'); if (!card) return null;
+          card.getAnimations().forEach((a) => a.finish());
+          const r = card.getBoundingClientRect(), body = card.querySelector('.od-modal-body');
+          return { box: [r.left, r.top, r.right, r.bottom], scrolls: body.scrollHeight > body.clientHeight }; })()""")
+        left, top, right, bottom = seen["box"]
+        assert left >= 0 and top >= 0 and right <= 730 and bottom <= 590 and seen["scrolls"], seen
+        editor.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+        editor.wait("!document.querySelector('.od-modal')")
+    finally:
+        editor.pipe.call("Emulation.clearDeviceMetricsOverride", {}, editor.session)
 
     editor.js("document.getElementById('btn-help').click()")
     editor.js("[...document.querySelectorAll('#help-menu .route-menu-item')]"
