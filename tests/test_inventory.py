@@ -540,7 +540,8 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
     # no size in the list: an instrument is its symbol, and an item with no part is a small box, never a made-up size
     # mutant: in KINDS give the OSA row a size again: an instrument with no size in the list fills the bench
     assert (osa.component_type, osa.size_mm) == ("OSA", None)
-    assert max(Inventory.load([{"code": "X-1", "kind": "Clamp"}]).part("X-1").size_mm) <= 100.0
+    box, symbol = Inventory.load([{"code": "X-1", "kind": "Clamp"}]).part("X-1").drawn_box(), osa.drawn_box()
+    assert box[2] - box[0] <= symbol[2] - symbol[0] and box[3] - box[1] <= symbol[3] - symbol[1]   # under a symbol
     assert (flipped.flip_horizontal, flipped.beam_height) == (True, 30.0)       # as the scene file keeps them
     bench = Scene(title="t")                                # and a flip of a bench part is there after a save and a load
     bench.add(flipped)
