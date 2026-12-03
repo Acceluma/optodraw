@@ -80,10 +80,18 @@ All notable changes to Optodraw are documented here.
   part's `source` file in such a list are left out, with a warning. A row whose `params` or `ports` have the wrong
   form stays in the list without them, with a warning. The guide "Setups from items" has the steps.
 - `Equipment` is an item that optodraw has no part for: a box of its real size (`size_mm`, width, depth and height
-  in mm) with named ports such as `"in:fiber"`. Thirteen instrument parts (`Oscilloscope`, `OSA`, `SMU`, `VNA`,
-  `Computer` and eight more) take `size_mm` too: the part is drawn at that size in 2D and 3D, and its ports move
+  in mm) with named ports such as `"in:fiber"`. Fourteen instrument parts (`Oscilloscope`, `OSA`, `SMU`, `VNA`,
+  `Computer` and nine more) take `size_mm` too: the part is drawn at that size in 2D and 3D, and its ports move
   with it. A model map, the JSON file of `load_models` or `Inventory.load(..., models=...)`, gives every unit of a
   model number one part, size, ports and 3D look.
+- Two bench parts that setups from items need. `DCPowerSupply` is a bench DC supply with a plus jack (`out`) and a
+  minus jack (`gnd`). `FiberModulator` is a fibre-coupled electro-optic modulator: an intensity modulator (a
+  Mach-Zehnder) with an RF drive and a DC bias, or with `modulation="phase"` a phase modulator. Each has a 1D
+  symbol, a 2D drawing and a 3D look, and the modulator follows its drive voltage in the animation. An item of
+  the kind "DC Power Supply", "Intensity Modulator", "Phase Modulator" or "LED" takes its part.
+- An item whose model number is a vendor part of optodraw (a lens tube `SM1L10`, a cage plate `CP33/M`) is that
+  vendor part at its true size, whatever its kind says (`optodraw.inventory.vendor_part`). A part that the row or
+  the model map names wins.
 - Items in the editor. With `OPTODRAW_INVENTORY` set to a list, the palette has an Inventory group: a search finds
   an item by its code, name, manufacturer, model number or kind, and a click adds its part, or selects the part once
   it is placed. Add items takes pasted codes and names the unknown ones. The inspector's Item section shows a part's

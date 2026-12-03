@@ -31,6 +31,7 @@ from optodraw.components.optics import (
 	FiberCollimator,
 	PolarizationController,
 	FiberAmplifier,
+	FiberModulator,
 	FiberCirculator,
 	FiberCoupler,
 	FiberSpool,
@@ -77,7 +78,7 @@ from optodraw.components.optics import (
 	Monochromator,
 )
 from optodraw.components.devices import Laser, Lamp, Camera, Photodiode, Spectrometer, FiberLaser, AmplifiedPhotodetector, PMT, SNSPD, PhotonCounter, QuadrantPhotodiode
-from optodraw.components.instruments import Computer, Oscilloscope, SMU, FPGABoard, OSA, OpticalPowerMeter, WaveformGenerator, LaserDriver, DAQ, VNA, VacuumPump, CoincidenceCounter, LockInAmplifier
+from optodraw.components.instruments import Computer, Oscilloscope, SMU, FPGABoard, OSA, OpticalPowerMeter, WaveformGenerator, LaserDriver, DCPowerSupply, DAQ, VNA, VacuumPump, CoincidenceCounter, LockInAmplifier
 from optodraw.components.samples import Sample, Cryostat
 from optodraw.components.misc import Grid, Block, Bracket, Callout, DashedLink, Glyph, Note, Razor, Region, SectionMark
 from optodraw.components.onchip import (

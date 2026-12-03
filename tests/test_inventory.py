@@ -305,7 +305,8 @@ def test_search_matches_every_word():
 
 @pytest.mark.parametrize("kind, part_type", [
     ("Mirror", "Mirror"), ("EDFA", "FiberAmplifier"), ("Fiber Splitter", "FiberCoupler"),
-    ("DC Power Supply", "Equipment"),
+    ("DC Power Supply", "DCPowerSupply"), ("Intensity Modulator", "FiberModulator"), ("Phase modulator", "FiberModulator"), ("LED", "Lamp"),
+    ("Projector", "Equipment"), ("Power Supply Cable", "Equipment"),
     # a holder is not the optic or instrument it names; the British and the two-word spellings are one kind
     ("Mirror Mount", "KinematicMount"), ("Lens Tube", "LensTube"), ("Oscilloscope Probe", "Equipment"),
     ("Beam Splitter", "BeamSplitter"), ("Half-Wave Plate", "WavePlate"), ("Fibre Amplifier", "FiberAmplifier"),
@@ -317,11 +318,28 @@ def test_an_item_becomes_the_part_of_its_kind(kind, part_type):
     assert inventory.warnings == []
 
 
+def test_a_model_number_that_optodraw_knows_gives_the_vendor_part():
+    # an item whose model number is a vendor part of optodraw is that part, at its true size, whatever its kind says;
+    # the metric version of a part ("/M") has the drawing of the part; a part that the row names wins
+    # mutant: in Inventory.part leave out the vendor match: the lens tube is the box of its kind
+    inventory = Inventory.load([{"code": "T-1", "kind": "Holder", "model_number": "sm1l10"},
+                                {"code": "T-2", "kind": "Cage Plate", "model_number": "CP33/M"},
+                                {"code": "T-3", "kind": "Lens", "model_number": "SM1L10", "part": "Lens"},
+                                {"code": "T-4", "kind": "Lens", "model_number": "XX-1"}])
+    parts = [inventory.part(code) for code in ("T-1", "T-2", "T-3", "T-4")]
+    assert [(part.component_type, getattr(part, "part", None)) for part in parts] == [
+        ("CatalogLensTube", "SM1L10"), ("CatalogCageMount", "CP33"), ("Lens", None), ("Lens", None)]
+    assert inventory.warnings == []
+
+
 def test_an_item_with_a_size_and_no_part_is_a_box_of_that_size():
-    inventory = Inventory.load([{"code": "PS-1", "kind": "DC Power Supply", "width_mm": 110, "depth_mm": 160,
+    inventory = Inventory.load([{"code": "PS-1", "kind": "Projector", "width_mm": 110, "depth_mm": 160,
+                                 "height_mm": 260},
+                                {"code": "PS-2", "kind": "DC Power Supply", "width_mm": 110, "depth_mm": 160,
                                  "height_mm": 260}])
-    part = inventory.part("PS-1")
+    part, supply = inventory.part("PS-1"), inventory.part("PS-2")
     assert (part.component_type, part.size_mm, part.label) == ("Equipment", (110.0, 160.0, 260.0), "PS-1")
+    assert (supply.component_type, supply.size_mm) == ("DCPowerSupply", (110.0, 160.0, 260.0))   # its own part
 
     # a fibre amplifier is a symbol with its two leads: with a real size it is a box of that size with the same ports
     inventory = Inventory.load([{"code": "FA-1", "kind": "EDFA"},
@@ -608,7 +626,8 @@ def test_the_model_map_names_a_parameter_the_part_does_not_have(tmp_path):
 SIZED = {"Computer": "Computer", "Oscilloscope": "Oscilloscope", "SMU": "SMU", "FPGABoard": "FPGA Board", "OSA": "OSA",
          "OpticalPowerMeter": "Optical Power Meter", "WaveformGenerator": "Waveform Generator",
          "LaserDriver": "Laser Driver", "DAQ": "DAQ", "VNA": "VNA", "LockInAmplifier": "Lock-in amplifier",
-         "VacuumPump": "Vacuum Pump", "RFSpectrumAnalyzer": "RF spectrum analyser"}       # the words on each plan
+         "VacuumPump": "Vacuum Pump", "RFSpectrumAnalyzer": "RF spectrum analyser",
+         "DCPowerSupply": "DC Power Supply"}                                               # the words on each plan
 
 
 @pytest.mark.parametrize("name", SIZED)

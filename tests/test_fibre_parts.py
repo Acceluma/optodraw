@@ -11,6 +11,7 @@ FIBRE_PARTS = {
     "FiberAmplifier": {"in", "out"},
     "FiberCirculator": {"p1", "p2", "p3"},
     "FiberCoupler": {"in1", "in2", "out1", "out2"},
+    "FiberModulator": {"in", "out", "rf", "dc"},
     "FiberSpool": {"in", "out"},
     "FiberSwitch": {"in", "o1", "o2", "o3", "o4"},
     "VariableAttenuator": {"in", "out"},
@@ -53,8 +54,43 @@ def test_the_switch_arm_points_at_the_output_the_light_takes():
     assert not any("state=" in tikz for tikz in drawings(1))            # the default draws the prebuilt symbol
 
 
+def test_a_fibre_modulator_has_its_drive_ports_and_follows_its_drive():
+    # an intensity modulator (a Mach-Zehnder in a fibre package) takes an RF drive and a DC bias; a phase modulator
+    # has no bias. Its ports stand on one 10-unit grid, so with one port on a grid point every link starts on one.
+    from optodraw.animation_engine import spectrum
+    from optodraw.animation_engine.inputs import InputSignal
+
+    mzm, phase = optodraw.FiberModulator(half_wave_voltage_v=4.0), optodraw.FiberModulator(center=(0, 40), modulation="phase")
+    assert {name: port.kind for name, port in mzm.ports().items()} == {
+        "in": "fiber", "out": "fiber", "rf": "electrical", "dc": "electrical"}
+    assert set(phase.ports()) == {"in", "out", "rf"}
+    first = mzm.ports()["in"].center
+    assert all((port.center.x - first.x) % 10.0 == 0.0 and (port.center.y - first.y) % 10.0 == 0.0
+               for port in mzm.ports().values())
+    with pytest.raises(ValueError):
+        optodraw.FiberModulator(modulation="amplitude")
+
+    scene = optodraw.Scene(width=100, height=120, platform="free_space")
+    scene.add(mzm)
+    scene.add(phase)
+    assert "od fibermod" in scene.render_tikz(view="1d")              # its own symbol, not a labelled box
+    scene.render_tikz(strict=True)                                      # the 2D view draws in TikZ, no fallback
+    light = [InputSignal("port:fibermodulator1:in"), InputSignal("port:fibermodulator2:in")]
+
+    def out(drive: float) -> tuple[float, float]:
+        params = {"drive:fibermodulator1": drive, "drive:fibermodulator2": drive}
+        power = spectrum(scene, start_nm=1550, stop_nm=1550, points=1, inputs=light, params=params).power
+        return power["fibermodulator1:out"][0], power["fibermodulator2:out"][0]
+
+    # mutant: in the FiberModulator behaviour leave out the drive: the light stays on at the half-wave voltage
+    assert out(0.0) == pytest.approx((1.0, 1.0))
+    assert out(2.0) == pytest.approx((0.5, 1.0))        # half of the half-wave voltage: the half-power point
+    assert out(4.0) == pytest.approx((0.0, 1.0), abs=1e-9)             # a phase modulator keeps its power
+
+
 # ---------------------------------------------------------------- 3D: fibre parts lie on the table
-FIBRE_3D = ["FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberSpool", "FiberSwitch", "VariableAttenuator",
+FIBRE_3D = ["FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberModulator", "FiberSpool", "FiberSwitch",
+            "VariableAttenuator",
             "PolarizationController", "SNSPD"]
 
 

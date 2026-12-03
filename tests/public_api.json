@@ -614,6 +614,11 @@
     "pad_size",
     "tooth_count"
   ],
+  "DCPowerSupply": [
+    "center",
+    "angle",
+    "size_mm"
+  ],
   "DMD": [
     "center",
     "angle",
@@ -855,6 +860,14 @@
     "probe_length",
     "probe_diameter",
     "fiber_diameter"
+  ],
+  "FiberModulator": [
+    "center",
+    "angle",
+    "length",
+    "modulation",
+    "half_wave_voltage_v",
+    "bandwidth_ghz"
   ],
   "FiberPort": [
     "center",

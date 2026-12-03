@@ -82,6 +82,16 @@ class Amplifier(TwoPort):
         return 10 ** (float(getattr(part, "gain_db", 20.0)) / 20.0)
 
 
+@register("FiberModulator")
+class FibreModulator(TwoPort):
+    """A drive of ``drive:<sid>`` volts gives the phase pi V / ``half_wave_voltage_v``: a phase modulator adds it, and
+    an intensity modulator (a Mach-Zehnder) has it between its arms, so its power is cos^2 of half of it."""
+
+    def amplitude(self, part, sid, wavelength_nm, params):
+        phase = math.pi * float(params.get(f"drive:{sid}", 0.0)) / float(part.half_wave_voltage_v)
+        return cmath.exp(1j * phase) if part.modulation == "phase" else math.cos(phase / 2.0)
+
+
 @register("FiberSpool")
 class Spool(TwoPort):
     """The drawing is a coil; the light runs ``fiber_length_km`` of fibre."""

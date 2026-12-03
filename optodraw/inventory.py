@@ -143,6 +143,11 @@ KINDS: dict[str, tuple[str, dict[str, Any]]] = {
     "laser": ("Laser", {}),
     "tunable laser": ("Laser", {}),
     "laser driver": ("LaserDriver", {}),
+    "dc power supply": ("DCPowerSupply", {}),
+    "power supply": ("DCPowerSupply", {}),
+    "intensity modulator": ("FiberModulator", {}),
+    "phase modulator": ("FiberModulator", {"modulation": "phase"}),
+    "led": ("Lamp", {}),
     "edfa": ("FiberAmplifier", {}),
     "fiber amplifier": ("FiberAmplifier", {}),
     "fiber splitter": ("FiberCoupler", {}),
@@ -219,12 +224,28 @@ def kind_for(text: str) -> str | None:
     return next((row for row in rows if re.search(rf"\b{re.escape(row)}\b", plain)), None)
 
 
+def vendor_part(model_number: str) -> tuple[str, dict[str, Any]] | None:
+    """The vendor part of optodraw (``optodraw.components.vendor``) with the part number ``model_number``, as its type
+    and its values, or None. Upper and lower case are one. A number that ends in "/M" (the metric version of a
+    part) takes the part with no "/M" when optodraw has only that one: the two have one drawing."""
+
+    from optodraw.components.vendor import FAMILIES
+
+    wanted = str(model_number).strip().upper()
+    for number in (wanted, wanted.removesuffix("/M")) if wanted else ():
+        for family in FAMILIES:
+            found = next((part for part in family.TABLE if str(part).upper() == number), None)
+            if found is not None:
+                return family.component_type, {"part": found}
+    return None
+
+
 # A part that is a box on the bench but is drawn as a symbol: a source, a detector or a camera (the registry category
 # ``BOX_CATEGORY``), or a symbol with its leads (``BOXED``). An item of it with a real size is an Equipment of that
 # size with the symbol's ports (``Inventory.part``), so the bench is at true scale. A vendor part (a type whose name
 # starts with "Catalog") has its own true look and stays itself, as an optic does.
 BOX_CATEGORY = "devices"
-BOXED = frozenset({"FiberAmplifier", "CoincidenceCounter"})
+BOXED = frozenset({"FiberAmplifier", "FiberModulator", "CoincidenceCounter"})
 
 # Values that the scene file keeps for every part and that a constructor may not take: a model or a row may give them in
 # ``params``, and ``Inventory.part`` sets them after the part is made.
@@ -382,8 +403,9 @@ class Inventory:
 
     def part(self, code: str, **params: Any) -> Component:
         """The part for the item ``code``, with the item as its ``item`` and its name (or its code) as its label
-        (``item_label``). Its type is the first of the row's ``part``, the ``part`` of its model in ``models``, the type
-        of its kind in ``KINDS``, and ``Equipment``, so no item is refused. A type that optodraw does not have (a part
+        (``item_label``). Its type is the first of the row's ``part``, the ``part`` of its model in ``models``, the
+        vendor part of optodraw that has its model number (``vendor_part``), the type of its kind in ``KINDS``, and
+        ``Equipment``, so no item is refused. A type that optodraw does not have (a part
         of another optodraw line, or a ``user:`` part, as no part library is at hand here) or that is not a part
         (``NON_PART_TYPES``: a link, a mark, the grid, a group) gives an Equipment and one line in ``warnings``; so does
         a part that cannot be made from the row's values, as one row never stops a setup. The values are the kind's
@@ -406,8 +428,10 @@ class Inventory:
         model = self.models.get(item.model_number, {})
         kind = kind_for(item.kind)
         kind_name, kind_values = KINDS[kind] if kind else ("Equipment", {})
-        name = row.get("part") or model.get("part") or kind_name
-        values = dict(kind_values) if name == kind_name else {}
+        name = row.get("part") or model.get("part")
+        vendor = None if name else vendor_part(item.model_number)
+        name = name or (vendor[0] if vendor else kind_name)
+        values = dict(vendor[1]) if vendor else dict(kind_values) if name == kind_name else {}
         size, ports = item.size_mm or model.get("size_mm"), row.get("ports") or model.get("ports")
         spec, _ = _part_row(name, {})
         no_size = False

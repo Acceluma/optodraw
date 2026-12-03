@@ -370,6 +370,84 @@ class FiberAmplifier(Component):
         return _optical_metadata("fiber_amplifier", gain_db=self.gain_db, doping=self.doping)
 
 
+class FiberModulator(Component):
+    """Fibre-coupled electro-optic modulator in its package: fibre in, fibre out, the RF drive at ``rf`` and, for an
+    intensity modulator (a Mach-Zehnder, ``modulation="intensity"``), the DC bias at ``dc``. A phase modulator
+    (``modulation="phase"``) is one guide under its electrode and has no bias."""
+
+    component_type = "FiberModulator"
+    lies_on_table = True
+
+    def __init__(self, center=(0, 0), angle=0, length=40.0, modulation="intensity", half_wave_voltage_v=5.0,
+                 bandwidth_ghz=10.0, **kwargs):
+        if modulation not in ("intensity", "phase"):
+            raise ValueError(f'modulation is "intensity" or "phase", not {modulation!r}')
+        self.length = float(length)
+        self.modulation = modulation
+        self.half_wave_voltage_v = float(half_wave_voltage_v)
+        self.bandwidth_ghz = float(bandwidth_ghz)
+        _set_common_free_space_fields(self, center, angle, kwargs, color=_HOUSING, opacity=1.0, material_preset="plastic")
+
+    def _drives(self) -> dict[str, float]:
+        """The x of each electrical port: with the default length the ports are 10 units (one grid step) apart."""
+
+        quarter = self.length / 4.0
+        return {"rf": -quarter, "dc": quarter} if self.modulation == "intensity" else {"rf": -quarter}
+
+    def ports(self) -> dict[str, Port]:
+        half = self.length / 2.0
+        ports = {"in": _fibre_port("in", -half, 0.0, 180.0), "out": _fibre_port("out", half, 0.0, 0.0)}
+        for name, x in self._drives().items():
+            ports[name] = Port(name, Vec3(x, -self.length / 4.0, 0.0), orientation_deg=270.0, width=0.9,
+                               kind="electrical")
+        return ports
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(length=self.length, modulation=self.modulation, half_wave_voltage_v=self.half_wave_voltage_v,
+                    bandwidth_ghz=self.bandwidth_ghz)
+        return data
+
+    def geometry_2d(self) -> dict[str, Any]:
+        s, half = self.length / 1.6, self.length / 2.0     # units per symbol cm
+        ink = {"stroke": "#475569", "stroke_width": 0.3}
+        if self.modulation == "intensity":                 # the two arms of the interferometer
+            guide = [{"type": "polyline", "points": [(-0.4 * s, 0.0), (-0.28 * s, 0.0), (-0.2 * s, y * s), (0.2 * s, y * s),
+                                                     (0.28 * s, 0.0), (0.4 * s, 0.0)], **ink} for y in (0.07, -0.07)]
+        else:                                              # one guide under its electrode
+            guide = [{"type": "line", "x1": -0.4 * s, "y1": 0.0, "x2": 0.4 * s, "y2": 0.0, **ink},
+                     {"type": "rect", "cx": 0.0, "cy": 0.07 * s, "w": 0.5 * s, "h": 0.04 * s, "fill": "#d4af37"}]
+        return {"type": "group", "children": [
+            _fibre_line(-half, 0.0, -0.5 * s, 0.0), _fibre_line(0.5 * s, 0.0, half, 0.0),
+            *[{"type": "line", "x1": x, "y1": -0.16 * s, "x2": x, "y2": -self.length / 4.0, "stroke": "#14181e",
+               "stroke_width": 0.4} for x in self._drives().values()],
+            {"type": "rect", "cx": 0.0, "cy": 0.0, "w": s, "h": 0.32 * s, "fill": self.color, "stroke": "#94a3b8",
+             "stroke_width": 0.2},
+            *guide,
+        ]}
+
+    def geometry_3d(self) -> dict[str, Any]:
+        """The slim package on the table, a gold electrode on its lid, the fibre leads at its ends and the RF
+        connector (and the bias pin) on the side that the 2D drawing shows below."""
+
+        s, half = self.length / 1.6, self.length / 2.0
+        depth, height, reach = 0.32 * s, 2.0 * LEAD_HEIGHT, self.length / 4.0
+        gold = {"color": "#d4af37", "metalness": 0.8, "roughness": 0.3}
+        pins = [{"shape": "cylinder", "radius": 0.9 if name == "rf" else 0.4, "height": reach - depth / 2.0,
+                 "rotation": [math.pi / 2.0, 0.0, 0.0], "position": [x, LEAD_HEIGHT, (reach + depth / 2.0) / 2.0],
+                 "material": gold} for name, x in self._drives().items()]
+        return {"shape": "group", "children": [
+            _box_3d(s, depth, height, _BODY_3D),
+            _box_3d(0.5 * s, 0.1 * s, 0.25, gold, y=height),
+            *pins,
+            *_inline_leads(half, 0.5 * s),
+        ]}
+
+    def physics_metadata(self) -> dict[str, Any]:
+        return _optical_metadata("fiber_modulator", modulation=self.modulation,
+                                 half_wave_voltage_v=self.half_wave_voltage_v, bandwidth_ghz=self.bandwidth_ghz)
+
+
 class FiberCirculator(Component):
     """Three-port fibre circulator: light from p1 leaves at p2, light into p2 leaves at p3."""
 

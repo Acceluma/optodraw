@@ -26,7 +26,7 @@ FREE_SPACE_GROUPS: dict[str, tuple[str, ...]] = {
                                       "EOM", "AOM", "SLM", "DMD", "ModeCleaner"),
     "Fiber": ("FiberCollimator", "CatalogCollimator", "FiberPort", "FiberCoupler", "FiberSwitch", "FiberCirculator",
               "FiberSpool",
-              "FiberAmplifier", "PolarizationController", "VariableAttenuator", "CatalogSleeve"),
+              "FiberAmplifier", "FiberModulator", "PolarizationController", "VariableAttenuator", "CatalogSleeve"),
     "Detectors & cameras": ("Photodiode", "CatalogPhotodiode", "AmplifiedPhotodetector", "BalancedDetector",
                             "QuadrantPhotodiode", "PMT", "SNSPD", "PhotonCounter", "SPADArray", "Camera", "CMOSCamera",
                             "EMCCD", "CameraSensor", "CatalogCamera", "PowerMeter", "OpticalPowerMeter", "Spectrometer",
@@ -59,7 +59,7 @@ ON_CHIP_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 # amplifier is an instrument, not an RF amplifier
 ELECTRONICS_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Instruments", ("Oscilloscope", "VNA", "SMU", "LockIn", "WaveformGenerator", "RFSpectrumAnalyzer", "DAQ",
-                     "Computer", "CoincidenceCounter", "LaserDriver", "Equipment")),
+                     "Computer", "CoincidenceCounter", "LaserDriver", "DCPowerSupply", "Equipment")),
     ("Circuit parts", ("Resistor", "Capacitor", "Inductor", "OpAmp", "Ground", "SummingJunction", "SignalArrow")),
     ("RF parts", ("RF", "BiasTee", "SignalSource", "SMAConnector", "Amplifier")),
     ("Receivers & transmitters", ("Receiver", "Transmitter", "TIABlock", "BalancedPhotodetector")),

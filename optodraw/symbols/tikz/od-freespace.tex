@@ -46,6 +46,25 @@
   \foreach \odx in {-0.19,-0.11,-0.03} {\draw[od loop] (\odx,0) circle [radius=0.065];}
   \odport[fiber]{in}{-0.7,0}\odport[fiber]{out}{0.7,0}
 }}}
+% A fibre modulator: the two arms of a Mach-Zehnder in its package (kind=phase: one guide under its electrode), the
+% RF drive below and, on the Mach-Zehnder, the DC bias.
+\tikzset{pics/od fibermod/.default={}, pics/od fibermod/.style={code={
+  \pgfkeys{/od/.cd,#1}\gdef\odportlist{}
+  \edef\odkind{\odget{kind}}\def\odtmp{phase}
+  \draw[od fibre] (-0.8,0) -- (-0.5,0) (0.5,0) -- (0.8,0);
+  \draw[od el] (-0.4,-0.16) -- (-0.4,-0.4);
+  \ifx\odkind\odtmp\else\draw[od el] (0.4,-0.16) -- (0.4,-0.4);\fi
+  \draw[od fibrebody, rounded corners=0.03cm] (-0.5,-0.16) rectangle (0.5,0.16);
+  \ifx\odkind\odtmp
+    \draw[od el] (-0.4,0) -- (0.4,0);
+    \draw[od signal] (-0.25,0.05) rectangle (0.25,0.09);
+  \else
+    \draw[od el] (-0.4,0) -- (-0.28,0) -- (-0.2,0.07) -- (0.2,0.07) -- (0.28,0) -- (0.4,0)
+      (-0.28,0) -- (-0.2,-0.07) -- (0.2,-0.07) -- (0.28,0);
+  \fi
+  \odport[fiber]{in}{-0.8,0}\odport[fiber]{out}{0.8,0}\odport[electrical]{rf}{-0.4,-0.4}
+  \ifx\odkind\odtmp\else\odport[electrical]{dc}{0.4,-0.4}\fi
+}}}
 % A circulator: light goes round from port 1 (left) to port 2 (right) to port 3 (below).
 \tikzset{pics/od circulator/.default={}, pics/od circulator/.style={code={
   \pgfkeys{/od/.cd,#1}\gdef\odportlist{}

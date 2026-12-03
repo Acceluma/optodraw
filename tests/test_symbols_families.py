@@ -20,7 +20,7 @@ FAMILY_A = [  # on-chip
 ]
 
 FAMILY_C = [  # instruments and electronics
-    "Computer", "DAQ", "FPGABoard", "LaserDriver", "OSA", "OpticalPowerMeter", "Oscilloscope", "SMU", "VNA",
+    "Computer", "DAQ", "DCPowerSupply", "FPGABoard", "LaserDriver", "OSA", "OpticalPowerMeter", "Oscilloscope", "SMU", "VNA",
     "VacuumPump", "WaveformGenerator",
     "CoherentReceiver", "EIC", "ElectricalIOBank", "MetalRoute", "Microcontroller", "PCB",
     "ReceiverMacro", "SignalArrow", "TransmitterMacro",
@@ -35,7 +35,7 @@ FAMILY_D = [  # sources, detectors, samples
 FAMILY_B = [  # free-space and fibre optics
     "Lens", "AsphericLens", "CylindricalLens", "Objective", "LensTube", "Telescope", "BeamExpanderTelescope",
     "FourFSystem", "FiberCollimator", "FiberPort",
-    "FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberSpool", "VariableAttenuator",
+    "FiberAmplifier", "FiberCirculator", "FiberCoupler", "FiberModulator", "FiberSpool", "VariableAttenuator",
     "Mirror", "ConcaveMirror", "ConvexMirror", "BiconcaveMirror", "BiconvexMirror",
     "DichroicMirror", "GalvoMirror", "Retroreflector", "Periscope",
     "BeamSplitter", "PBS", "NonPolarizingBeamSplitter",

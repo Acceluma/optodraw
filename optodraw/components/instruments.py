@@ -729,6 +729,59 @@ class WaveformGenerator(Component):
 
 @real_size
 @dataclass
+class DCPowerSupply(Component):
+    """Bench DC power supply: the voltage and the current readouts, a knob for each, and the output jacks under the
+    panel: ``out`` is the + jack and ``gnd`` the - jack (the return).
+
+    ``JACKS`` (symbol centimetres along the bottom edge) is the plan of the ports and of the TikZ pic
+    ``od dcsupply``."""
+
+    component_type = "DCPowerSupply"
+    UNIT = 16.25
+    JACKS = {"out": 0.25, "gnd": 0.55}
+    _art_scale_from_ports = True
+
+    def __init__(self, center=(0, 0), angle=0, **kwargs):
+        _set_common_free_space_fields(self, center, angle, kwargs, color="#e8eaee", opacity=1.0, material_preset="aluminum", label=kwargs.get("label", "DC Supply"))
+
+    def ports(self) -> dict[str, Port]:
+        u = self.UNIT
+        return {name: Port(name, Vec3(x * u, -0.6 * u, 0), orientation_deg=270, width=1.8, kind="electrical")
+                for name, x in self.JACKS.items()}
+
+    def geometry_2d(self) -> dict[str, Any]:
+        u = self.UNIT
+        jacks = [{"type": "circle", "cx": x * u, "cy": -0.525 * u, "r": 0.075 * u, "fill": fill, "stroke": "#14181e",
+                  "stroke_width": 0.14, "opacity": self.opacity}
+                 for x, fill in zip(self.JACKS.values(), ("#c0392b", "#22262b"))]
+        return {"type": "group", "children": [
+            {"type": "rect", "cx": 0, "cy": 0, "w": 26, "h": 14, "fill": self.color, "stroke": "#9aa1ab", "stroke_width": 0.16, "opacity": self.opacity},
+            {"type": "rect", "cx": -5.2, "cy": 3.0, "w": 10.4, "h": 4.4, "fill": _SCREEN, "opacity": self.opacity},
+            {"type": "rect", "cx": -6.6, "cy": 3.0, "w": 5.6, "h": 2.2, "fill": "#1d4436", "opacity": self.opacity},
+            {"type": "rect", "cx": -5.2, "cy": -2.8, "w": 10.4, "h": 4.4, "fill": _SCREEN, "opacity": self.opacity},
+            {"type": "rect", "cx": -6.6, "cy": -2.8, "w": 5.6, "h": 2.2, "fill": "#6b4a1d", "opacity": self.opacity},
+            *[{"type": "circle", "cx": x, "cy": 2.6, "r": 1.6, "fill": _FACE, "stroke": "#14181e", "stroke_width": 0.14,
+               "opacity": self.opacity} for x in (4.4, 9.2)],
+            *jacks,
+        ]}
+
+    def geometry_3d(self) -> dict[str, Any]:
+        # A bench supply: a dark panel in a light case, the voltage readout over the current readout on the left, a
+        # knob for each on the right, and the red and the black binding posts along the bottom (at the ports).
+        z = 6.5
+        return {"shape": "group", "children": [
+            _box3d(26, 14, 13, self.color, pos=[0, 7.0, 0]),
+            _panel(25.2, 13.2, z, _PANEL_DARK, y=7.0),
+            *_display(-5.2, 10.0, 10.0, 4.0, z + 0.12, "#3fae5a"),
+            *_display(-5.2, 4.6, 10.0, 4.0, z + 0.12, "#e0a030"),
+            *_knob(4.4, 9.6, 1.5, z + 0.12), *_knob(9.2, 9.6, 1.5, z + 0.12),
+            *[piece for x, color in zip(self.JACKS.values(), ("#c0392b", "#22262b"))
+              for piece in _banana(x * self.UNIT, 2.2, z + 0.12, color)],
+        ]}
+
+
+@real_size
+@dataclass
 class LaserDriver(Component):
     """Laser diode controller: current/TEC readouts, big adjust knob, key switch. Under the panel: ``mod`` (the
     modulation input a servo drives), ``tec`` (the TEC output to the laser mount) and ``out`` (the laser current).

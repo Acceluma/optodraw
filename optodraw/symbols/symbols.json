@@ -1,6 +1,6 @@
 {
  "version": 1,
- "source_hash": "4b313676a548ca870dac0d8efe692d217cd1999d443c4de5e0f4db462c700f8b",
+ "source_hash": "c841a0a1fadcbc62a86b5adfbb3fe7bf3a7559b721a301ea8a1aa04666d8dcd3",
  "symbols": {
   "waveguide": {
    "symbol": "waveguide",
@@ -5436,6 +5436,79 @@
    "args": {},
    "also": []
   },
+  "fibermod": {
+   "symbol": "fibermod",
+   "params": {},
+   "svg": "fibermod.svg",
+   "svg2d": "fibermod.2d.svg",
+   "width": 50.236144,
+   "height": 20.58127,
+   "origin": [
+    25.118,
+    6.976
+   ],
+   "ports": {
+    "in": {
+     "x": 2.441,
+     "y": 6.976,
+     "kind": "fiber"
+    },
+    "out": {
+     "x": 47.795,
+     "y": 6.976,
+     "kind": "fiber"
+    },
+    "rf": {
+     "x": 13.78,
+     "y": 18.315,
+     "kind": "electrical"
+    },
+    "dc": {
+     "x": 36.456,
+     "y": 18.315,
+     "kind": "electrical"
+    }
+   },
+   "component": "FiberModulator",
+   "args": {},
+   "also": []
+  },
+  "fibermod__kindphase": {
+   "symbol": "fibermod",
+   "params": {
+    "kind": "phase"
+   },
+   "svg": "fibermod__kindphase.svg",
+   "svg2d": "fibermod__kindphase.2d.svg",
+   "width": 50.236144,
+   "height": 20.58127,
+   "origin": [
+    25.118,
+    6.976
+   ],
+   "ports": {
+    "in": {
+     "x": 2.441,
+     "y": 6.976,
+     "kind": "fiber"
+    },
+    "out": {
+     "x": 47.795,
+     "y": 6.976,
+     "kind": "fiber"
+    },
+    "rf": {
+     "x": 13.78,
+     "y": 18.315,
+     "kind": "electrical"
+    }
+   },
+   "component": "FiberModulator",
+   "args": {
+    "modulation": "phase"
+   },
+   "also": []
+  },
   "circulator": {
    "symbol": "circulator",
    "params": {},
@@ -5988,6 +6061,33 @@
     }
    },
    "component": "SMU",
+   "args": {},
+   "also": []
+  },
+  "dcsupply": {
+   "symbol": "dcsupply",
+   "params": {},
+   "svg": "dcsupply.svg",
+   "svg2d": "dcsupply.2d.svg",
+   "width": 50.236144,
+   "height": 34.470735,
+   "origin": [
+    25.118,
+    15.197
+   ],
+   "ports": {
+    "out": {
+     "x": 32.205,
+     "y": 32.205,
+     "kind": "electrical"
+    },
+    "gnd": {
+     "x": 40.709,
+     "y": 32.205,
+     "kind": "electrical"
+    }
+   },
+   "component": "DCPowerSupply",
    "args": {},
    "also": []
   },

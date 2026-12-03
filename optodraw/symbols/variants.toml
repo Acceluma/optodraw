@@ -595,6 +595,16 @@ symbol = "fiberamp"
 component = "FiberAmplifier"
 
 [[variant]]
+symbol = "fibermod"
+component = "FiberModulator"
+
+[[variant]]
+symbol = "fibermod"
+params = { kind = "phase" }
+component = "FiberModulator"
+args = { modulation = "phase" }
+
+[[variant]]
 symbol = "circulator"
 component = "FiberCirculator"
 
@@ -666,6 +676,10 @@ component = "OSA"
 [[variant]]
 symbol = "smu"
 component = "SMU"
+
+[[variant]]
+symbol = "dcsupply"
+component = "DCPowerSupply"
 
 [[variant]]
 symbol = "laserdriver"
