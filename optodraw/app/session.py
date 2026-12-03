@@ -1102,7 +1102,7 @@ class EditorSession:
         codes}``."""
 
         from optodraw.components.optics.optomech import OpticalTable
-        from optodraw.inventory import _outside_uses, part_anchor, safe_id, shelves, table_grid
+        from optodraw.inventory import _outside_uses, cell_box, part_anchor, safe_id, shelves, table_grid
         from optodraw.schema import component_to_spec
 
         wanted = [code for code in dict.fromkeys(str(code).strip() for code in codes) if code]
@@ -1123,7 +1123,7 @@ class EditorSession:
             taken = [node.drawn_box() for node in _outside_uses(scene.root) if not isinstance(node, OpticalTable)
                      and node.component_type not in NON_PART_TYPES - {"Assembly"}]
             parts = [inventory.part(code) for code in new]
-            boxes = [part.drawn_box() for part in parts]
+            boxes = [cell_box(part) for part in parts]
             ids, entries = self._existing_ids(), []
             steps = shelves(boxes, left, top, width, taken, anchors=[part_anchor(part) for part in parts],
                             grid=table_grid(table))

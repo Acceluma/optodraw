@@ -745,6 +745,21 @@ def shelves(boxes: Iterable[_Box], left: float, top: float, width: float, taken:
     return steps
 
 
+def cell_box(part: Component) -> tuple[float, float, float, float]:
+    """The room of ``part`` on a shelf: its drawn box, as wide as its label and with the label, so that two labels
+    stay apart and a link has a free lane between the parts of one shelf and the labels of the next."""
+
+    from optodraw.check import _label_box
+    from optodraw.core.markup import text_width
+
+    x0, y0, x1, y1 = part.drawn_box()
+    if not part.label:
+        return (x0, y0, x1, y1)
+    spare = max(0.0, text_width(part.label, LABEL_SIZE) - (x1 - x0)) / 2.0
+    _, low, _, high = _label_box(part, 8.0)                 # a scene's labels print at 8 pt
+    return (x0 - spare, min(y0, low), x1 + spare, max(y1, high))
+
+
 def part_anchor(part: Component) -> tuple[float, float]:
     """The point of ``part`` that the shelves put on the grid: its first port, or its middle when it has no port."""
 
@@ -792,7 +807,6 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
     code; with no code, the table has its default size."""
 
     from optodraw.components.optics.optomech import OpticalTable
-    from optodraw.core.markup import text_width
     from optodraw.core.scene import Scene
 
     parts, used = [], set()
@@ -801,11 +815,7 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         part._id = safe_id(code, used)
         used.add(part._id)
         parts.append(part)
-    boxes = []
-    for part in parts:              # a cell is as wide as the part's label, which stands over the part's middle
-        x0, y0, x1, y1 = part.drawn_box()
-        spare = max(0.0, text_width(part.label or "", LABEL_SIZE) - (x1 - x0)) / 2.0
-        boxes.append((x0 - spare, y0, x1 + spare, y1))
+    boxes = [cell_box(part) for part in parts]
     sizes_mm = [getattr(part, "size_mm", None) for part in parts]          # a Shape's size can have fewer values
     back = [size is not None and len(size) == 3 and size[2] >= BACK_ROW_MM for size in sizes_mm]
     anchors, grid = [part_anchor(part) for part in parts], table_grid(table)

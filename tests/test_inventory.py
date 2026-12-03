@@ -651,3 +651,17 @@ def test_an_instrument_takes_its_real_size_and_its_ports_follow(name):
         typed = build_component(name, size_mm="200, 160, 60")
         assert (typed.size_mm, typed.geometry_2d(), typed.geometry_3d(), typed.ports()) == (
             size, sized.geometry_2d(), sized.geometry_3d(), sized.ports())
+
+
+def test_a_link_has_room_between_two_shelves():
+    """The labels of a shelf closed the lane over it: a fibre from the end of one shelf to the start of the next ran
+    under the next shelf, across the links of that shelf."""
+
+    # mutant: in scene_from_items leave the label out of a part's cell: the fibre goes under the splitter
+    kinds = ["Polarization Controller", "Polarization Controller", "EDFA", "Fiber Splitter", "EDFA"]
+    bench = Inventory.load([{"code": f"F-{i}", "kind": kind, "name": kind} for i, kind in enumerate(kinds)])
+    scene = Scene.from_items(bench, [f"F-{i}" for i in range(len(kinds))])
+    _, _, controller, _, splitter, _ = scene.root.children
+    assert controller.world_position.y > splitter.world_position.y + 10.0       # the splitter is on the next shelf
+    fibre = scene.route((controller, "out"), (splitter, "in1"), kind="fiber")
+    assert min(float(p.y) for p in fibre.points) > splitter.drawn_box()[1]
