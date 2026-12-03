@@ -182,10 +182,12 @@ class PolarizationController(Component):
     """Fibre polarization controller: a fibre wound on paddles that turn about the fibre.
 
     Three paddles is the usual form: a quarter-wave loop, a half-wave loop and a
-    quarter-wave loop. The light stays in the fibre, so both ports are fibre ports.
+    quarter-wave loop. The light stays in the fibre, so both ports are fibre ports. Light goes through in either
+    direction, so the ports are ``a`` and ``b``, and a link takes the one that is nearer.
     """
 
     component_type = "PolarizationController"
+    old_port_names = {"in": "a", "out": "b"}
     lies_on_table = True
     _PADDLE_TILTS = (-0.5, 0.35, -0.2, 0.5)          # radians about the fibre: paddles sit at different angles
     _FIBRE = "#f59e0b"                               # amber, as the fibre in its symbol and the fibre routes
@@ -205,8 +207,8 @@ class PolarizationController(Component):
     def ports(self) -> dict[str, Port]:
         half = self.length / 2.0
         return {
-            "in": Port("in", Vec3(-half, 0.0, 0.0), orientation_deg=180.0, width=0.9, kind="fiber"),
-            "out": Port("out", Vec3(half, 0.0, 0.0), orientation_deg=0.0, width=0.9, kind="fiber"),
+            "a": Port("a", Vec3(-half, 0.0, 0.0), orientation_deg=180.0, width=0.9, kind="fiber"),
+            "b": Port("b", Vec3(half, 0.0, 0.0), orientation_deg=0.0, width=0.9, kind="fiber"),
         }
 
     def symbol_1d(self) -> tuple[str, dict[str, Any]]:

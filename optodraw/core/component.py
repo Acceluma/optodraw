@@ -53,6 +53,9 @@ class Component:
     # stand (``z``), its turns out of the table plane (``rotation_x``, ``rotation_y``) and its 3D base. They are set
     # once the part is built (see __init_subclass__), so a constructor that never heard of them still honours them.
     _PLACEMENT_KEYS: ClassVar[tuple[str, ...]] = ("z", "rotation_x", "rotation_y", "base_mount")
+    # A port name of an earlier release, and the name the port has today: a link of a script or of a saved scene that
+    # uses the old name gets the port of today (core/routing.py).
+    old_port_names: ClassVar[dict[str, str]] = {}
 
     label: str = ""
     color: str = "#888888"

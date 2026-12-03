@@ -1,6 +1,6 @@
 {
  "version": 1,
- "source_hash": "c841a0a1fadcbc62a86b5adfbb3fe7bf3a7559b721a301ea8a1aa04666d8dcd3",
+ "source_hash": "98ec3eaef614bcbc38cef6b152d5daff8d962e6ad2d35baac52ebb179120b8f6",
  "symbols": {
   "waveguide": {
    "symbol": "waveguide",
@@ -5394,12 +5394,12 @@
     14.27
    ],
    "ports": {
-    "in": {
+    "a": {
      "x": 2.441,
      "y": 14.27,
      "kind": "fiber"
     },
-    "out": {
+    "b": {
      "x": 50.629,
      "y": 14.27,
      "kind": "fiber"
@@ -5756,12 +5756,12 @@
     14.27
    ],
    "ports": {
-    "in": {
+    "a": {
      "x": 2.441,
      "y": 14.27,
      "kind": "fiber"
     },
-    "out": {
+    "b": {
      "x": 39.291,
      "y": 14.27,
      "kind": "fiber"
@@ -5787,12 +5787,12 @@
     14.27
    ],
    "ports": {
-    "in": {
+    "a": {
      "x": 2.441,
      "y": 14.27,
      "kind": "fiber"
     },
-    "out": {
+    "b": {
      "x": 61.968,
      "y": 14.27,
      "kind": "fiber"

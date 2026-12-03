@@ -296,6 +296,7 @@ def _resolve_port_endpoint(ref) -> tuple[Port, Component | None, str | None]:
         component, port_name = ref
         if not isinstance(port_name, str):
             raise TypeError("Port tuple must use a string port name")
+        port_name = component.old_port_names.get(port_name, port_name)
         return component.world_port(port_name), component, port_name
     if isinstance(ref, Component):
         component_ports = ref.world_ports()

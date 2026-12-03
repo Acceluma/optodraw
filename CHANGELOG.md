@@ -102,6 +102,8 @@ All notable changes to Optodraw are documented here.
 
 ### Changed
 
+- The ports of a `PolarizationController` are `a` and `b`, not `in` and `out`: light goes through in either
+  direction. A script or a saved scene that names `in` or `out` still works, and its link gets the new name.
 - The 3D view draws only when something changes, so a large bench leaves the computer quiet.
 - A GDS part in the 3D view shows in the Colours view by default. `chip_look="materials"` or the View menu gives
   the lit materials.

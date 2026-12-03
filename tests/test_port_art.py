@@ -76,9 +76,9 @@ class _MovedFibre(optodraw.PolarizationController):
 
     def ports(self):
         ports = super().ports()
-        out = ports["out"]
-        ports["out"] = Port("out", Vec3(float(out.center.x), float(out.center.y) + 3.0, 0.0), orientation_deg=0.0,
-                            width=out.width, kind=out.kind)
+        out = ports["b"]
+        ports["b"] = Port("b", Vec3(float(out.center.x), float(out.center.y) + 3.0, 0.0), orientation_deg=0.0,
+                        width=out.width, kind=out.kind)
         return ports
 
 
@@ -88,8 +88,8 @@ def test_a_fibre_that_ends_off_the_drawn_port_is_found(cls, found):
     scene = Scene(title="x", width=200, height=80, platform="free_space")
     controller = scene.add(cls(center=(0, 0)))
     collimator = scene.add(optodraw.FiberCollimator(center=(60, 3)))
-    scene.route((controller, "out"), (collimator, "in"), kind="fiber")
-    findings = [f for f in check_figure(scene, view="2d") if "ends in the air" in f and "PolarizationController:out" in f]
+    scene.route((controller, "b"), (collimator, "in"), kind="fiber")
+    findings = [f for f in check_figure(scene, view="2d") if "ends in the air" in f and "PolarizationController:b" in f]
     assert bool(findings) == found, findings
 
 
