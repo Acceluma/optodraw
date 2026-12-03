@@ -66,7 +66,9 @@ All notable changes to Optodraw are documented here.
   `Inventory.load` reads a list from records, a JSON or CSV file, or an http(s) URL with one GET request;
   `inventory.search(text)` finds items, and `inventory.part(code)` makes the part for one item, of the type that
   its row names or its kind gives.
-  `Scene.from_items(inventory, codes)` puts the part of each item on a table. `scene.items()`,
+  `Scene.from_items(inventory, codes)` puts the part of each item on a table. A part has a real size only when its
+  item or its model gives one: with none, an instrument is its symbol and an item with no part is a small box, so
+  a long list makes a compact figure. A long name is cut for the part's label. `scene.items()`,
   `scene.connections()` and `scene.check_items(inventory)` give back the items, each link with the item at both
   ends, and the faults: an item on two parts, a code not in the list, an item that is retired, missing or in repair,
   a part with no item. `scene.refresh_items(inventory)` takes the list's changes. The guide "Setups from items" has

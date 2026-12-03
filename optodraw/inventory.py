@@ -123,9 +123,8 @@ def as_item(value: Item | Mapping[str, Any]) -> Item:
 
 # The part for an item of a kind: a kind in the normal form of ``kind_for`` to a registry type and its values. A kind
 # with no part of its own in optodraw (a single-board computer) is an Equipment box. A row with a holder word is the
-# holder's own row (a mirror mount, a lens tube, a post). The values of an instrument kind hold a typical bench size,
-# ``size_mm`` = (width, depth, height) in mm, round numbers of a usual case and not one maker's; the item's own size
-# and its model's size come first (``Inventory.part``).
+# holder's own row (a mirror mount, a lens tube, a post). No row holds a size: a part has a real size only when its item
+# or its model gives one (``Inventory.part``), so a list with no sizes makes a compact figure of symbols.
 KINDS: dict[str, tuple[str, dict[str, Any]]] = {
     "mirror": ("Mirror", {}),
     "mirror mount": ("KinematicMount", {}),
@@ -138,12 +137,12 @@ KINDS: dict[str, tuple[str, dict[str, Any]]] = {
     "diffraction grating": ("Grating", {}),
     "kinematic mount": ("KinematicMount", {}),
     "translation stage": ("TranslationStage", {}),
-    "rotation mount": ("RotationStage", {}),
+    "rotation mount": ("RotationStage", {"diameter": 8.0}),         # it holds one optic: a mount, not a stage
     "rotation stage": ("RotationStage", {}),
     "optical breadboard": ("Breadboard", {}),
     "laser": ("Laser", {}),
     "tunable laser": ("Laser", {}),
-    "laser driver": ("LaserDriver", {"size_mm": (150.0, 250.0, 80.0)}),
+    "laser driver": ("LaserDriver", {}),
     "edfa": ("FiberAmplifier", {}),
     "fiber amplifier": ("FiberAmplifier", {}),
     "fiber splitter": ("FiberCoupler", {}),
@@ -154,16 +153,16 @@ KINDS: dict[str, tuple[str, dict[str, Any]]] = {
     "photodiode": ("Photodiode", {}),
     "camera": ("Camera", {}),
     "cmos camera": ("CMOSCamera", {}),
-    "optical spectrum analyzer": ("OSA", {"size_mm": (420.0, 450.0, 220.0)}),
-    "oscilloscope": ("Oscilloscope", {"size_mm": (400.0, 150.0, 200.0)}),
-    "function generator": ("WaveformGenerator", {"size_mm": (260.0, 300.0, 110.0)}),
-    "smu": ("SMU", {"size_mm": (220.0, 350.0, 90.0)}),
-    "power meter": ("OpticalPowerMeter", {"size_mm": (180.0, 80.0, 110.0)}),
+    "optical spectrum analyzer": ("OSA", {}),
+    "oscilloscope": ("Oscilloscope", {}),
+    "function generator": ("WaveformGenerator", {}),
+    "smu": ("SMU", {}),
+    "power meter": ("OpticalPowerMeter", {}),
     "power meter head": ("PowerMeter", {}),
-    "fpga board": ("FPGABoard", {"size_mm": (150.0, 100.0, 25.0)}),
-    "desktop pc": ("Computer", {"size_mm": (550.0, 350.0, 450.0)}),
-    "single board computer": ("Equipment", {"size_mm": (90.0, 60.0, 20.0)}),
-    "tec controller": ("LaserDriver", {"size_mm": (150.0, 250.0, 80.0)}),
+    "fpga board": ("FPGABoard", {}),
+    "desktop pc": ("Computer", {}),
+    "single board computer": ("Equipment", {}),
+    "tec controller": ("LaserDriver", {}),
 }
 
 # Words that name what holds, drives or connects a part, not the part: a mirror mount is no mirror.
@@ -186,11 +185,21 @@ HARDWARE_TYPES = frozenset({
 })
 
 _UNUSABLE = frozenset({"retired", "missing", "in_repair"})
+LABEL_LETTERS = 28   # a longer name is cut for its part's label, so the labels of a full bench stay apart
+LABEL_SIZE = 3.0     # the height of a 2D label's letters at the default font, in scene units
 CELL_GAP = 10.0      # the free space between two parts on the shelves of ``shelves``, in scene units (1 in)
 # A part with a real size this tall (mm) or taller stands on the back shelves of ``scene_from_items``.
 BACK_ROW_MM = 80.0   # on a bench the instruments stand behind the optics, and the 3D start view looks from the front
 # The shelf widths that ``scene_from_items`` tries with no table, as shares of its first width
 _SHELF_SHARES = tuple(1.0 + step / 10.0 for step in range(11))
+
+
+def item_label(item: Item) -> str:
+    """The label of the part of ``item``: its name, or its code. A name longer than ``LABEL_LETTERS`` is cut and ends
+    in "…"; the item keeps the whole name."""
+
+    text = item.name or item.code
+    return text if len(text) <= LABEL_LETTERS else text[:LABEL_LETTERS - 1].rstrip() + "…"
 
 
 def kind_for(text: str) -> str | None:
@@ -366,21 +375,21 @@ class Inventory:
         return found
 
     def part(self, code: str, **params: Any) -> Component:
-        """The part for the item ``code``, with the item as its ``item`` and its name (or its code) as its label. Its
-        type is the first of the row's ``part``, the ``part`` of its model in ``models``, the type of its kind in
-        ``KINDS``, and ``Equipment``, so no item is refused. A type that optodraw does not have (a part of another
-        optodraw line, or a ``user:`` part, as no part library is at hand here) or that is not a part
-        (``NON_PART_TYPES``: a link, a mark, the grid, a group) gives an Equipment and one line in ``warnings``; so
-        does a part that cannot be made from the row's values, as one row never stops a setup. The values are the
-        kind's (also when the row or the model names the kind's part), then the model's ``params``, then the row's,
-        then ``params``. The part takes the item's size (or the model's), the ports and the look when its registry row
-        lists them. With a size, a part that takes no size and is a box on the bench (the registry category
-        ``BOX_CATEGORY`` or ``BOXED``, not a ``Catalog`` type) is an Equipment of that size with the ports of its
-        symbol, their kinds as Equipment names them (a beam port is ``optical``), unless the row or the model gives
-        ``ports``; any other such part (an optic) leaves the size out, with one line in ``warnings``. Then a value of
-        the model or the row that this part does not take (``_part_row``) is left out with one line in ``warnings``.
-        A look that is a URL is not read, so the part keeps its own look and ``warnings`` says so. ``item=`` raises
-        TypeError: the part takes the item of its code."""
+        """The part for the item ``code``, with the item as its ``item`` and its name (or its code) as its label
+        (``item_label``). Its type is the first of the row's ``part``, the ``part`` of its model in ``models``, the type
+        of its kind in ``KINDS``, and ``Equipment``, so no item is refused. A type that optodraw does not have (a part
+        of another optodraw line, or a ``user:`` part, as no part library is at hand here) or that is not a part
+        (``NON_PART_TYPES``: a link, a mark, the grid, a group) gives an Equipment and one line in ``warnings``; so does
+        a part that cannot be made from the row's values, as one row never stops a setup. The values are the kind's
+        (also when the row or the model names the kind's part), then the model's ``params``, then the row's, then
+        ``params``. The part takes the item's size (or the model's), the ports and the look when its registry row lists
+        them. With a size, a part that takes no size and is a box on the bench (the registry category ``BOX_CATEGORY``
+        or ``BOXED``, not a ``Catalog`` type) is an Equipment of that size with the ports of its symbol, their kinds as
+        Equipment names them (a beam port is ``optical``), unless the row or the model gives ``ports``; any other such
+        part (an optic) leaves the size out, with one line in ``warnings``. Then a value of the model or the row that
+        this part does not take (``_part_row``) is left out with one line in ``warnings``. A look that is a URL is not
+        read, so the part keeps its own look and ``warnings`` says so. ``item=`` raises TypeError: the part takes the
+        item of its code."""
 
         from optodraw.components.instruments import PORT_KINDS
         from optodraw.registry import build_component, component_registry
@@ -442,7 +451,7 @@ class Inventory:
             if no_size:                         # only a part that was made leaves the size out: the Equipment takes it
                 self._warn(f"item {code}: the part {spec.name} takes no size, so the size is left out")
         if "label" not in values:               # set after the build: not every constructor takes a label
-            part.label = item.name or item.code
+            part.label = item_label(item)
         return part
 
     def _warn(self, text: str) -> None:
@@ -738,14 +747,15 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
                      title: str = "Setup") -> Scene:
     """The scene of ``Scene.from_items``: the part of each item, each once in the order given, on ``shelves``. A part
     with a real size at least ``BACK_ROW_MM`` tall stands on the back shelves (the top of the plan) and the others on
-    the shelves in front of them, each group in the order given; the scene keeps the parts in the order given. On
-    ``table`` the shelves start at the top left of its drawn box and are as wide as it. With no table, the layout
-    tries a few widths (``_SHELF_SHARES`` of the width that a bench of about 3 by 2 for the parts' total area needs,
-    at least the widest part) and keeps the one whose box is nearest to 3 by 2; an ``OpticalTable`` at the origin
-    holds them all, centred under them. A text as ``codes`` is one code; with no code, the table has its default
-    size."""
+    the shelves in front of them, each group in the order given; the scene keeps the parts in the order given. A part's
+    place is as wide as its label, so no label runs into the next. On ``table`` the shelves start at the top left of its
+    drawn box and are as wide as it. With no table, the layout tries a few widths (``_SHELF_SHARES`` of the width that a
+    bench of about 3 by 2 for the parts' total area needs, at least the widest part) and keeps the one whose box is
+    nearest to 3 by 2; an ``OpticalTable`` at the origin holds them all, centred under them. A text as ``codes`` is one
+    code; with no code, the table has its default size."""
 
     from optodraw.components.optics.optomech import OpticalTable
+    from optodraw.core.markup import text_width
     from optodraw.core.scene import Scene
 
     parts, used = [], set()
@@ -754,7 +764,11 @@ def scene_from_items(inventory: Inventory, codes: Iterable[str], *, table: Compo
         part._id = safe_id(code, used)
         used.add(part._id)
         parts.append(part)
-    boxes = [part.drawn_box() for part in parts]
+    boxes = []
+    for part in parts:              # a cell is as wide as the part's label, which stands over the part's middle
+        x0, y0, x1, y1 = part.drawn_box()
+        spare = max(0.0, text_width(part.label or "", LABEL_SIZE) - (x1 - x0)) / 2.0
+        boxes.append((x0 - spare, y0, x1 + spare, y1))
     sizes_mm = [getattr(part, "size_mm", None) for part in parts]          # a Shape's size can have fewer values
     back = [size is not None and len(size) == 3 and size[2] >= BACK_ROW_MM for size in sizes_mm]
     if table is not None:
@@ -886,8 +900,8 @@ def check_scene_items(scene: Scene, inventory: Inventory, codes: Iterable[str] |
 def refresh_scene_items(scene: Scene, inventory: Inventory) -> int:
     """Give each part of ``scene`` the item of its code as ``inventory`` has it now, and return the number of parts
     whose copy changed. A label that still shows the old item's name (or code) takes the new one. A ``size_mm`` takes
-    the new item's size when it is still the old item's size, or, for an old item with no size, the typical size of
-    its kind (``KINDS``) or the size of its model in ``inventory.models``. A part inside a use of an assembly keeps
+    the new item's size when it is still the size the old item gave it: the old item's size, or with none the size of
+    its model in ``inventory.models``, or no size at all. A part inside a use of an assembly keeps
     its copy: the assembly's definition holds it. A code the list does not have stays as it is."""
 
     changed = 0
@@ -896,13 +910,12 @@ def refresh_scene_items(scene: Scene, inventory: Inventory) -> int:
         if old is None or old.code not in inventory or inventory[old.code] == old:
             continue
         new = inventory[old.code]
-        if node.label == (old.name or old.code):
-            node.label = new.name or new.code
+        if node.label == item_label(old):
+            node.label = item_label(new)
         size = getattr(node, "size_mm", None)
-        kind = kind_for(old.kind)
-        given = [old.size_mm] if old.size_mm is not None else [
-            KINDS[kind][1].get("size_mm") if kind else None, inventory.models.get(old.model_number, {}).get("size_mm")]
-        if new.size_mm is not None and size is not None and tuple(size) in {tuple(s) for s in given if s}:
+        given = old.size_mm or inventory.models.get(old.model_number, {}).get("size_mm")
+        if (new.size_mm is not None and hasattr(node, "size_mm")
+                and (tuple(size) if size else None) == (tuple(given) if given else None)):
             node.size_mm = new.size_mm
         node.item = new
         changed += 1

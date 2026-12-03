@@ -18,6 +18,7 @@ import pytest
 
 from optodraw import (Assembly, Beam, Equipment, Group, Inventory, Item, Laser, Mirror, Oscilloscope, PartLibrary,
                       Scene, define_part)
+from optodraw.core.markup import text_width
 from optodraw.core.routing import CABLE_COLOR, _route_color
 from optodraw.inventory import InventoryError, load_models, needs_item
 from optodraw.layout import _bounds_from_geometry
@@ -356,7 +357,7 @@ def test_hardware_needs_no_item(name, needed):
 
 
 # A fibre link of made-up items: a laser, two polarization controllers, a modulator and a supply as boxes of their
-# size, an amplifier, a splitter, a detector and an oscilloscope at its typical size
+# size, an amplifier, a splitter, a detector and an oscilloscope of a given size
 LINK = [
     {"code": "OPT-1", "name": "Tunable laser", "manufacturer": "Acme", "kind": "Tunable Laser"},
     {"code": "OPT-2", "name": "Polarization controller A", "manufacturer": "Acme", "kind": "Polarization Controller"},
@@ -366,7 +367,8 @@ LINK = [
     {"code": "OPT-5", "name": "Splitter", "manufacturer": "Acme", "kind": "Fiber Splitter"},
     {"code": "OPT-6", "name": "Polarization controller B", "manufacturer": "Acme", "kind": "Polarization Controller"},
     {"code": "OPT-7", "name": "Detector", "manufacturer": "Acme", "kind": "Photodetector"},
-    {"code": "OPT-8", "name": "Oscilloscope", "manufacturer": "Acme", "kind": "Oscilloscope"},
+    {"code": "OPT-8", "name": "Oscilloscope", "manufacturer": "Acme", "kind": "Oscilloscope", "width_mm": 400,
+     "depth_mm": 150, "height_mm": 200},
     {"code": "OPT-9", "name": "DC supply", "manufacturer": "Acme", "kind": "DC Power Supply", "width_mm": 210,
      "depth_mm": 260, "height_mm": 90, "ports": ["out:electrical"]},
 ]
@@ -391,8 +393,13 @@ def test_a_scene_from_items_holds_each_item_once_on_a_table():
     # one large instrument and four lenses: each part is on the made table, and the lenses stand closer together than
     # the instrument is wide (a shelf is as deep as its own deepest part; no cell is as large as the largest part)
     # mutant: in shelves step every part by the widest part: the lenses stand an instrument's width apart
-    bench = Inventory.load([{"code": "PC-1", "kind": "Desktop PC"}] + [{"code": f"L-{i}", "kind": "Lens"}
-                                                                       for i in range(4)])
+    # a long name is cut for the label (the item keeps it whole), and two neighbours stand a label apart: no label
+    # runs into the next one
+    # mutant: in scene_from_items lay out the drawn boxes alone: the lenses' labels overlap
+    # mutant: in Inventory.part give the whole name as the label: the label is 49 letters long
+    long = "Plano-convex lens, f = 100 mm, 1 in, AR coated, N"
+    bench = Inventory.load([{"code": "PC-1", "kind": "Desktop PC", "size_mm": [550, 350, 450]}]
+                           + [{"code": f"L-{i}", "kind": "Lens", "name": f"{long}{i}"} for i in range(4)])
     scene = Scene.from_items(bench, ["PC-1", "L-0", "L-1", "L-2", "L-3"])
     table, computer, *lenses = scene.root.children
     x0, y0, x1, y1 = table.drawn_box()
@@ -401,9 +408,16 @@ def test_a_scene_from_items_holds_each_item_once_on_a_table():
     wide = boxes[0][2] - boxes[0][0]
     centres = [(lens.world_position.x, lens.world_position.y) for lens in lenses]
     assert all(np.hypot(a[0] - b[0], a[1] - b[1]) < wide for a, b in itertools.combinations(centres, 2))
+    assert (lenses[0].label, lenses[0].item.name) == ("Plano-convex lens, f = 100…", long + "0")
+    letters = text_width(lenses[0].label, 3.0)                              # a 2D label's letters are 3 units high
+    assert all(abs(a[0] - b[0]) >= letters for a, b in itertools.combinations(centres, 2) if a[1] == b[1])
+    # a rotation mount holds one optic: it is no larger than the mount of a mirror is deep
+    mount, mirror = (Inventory.load([{"code": "R-1", "kind": kind}]).part("R-1").drawn_box()
+                     for kind in ("Rotation Mount", "Kinematic Mount"))
+    assert mount[3] - mount[1] <= 1.5 * (mirror[3] - mirror[1])
 
-    # the nine items of a fibre link: the two boxes 80 mm tall or more (the oscilloscope at its typical size and the
-    # supply) stand behind every other part, so the 3D view from the front sees each part, on a made table and on a
+    # the nine items of a fibre link: the two boxes 80 mm tall or more (the oscilloscope and the supply) stand behind
+    # every other part, so the 3D view from the front sees each part, on a made table and on a
     # table given; the scene keeps the order given; the made table is near 3 by 2
     # mutant: in scene_from_items lay out the parts in the order given: the oscilloscope stands in front of the laser
     # mutant: in scene_from_items keep the first shelf width: the made table is deeper than wide
@@ -458,8 +472,7 @@ def test_the_check_finds_a_double_an_unknown_a_retired_and_a_part_with_no_item()
 
 
 def test_refresh_takes_a_new_name_and_status():
-    # mutant: in refresh_scene_items replace a size only when it is the old item's size: the scope keeps its typical
-    # size
+    # mutant: in refresh_scene_items replace a size only when the part has one: the scope stays a symbol
     old = Inventory.load([{"code": "OPT-1", "name": "Mirror 1in", "kind": "Mirror", "status": "available"},
                           {"code": "OPT-2", "name": "Lens", "kind": "Lens"},
                           {"code": "PS-1", "size_mm": [100, 100, 50]},
@@ -473,7 +486,7 @@ def test_refresh_takes_a_new_name_and_status():
     mirror = scene.root.children[1]
     assert (mirror.item, mirror.label) == (new["OPT-1"], "Mirror 25 mm")
     assert scene.root.children[3].size_mm == (200.0, 100.0, 50.0)          # the box of the old size takes the new
-    assert scene.root.children[4].size_mm == (300.0, 120.0, 160.0)         # the typical size gives way to the real one
+    assert scene.root.children[4].size_mm == (300.0, 120.0, 160.0)         # a symbol takes the size its item now has
     assert scene.refresh_items(new) == 0
 
 
@@ -487,10 +500,7 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
     folder = tmp_path / "lab"
     (folder / "models").mkdir(parents=True)
     (folder / "models" / "supply.glb").write_bytes(catalog.models()["table_cell_m6_25"].path("glb").read_bytes())
-    # mutant: in Inventory.part start from the kind's values only when no row or model names a part: the OSA has no size
     # mutant: in _part_row leave out the values set after the build: the map with flip_horizontal does not load
-    from optodraw.inventory import KINDS
-
     (folder / "models.json").write_text(json.dumps({
         "AP-30": {"part": "Equipment", "size_mm": [110, 160, 260], "ports": ["out+:electrical", "out-:electrical"],
                   "look": "models/supply.glb"},
@@ -511,8 +521,10 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
     assert first.look.path == second.look.path == str(folder / "models" / "supply.glb")
     assert second.size_mm == (100.0, 150.0, 50.0)                               # the item's own size
     assert (mirror.component_type, mirror.aperture) == ("Mirror", 20.0)          # the model's part, not the kind's
-    # the model names the part of the item's kind: the part starts from the kind's values, its typical size too
-    assert (osa.component_type, osa.size_mm) == ("OSA", KINDS["optical spectrum analyzer"][1]["size_mm"])
+    # no size in the list: an instrument is its symbol, and an item with no part is a small box, never a made-up size
+    # mutant: in KINDS give the OSA row a size again: an instrument with no size in the list fills the bench
+    assert (osa.component_type, osa.size_mm) == ("OSA", None)
+    assert max(Inventory.load([{"code": "X-1", "kind": "Clamp"}]).part("X-1").size_mm) <= 100.0
     assert (flipped.flip_horizontal, flipped.beam_height) == (True, 30.0)       # as the scene file keeps them
     bench = Scene(title="t")                                # and a flip of a bench part is there after a save and a load
     bench.add(flipped)

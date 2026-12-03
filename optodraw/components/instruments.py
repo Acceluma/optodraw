@@ -1172,7 +1172,8 @@ class RFSpectrumAnalyzer(Component):
 @dataclass
 class Equipment(Component):
     """Any item that optodraw has no part for: a box of its real size, ``size_mm`` = (width, depth, height) in mm,
-    with named ports. ``ports`` are ``"name:kind"`` strings, ``kind`` one of ``PORT_KINDS`` in any case; they stand at
+    with named ports. With no size it is a small box (100 x 60 x 50 mm), as most unlisted items are small hardware.
+    ``ports`` are ``"name:kind"`` strings, ``kind`` one of ``PORT_KINDS`` in any case; they stand at
     equal steps along the front edge (-y in plan), in their order from left to right, facing out. An ``optical`` port
     is a free-space beam port, as a bench optic's (``PORT_KINDS`` gives its ``Port`` kind), so a beam ends on it. As
     the inspector sends them, ``size_mm`` may be a text ("200, 160, 60" or "200 160 60") and ``ports`` one text
@@ -1184,7 +1185,7 @@ class Equipment(Component):
     PORT_KINDS = PORT_KINDS
     lies_on_table = True
 
-    def __init__(self, center=(0, 0), angle=0, size_mm=(300.0, 300.0, 150.0), ports=(), label="Equipment", **kwargs):
+    def __init__(self, center=(0, 0), angle=0, size_mm=(100.0, 60.0, 50.0), ports=(), label="Equipment", **kwargs):
         self.size_mm = parse_size_mm(size_mm, "Equipment")
         self.port_kinds = parse_ports(ports, "Equipment")
         _set_common_free_space_fields(self, center, angle, kwargs, color="#e8eaee", opacity=1.0,
