@@ -1551,6 +1551,18 @@ def test_an_edit_inside_an_assembly_reaches_every_use(client: TestClient, tmp_pa
 
     assert client.post("/api/scene/inset/open", json={"id": second}).status_code == 200
     assert client.delete(f"/api/component/{added}").status_code == 200    # no link outside ends on its ports
+    # My parts cannot save: Back with Yes is refused and the editor stays inside the part, so Back with No still works
+    # mutant: in EditorSession.close_inset leave the part before My parts saves: the page stays inside, the server
+    # does not, and the Back below answers "no inset is open"
+    from optodraw.app.parts import EditorParts
+
+    def full(*args, **kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(EditorParts, "save", full)
+        refused = client.post("/api/scene/inset/close", json={"depth": 0})
+    assert refused.status_code == 400 and "My parts" in refused.json()["detail"], refused.text
     back = client.post("/api/scene/inset/close", json={"depth": 0, "update_library": False})
     assert back.status_code == 200, back.text
     newer = _entry(back.json()["spec"], second)["assembly"]

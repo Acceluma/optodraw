@@ -643,8 +643,9 @@ class EditorSession:
         from its scene. Each assembly left that changed takes a new definition, which every use of it takes, and so
         does each assembly that holds it. A scene that cannot draw, an edit that removes a shown port or a part a link
         outside ends on, and a page that does not build with the new drawing raise ValueError, and the session stays
-        where it was. Then, with ``update_library``, My parts takes the new version of the assembly the person leaves
-        (the level at ``depth``), and of each other changed assembly whose name it holds (:meth:`_keep_versions`)."""
+        where it was. With ``update_library``, My parts first takes the new version of the assembly the person leaves
+        (the level at ``depth``), and of each other changed assembly whose name it holds (:meth:`_keep_versions`); a
+        save that fails raises ValueError too, and the session stays inside."""
 
         with self._lock:
             target = len(self._outer) - 1 if depth is None else int(depth)
@@ -661,12 +662,12 @@ class EditorSession:
             level = self._outer[target]
             left = (next(entry for entry in _entries(spec.get("components")) if entry.get("id") == level[1])["assembly"]
                     if _opened(level).get("type") == "Assembly" else None)
+            if update_library and made:             # first: a save that fails leaves the session inside, as the page is
+                self._keep_versions(made, left)
             self._spec, self._counter = spec, level[3]
             del self._outer[target:]
             if made:
                 self._refresh_traces()              # a new definition can move the light of a ray traced through it
-            if update_library and made:
-                self._keep_versions(made, left)
 
     def _keep_versions(self, made: list[AssemblyDefinition], left: str | None) -> None:
         """Save to My parts the new definition whose digest is ``left`` (added, or in the place of the one of its
@@ -683,7 +684,8 @@ class EditorSession:
         except (ValueError, OSError) as error:
             kept = (f"it took the new version of {', '.join(map(repr, took))} only" if took
                     else "it keeps every old version")
-            raise ValueError(f"the scene takes the change, but My parts could not save it ({error}): {kept}") from error
+            raise ValueError(f"My parts could not save the change ({error}): {kept}. Go back with No to keep the "
+                             f"change in this scene only") from error
 
     def close_insets(self) -> None:
         """Go back to the page from every open level, and save it; My parts does not change (only a Back that carries
