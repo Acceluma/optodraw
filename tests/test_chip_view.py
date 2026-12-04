@@ -74,6 +74,32 @@ def test_a_lyp_gives_colours_and_guessed_heights(tmp_path):
     assert out["layers"]["1/0"]["color"].lower() == styles[(1, 0)]["color"].lower()
 
 
+def test_a_lyp_beside_a_stack_file_gives_its_names_and_colours_to_the_heights_of_the_stack(tmp_path):
+    (tmp_path / "s.yaml").write_text(
+        'name: probe\nlayers:\n'
+        '  "1/0": {name: Core, zmin: 0.0, thickness: 0.22, material: silicon, color: "#111111"}\n'
+        '  "2/0": {name: Slab, zmin: 0.0, thickness: 0.09, material: silicon}\n'
+        '  "3/0": {name: Metal, zmin: 1.0, thickness: 0.5, material: aluminum, color: "#333333"}\n', encoding="utf-8")
+    entry = "<properties><fill-color>{}</fill-color><visible>{}</visible><name>{}</name><source>{}@1</source></properties>"
+    (tmp_path / "s.lyp").write_text(
+        "<layer-properties>" + entry.format("#aa0000", "true", "WG", "1/0") + entry.format("#00bb00", "false", "", "2/0")
+        + entry.format("#0000cc", "true", "Label", "9/0") + "</layer-properties>", encoding="utf-8")
+    alone = stack_json(tmp_path / "s.yaml")
+    out = stack_json(tmp_path / "s.yaml", lyp=tmp_path / "s.lyp")
+    layers = out["layers"]
+    assert out["heights"] == "stack" and out["name"] == "probe" and out["bodies"] == alone["bodies"]
+    # mutant: let the stack file's name and colour win: 1/0 stays "Core" in #111111
+    assert (layers["1/0"]["name"], layers["1/0"]["color"].lower()) == ("WG", "#aa0000")
+    assert {k: (v["zmin"], v["thickness"], v["material"]) for k, v in layers.items() if k != "9/0"} == {
+        k: (v["zmin"], v["thickness"], v["material"]) for k, v in alone["layers"].items()}
+    # a .lyp entry with no name keeps the stack file's name; its colour and its hidden state still apply
+    assert (layers["2/0"]["name"], layers["2/0"]["color"].lower(), layers["2/0"]["visible"]) == ("Slab", "#00bb00", False)
+    assert layers["3/0"] == alone["layers"]["3/0"]                               # a layer of the stack file alone
+    assert (layers["9/0"]["name"], layers["9/0"]["zmin"], layers["9/0"]["thickness"]) == ("Label", None, None)
+    assert stack_json(None, lyp=tmp_path / "s.lyp") == stack_json(tmp_path / "s.lyp")     # no stack: heights guessed
+    assert '"WG"' in chip_html(placed_gds(tmp_path), tmp_path / "s.yaml", lyp=tmp_path / "s.lyp")
+
+
 def test_a_layer_without_height_stays_null_and_materials_come_from_the_catalogue():
     out = stack_json({"1/0": {"zmin": 0.0, "thickness": 0.22, "material_preset": "silicon"}, "99/0": {"name": "die"},
                       "41/0": {"zmin": 1.0, "thickness": 0.5, "material": "Aluminum"}, (49, 0): {"name": "M1"}})

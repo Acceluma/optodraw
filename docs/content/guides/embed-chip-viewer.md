@@ -45,6 +45,10 @@ between the Colours and Materials views; `look="materials"` starts in Materials.
 `--stack` takes a bundled name, a YAML file or a KLayout `.lyp`. With a `.lyp` or no stack, the viewer
 guesses the heights and says so.
 
+A process often has both files. `--stack process.yaml --lyp process.lyp` (in Python, `stack_json(stack, lyp=...)`
+and `chip_html(gds, stack, lyp=...)`) takes the heights and the materials from the stack file, and the names, the
+colours and the hidden layers from the `.lyp`. A layer that only the `.lyp` holds is listed with no height.
+
 ## What the server must allow
 
 Every file comes from the page's origin, so the site's login applies. Packs work under this policy:

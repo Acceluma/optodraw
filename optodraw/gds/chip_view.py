@@ -129,14 +129,21 @@ try {
 """
 
 
-def stack_json(stack: Any = None) -> dict[str, Any] | None:
+def stack_json(stack: Any = None, lyp: str | PathLike | None = None) -> dict[str, Any] | None:
     """The layer stack as the JSON-safe dict the chip viewer reads: per ``"L/D"`` key the layer's name, ``zmin`` and
     ``thickness`` in um (None when the stack gives none), material preset, colour, opacity and visibility; the
     ``bodies`` under and over the layers, bottom first (see :func:`_bodies`); and the catalogue look of each preset
     the layers and bodies use. ``stack`` is a bundled stack name, a stack file (.yaml, .yml, .json, .lyt, or a .lyp,
     whose heights the browser guesses), a :class:`LayerStackSpec`, a mapping of layer styles, or a gdsfactory
-    ``LayerStack``. Only a :class:`LayerStackSpec` (from a name or a file too) has bodies. None gives None."""
+    ``LayerStack``. Only a :class:`LayerStackSpec` (from a name or a file too) has bodies. None gives None.
 
+    ``lyp`` is a KLayout .lyp file to read beside ``stack``, for a process that has both: each layer keeps the height
+    and the material of ``stack`` and takes the name, the colour and the visibility of the .lyp. A .lyp entry with
+    no name keeps the name of ``stack``. A layer that only the .lyp holds is listed with no height. With no
+    ``stack``, the .lyp is the stack."""
+
+    if stack is None:
+        stack, lyp = lyp, None
     if stack is None:
         return None
     name, heights = "stack", "stack"
@@ -159,9 +166,19 @@ def stack_json(stack: Any = None) -> dict[str, Any] | None:
     else:
         raise TypeError(f"stack_json: a {type(stack).__name__} is not a layer stack")
 
+    styles = normalize_layer_stack(dict(styles))
+    for spec, look in ({} if lyp is None else parse_klayout_lyp(lyp, include_hidden=True)).items():
+        own = styles.get(spec)
+        if own is None:
+            styles[spec] = look                                      # no height: the viewer offers a guess
+            continue
+        if look["name"] == f"L{spec[0]}/{spec[1]}" and own.get("name"):
+            look = {**look, "name": own["name"]}                     # the parser's stand-in for an entry with no name
+        styles[spec] = {k: v for k, v in own.items() if k != "fill"} | {k: look[k] for k in ("name", "color", "visible")}
+
     layers: dict[str, dict[str, Any]] = {}
     # the keys GDSModel._resolve_layer_style reads (fill, z_offset, preset), so the 3D page and this viewer agree
-    for index, ((layer, datatype), style) in enumerate(sorted(normalize_layer_stack(dict(styles)).items())):
+    for index, ((layer, datatype), style) in enumerate(sorted(styles.items())):
         key = f"{layer}/{datatype}"
         label = str(style.get("name") or key)
         zmin = coerce_scalar(style.get("z_offset"))
@@ -247,12 +264,14 @@ def _import_map() -> str:
     return _script_json({"imports": imports})
 
 
-def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, title: str = "Chip",
+def chip_html(source: Source, stack: Any = None, *, lyp: str | PathLike | None = None, cell: str | None = None,
+              title: str = "Chip",
               filename: str | PathLike | None = None, detail: bool = False, budget: int = TRIANGLE_BUDGET,
               theme: str = "dark", look: str = "distinct", height_scale: float = 1.0) -> str:
     """A one-file page that shows the GDS or OASIS chip ``source`` (a path or its bytes) in 3D, with nothing fetched.
 
-    ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``cell`` draws that cell as
+    ``stack`` is any stack :func:`stack_json` reads; None guesses every layer's height. ``lyp`` is a KLayout .lyp
+    file whose names and colours go on the layers of ``stack`` (:func:`stack_json`). ``cell`` draws that cell as
     the top. ``budget`` is the triangle budget of the overview pack and of the view. A chip over it even at the
     coarsest level gives a ``RuntimeWarning``; the page then shows only the chip's outline and a message that names
     the ways forward, because the page has no control that chooses an area. The detail pack, made when the overview
@@ -280,7 +299,7 @@ def chip_html(source: Source, stack: Any = None, *, cell: str | None = None, tit
                       f"({header['triangles']['drawn']:,} triangles drawn), so the page shows only its outline. "
                       f"{_AREA_HINT}", RuntimeWarning, stacklevel=2)
     names = ("overview", "detail") if detail and "detail" in packs else ("overview",)
-    data = _script_json({"stack": stack_json(stack), "theme": theme, "budget": budget, "look": look,
+    data = _script_json({"stack": stack_json(stack, lyp), "theme": theme, "budget": budget, "look": look,
                          "heightScale": scale, "areaHint": _AREA_HINT})
     # a pack block holds plain base64 text (no "<" in it); the start script reads it, then removes the block
     blocks = "".join(f'<script type="text/plain" id="od-chip-{name}">{_base64(packs[name])}</script>\n'
@@ -366,7 +385,7 @@ def _fail(message: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     """The command ``python -m optodraw.gds.chip_view`` that prepares a web site for the viewer. ``copy FOLDER``
     writes the viewer's files (:func:`copy_viewer_files`). ``pack CHIP`` writes the chip packs of :func:`chip_packs`
-    as ``<stem>.odchip`` and ``<stem>.detail.odchip``, and with ``--stack`` its Stack JSON (:func:`stack_json`) as
+    as ``<stem>.odchip`` and ``<stem>.detail.odchip``, and with ``--stack`` (and ``--lyp``) its Stack JSON (:func:`stack_json`) as
     ``<stem>.stack.json``, into ``-o DIR`` or the chip's own folder; it removes an older ``<stem>.detail.odchip``
     there when the new packs have no detail level. Each prints the files it wrote with their sizes. Returns 0, or 2
     (with one line on stderr) when no command is given, the folder is a file, or the chip, its cell or the stack does
@@ -383,6 +402,8 @@ def main(argv: list[str] | None = None) -> int:
     pack.add_argument("--cell", metavar="NAME", help="the cell to draw as the top")
     pack.add_argument("--stack", metavar="NAME_OR_PATH",
                       help="a bundled stack name or a stack file (.yaml, or a KLayout .lyp) for <stem>.stack.json")
+    pack.add_argument("--lyp", metavar="PATH",
+                      help="a KLayout .lyp whose names and colours go on the layers of --stack")
     pack.add_argument("--budget", type=int, default=TRIANGLE_BUDGET, metavar="N",
                       help=f"the triangle budget of the overview pack (default: {TRIANGLE_BUDGET:,})")
     args = parser.parse_args(argv)
@@ -405,10 +426,11 @@ def main(argv: list[str] | None = None) -> int:
     if out.is_file():                                                 # these checks come before the long read
         return _fail(f"-o: {out} is a file, not a folder")
     try:
-        stack = None if args.stack is None else stack_json(args.stack)
+        stack = stack_json(args.stack, args.lyp)
     except Exception as err:      # any cause (no such stack, bad YAML, a broken .lyp or .lyt, an unreadable file)
         first = (str(err) or type(err).__name__).splitlines()[0]
-        return _fail(f"--stack: could not load {args.stack}: {first}")
+        named = " with ".join(filter(None, [args.stack, args.lyp]))
+        return _fail(f"--stack: could not load {named}: {first}")
     start = time.perf_counter()
     try:
         packs = chip_packs(chip, cell=args.cell, budget=args.budget)
