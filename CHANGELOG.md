@@ -4,6 +4,8 @@ All notable changes to Optodraw are documented here.
 
 ## [Unreleased]
 
+## [0.11.0b1] (2026-12-03, a beta: `pip install --pre optodraw`)
+
 ### Added
 
 - A GDS chip in 3D at once. `chip_html(gds, stack)` writes a one-file 3D page of a chip, with a layer list, a Stop

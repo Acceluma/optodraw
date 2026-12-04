@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "optodraw"
-version = "0.10.1"
+version = "0.11.0b1"
 description = "Optical setups and photonic chips in 1D schematics, 2D SVG, 3D web scenes, TikZ, and GDS-aware workflows"
 readme = "README.md"
 license = "BSD-3-Clause"

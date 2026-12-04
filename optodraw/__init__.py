@@ -20,7 +20,7 @@ Usage::
     scene.render_video("setup.mp4")
 """
 
-__version__ = "0.10.1"
+__version__ = "0.11.0b1"
 
 # New physics solvers, renderer internals, and compilers stay in their modules.
 # Promote a name to this package root only with a changelog entry. See
