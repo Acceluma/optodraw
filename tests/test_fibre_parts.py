@@ -69,12 +69,15 @@ def test_a_fibre_modulator_has_its_drive_ports_and_follows_its_drive():
                for port in mzm.ports().values())
     with pytest.raises(ValueError):
         optodraw.FiberModulator(modulation="amplitude")
+    with pytest.raises(ValueError):
+        optodraw.FiberModulator(half_wave_voltage_v=0.0)
 
     scene = optodraw.Scene(width=100, height=120, platform="free_space")
     scene.add(mzm)
     scene.add(phase)
-    assert "od fibermod" in scene.render_tikz(view="1d")              # its own symbol, not a labelled box
-    scene.render_tikz(strict=True)                                      # the 2D view draws in TikZ, no fallback
+    # its own symbol in both views, no fallback: one with the two arms, one with the single guide of the phase kind
+    for tikz in (scene.render_tikz(view="1d"), scene.render_tikz(strict=True)):
+        assert tikz.count("{od fibermod=") == 2 and tikz.count("{od fibermod={kind=phase}}") == 1
     light = [InputSignal("port:fibermodulator1:in"), InputSignal("port:fibermodulator2:in")]
 
     def out(drive: float) -> tuple[float, float]:

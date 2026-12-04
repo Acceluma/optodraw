@@ -384,6 +384,8 @@ class FiberModulator(Component):
                  bandwidth_ghz=10.0, **kwargs):
         if modulation not in ("intensity", "phase"):
             raise ValueError(f'modulation is "intensity" or "phase", not {modulation!r}')
+        if float(half_wave_voltage_v) <= 0.0:
+            raise ValueError(f"half_wave_voltage_v is above zero, not {half_wave_voltage_v!r}")
         self.length = float(length)
         self.modulation = modulation
         self.half_wave_voltage_v = float(half_wave_voltage_v)
@@ -403,6 +405,9 @@ class FiberModulator(Component):
             ports[name] = Port(name, Vec3(x, -self.length / 4.0, 0.0), orientation_deg=270.0, width=0.9,
                                kind="electrical")
         return ports
+
+    def symbol_1d(self) -> tuple[str, dict[str, Any]]:
+        return "fibermod", {"kind": "phase"} if self.modulation == "phase" else {}
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
