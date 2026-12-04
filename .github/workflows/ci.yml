@@ -65,8 +65,10 @@ jobs:
         # tests listed as slow (OPTODRAW_FULL); the other legs run the rest.
         env:
           OPTODRAW_FULL: ${{ matrix.full && '1' || '0' }}
+        # loadgroup: the browser tests of the full run go one at a time (tests/conftest.py). The slowest tests are
+        # printed, so a test that outgrows the budget shows in the log.
         run: >
-          python -m pytest tests -q -rs -n auto
+          python -m pytest tests -q -rs -n auto --dist loadgroup --durations=25
           ${{ matrix.coverage && '--cov=optodraw --cov-report=term-missing' || '' }}
 
   types:
