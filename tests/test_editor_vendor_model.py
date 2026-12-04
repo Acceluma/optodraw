@@ -96,10 +96,11 @@ def test_a_look_for_every_unit_of_a_model_goes_into_the_model_map(client, tmp_pa
         "AM-1": {"part": "Mirror", "look": "models/AM-1.glb"}, "AX-9": {"part": "Mirror"}}
     assert (tmp_path / "models" / "AM-1.glb").read_bytes() == GLB.read_bytes()
     # the map keeps its mode, and the new file has the mode of any new file: the others of the lab still read both
-    mask = os.umask(0)
-    os.umask(mask)
-    assert stat.S_IMODE(models.stat().st_mode) == 0o664
-    assert stat.S_IMODE((tmp_path / "models" / "AM-1.glb").stat().st_mode) == 0o666 & ~mask
+    if os.name == "posix":                   # Windows keeps no group and other bits
+        mask = os.umask(0)
+        os.umask(mask)
+        assert stat.S_IMODE(models.stat().st_mode) == 0o664
+        assert stat.S_IMODE((tmp_path / "models" / "AM-1.glb").stat().st_mode) == 0o666 & ~mask
 
 
 # -- the real editor page ------------------------------------------------------ #

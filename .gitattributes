@@ -1,0 +1,2 @@
+# A vendored build is pinned by its bytes (tests/test_gds_lens_vendor.py): a checkout changes no line ending in it.
+optodraw/renderers/js/vendor/** -text

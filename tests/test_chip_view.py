@@ -45,7 +45,10 @@ def test_every_stack_source_gives_the_same_heights_and_materials():
 
 def test_a_gdsfactory_layer_stack_gives_the_same_heights_and_materials():
     pytest.importorskip("gdsfactory")
-    from gdsfactory.gpdk import LAYER_STACK
+    try:
+        from gdsfactory.gpdk import LAYER_STACK
+    except ImportError:                      # gdsfactory 8, which Python 3.11 gets
+        from gdsfactory.generic_tech import LAYER_STACK
 
     _assert_same_on_shared_layers(_shape("gdsfactory_generic"), _shape(LAYER_STACK))
     assert not {"22/0", "23/0", "26/0"} & set(_shape(LAYER_STACK))     # no slab layers the stack does not hold
