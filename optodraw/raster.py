@@ -89,7 +89,7 @@ def _print_with_browser(browser: str, svg: str, path: Path) -> None:
         page.write_text(f'<!doctype html><meta charset="utf-8"><style>@page{{size:{width} {height};margin:0}}'
                         f"html,body{{margin:0}}svg{{display:block}}</style>{svg}", encoding="utf-8")
         run = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-                              f"--user-data-dir={Path(folder) / 'profile'}", f"--print-to-pdf={path}", page.as_uri()],
+                              f"--user-data-dir={Path(folder) / 'profile'}", f"--print-to-pdf={path.resolve()}", page.as_uri()],
                              capture_output=True, timeout=120)
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError(f"{Path(browser).name} did not print the PDF: {run.stderr.decode(errors='replace')[-300:]}")

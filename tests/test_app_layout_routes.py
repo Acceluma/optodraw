@@ -58,6 +58,7 @@ def test_the_viewer_and_its_host_are_served_as_utf8_scripts(client):
 
 
 def _cut(client, gid, **body):
+    pytest.importorskip("gdsfactory")        # an imported file gets its heights from the generic PDK of gdsfactory
     res = client.post(f"/api/gds/{gid}/cross_section", json={"label": "A-A'", **body})
     assert res.status_code == 200, res.text
     return res.json()

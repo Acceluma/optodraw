@@ -116,6 +116,8 @@ All notable changes to Optodraw are documented here.
 
 - The editor shows no tooltip for the 3D view. The tooltip "3D preview" stayed for as long as the pointer was
   over the view, and it lay over the buttons above the view.
+- On Windows, a PDF printed through Chrome or Edge goes to a relative path too. Chrome looked for the folder from
+  its own working folder and printed nothing.
 - A menu of the editor's top bar opens inside the window. In a narrow window the Help button stands at the left
   edge, and its menu ran out of the window.
 - A chip on a bench with a table under it stands on its die, and the die's carrier stands on the table top. The
