@@ -17,19 +17,23 @@ jobs:
   test:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
+    # The time budget of a leg. A leg that outgrows it fails: make tests/slow_tests.txt again, or cut tests.
+    timeout-minutes: ${{ matrix.full && 20 || 10 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           # Every leg installs what a plain `pip install optodraw` brings, plus dev. The slow tests (6 % of the
           # tests, 90 % of the time) run on the coverage leg only; the other legs run the rest.
+          # The coverage leg is the macOS one: its runner has a GPU. The Linux runner draws WebGL on the CPU, and
+          # the same page tests took 5 to 19 times as long there (measured 2026-12-04).
           # Floor until 3.10 EOL (31 Oct 2026): no gdsfactory wheel, so its tests skip.
           - { os: ubuntu-latest, python: "3.10", full: false, coverage: false }
           - { os: ubuntu-latest, python: "3.11", full: false, coverage: false }
-          - { os: ubuntu-latest, python: "3.12", full: true, coverage: true }
+          - { os: ubuntu-latest, python: "3.12", full: false, coverage: false, pages: true }
           - { os: ubuntu-latest, python: "3.13", full: false, coverage: false }
           - { os: ubuntu-latest, python: "3.14", full: false, coverage: false }
-          - { os: macos-latest, python: "3.12", full: false, coverage: false }
+          - { os: macos-latest, python: "3.12", full: true, coverage: true }
           - { os: windows-latest, python: "3.12", full: false, coverage: false }
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +74,13 @@ jobs:
         run: >
           python -m pytest tests -q -rs -n auto --dist loadgroup --durations=25
           ${{ matrix.coverage && '--cov=optodraw --cov-report=term-missing' || '' }}
+
+      - name: A 3D image through headless Chrome on Linux
+        # The page tests run on macOS. This keeps one short check that Chrome starts and draws on Linux.
+        if: matrix.pages
+        env:
+          OPTODRAW_FULL: "1"
+        run: python -m pytest tests/test_render_3d_image.py -q -rs
 
   types:
     name: mypy public names
