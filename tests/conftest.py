@@ -64,14 +64,13 @@ def pytest_collection_modifyitems(config, items):
     tests and 90 % of the time. ``OPTODRAW_FULL=1``, the run before a merge, keeps them. ``OPTODRAW_SLOW=1`` also
     runs the tests marked ``slow``, which take minutes.
 
-    The browser tests of a full run share one xdist group, so ``--dist loadgroup`` runs them one at a time: on a
-    computer with no GPU, pages that draw at the same time run out of time. On Windows they skip, as the 3D pages
-    have no Windows support yet."""
+    On Windows the browser tests of a full run skip: the page tests have no Windows support yet."""
 
-    no_pages = pytest.mark.skip(reason="the 3D pages run on macOS and Linux")
-    for item in items:
-        if _drives_a_browser(item):
-            item.add_marker(no_pages if sys.platform == "win32" else pytest.mark.xdist_group("browser"))
+    if sys.platform == "win32":
+        no_pages = pytest.mark.skip(reason="the page tests run on macOS and Linux")
+        for item in items:
+            if _drives_a_browser(item):
+                item.add_marker(no_pages)
 
     everything = os.environ.get("OPTODRAW_SLOW") == "1"
     if not everything:

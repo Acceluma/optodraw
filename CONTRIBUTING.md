@@ -58,8 +58,9 @@ Each one drives a throwaway workspace, so your own saved scenes are untouched.
 OPTODRAW_FULL=1 pytest -q && ruff check optodraw tests && mypy optodraw/__init__.py optodraw/_compat.py && mkdocs build --strict
 ```
 
-`OPTODRAW_FULL=1` runs every test, the slow ones too. The everyday `pytest -q` leaves out the tests that took 1 s or
-more in a timed run; `tests/slow_tests.txt` lists them. When you add a slow test, or make one fast, list them again:
+`OPTODRAW_FULL=1` runs every test, the slow ones too (about 4 minutes with `-n 3`). CI runs only the everyday tests,
+so this run is the check of the editor and 3D pages. The everyday `pytest -q` leaves out the tests that drive a
+browser and the tests that took 1 s or more in a timed run; `tests/slow_tests.txt` lists them. When you add a slow test, or make one fast, list them again:
 `OPTODRAW_FULL=1 pytest -q --durations=0 > timed.log`, then `python scripts/slow_tests.py timed.log`.
 
 Say what you changed and how you checked it. If you added a component, include

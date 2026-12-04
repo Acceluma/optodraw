@@ -18,23 +18,24 @@ jobs:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     # The time budget of a leg. A leg that outgrows it fails: make tests/slow_tests.txt again, or cut tests.
-    timeout-minutes: ${{ matrix.full && 20 || 10 }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Every leg installs what a plain `pip install optodraw` brings, plus dev. The slow tests (6 % of the
-          # tests, 90 % of the time) run on the coverage leg only; the other legs run the rest.
-          # The coverage leg is the macOS one: its runner has a GPU. The Linux runner draws WebGL on the CPU, and
-          # the same page tests took 5 to 19 times as long there (measured 2026-12-04).
+          # Every leg installs what a plain `pip install optodraw` brings, plus dev, and runs the everyday tests.
+          # The slow tests and the page tests (6 % of the tests, 90 % of the time) run before a merge on the
+          # developer's computer (CONTRIBUTING.md), not here: these runners draw WebGL on the CPU, so the full run
+          # took 14 min on macOS and 28 min on Linux against 4 min on a laptop, and its timing checks failed
+          # (measured 2026-12-04).
           # Floor until 3.10 EOL (31 Oct 2026): no gdsfactory wheel, so its tests skip.
-          - { os: ubuntu-latest, python: "3.10", full: false, coverage: false }
-          - { os: ubuntu-latest, python: "3.11", full: false, coverage: false }
-          - { os: ubuntu-latest, python: "3.12", full: false, coverage: false, pages: true }
-          - { os: ubuntu-latest, python: "3.13", full: false, coverage: false }
-          - { os: ubuntu-latest, python: "3.14", full: false, coverage: false }
-          - { os: macos-latest, python: "3.12", full: true, coverage: true }
-          - { os: windows-latest, python: "3.12", full: false, coverage: false }
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.12", coverage: true }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.12" }
+          - { os: windows-latest, python: "3.12" }
     steps:
       - uses: actions/checkout@v4
 
@@ -65,19 +66,15 @@ jobs:
           ruff check optodraw tests scripts
 
       - name: Test
-        # The coverage job enforces [tool.coverage.report] fail_under and keeps the
-        # tests listed as slow (OPTODRAW_FULL); the other legs run the rest.
-        env:
-          OPTODRAW_FULL: ${{ matrix.full && '1' || '0' }}
-        # loadgroup: the browser tests of the full run go one at a time (tests/conftest.py). The slowest tests are
-        # printed, so a test that outgrows the budget shows in the log.
+        # The coverage leg enforces [tool.coverage.report] fail_under. The slowest tests are printed, so a test
+        # that outgrows the budget shows in the log.
         run: >
-          python -m pytest tests -q -rs -n auto --dist loadgroup --durations=25
+          python -m pytest tests -q -rs -n auto --durations=25
           ${{ matrix.coverage && '--cov=optodraw --cov-report=term-missing' || '' }}
 
       - name: A 3D image through headless Chrome on Linux
-        # The page tests run on macOS. This keeps one short check that Chrome starts and draws on Linux.
-        if: matrix.pages
+        # One short check that Chrome starts and draws here.
+        if: matrix.coverage
         env:
           OPTODRAW_FULL: "1"
         run: python -m pytest tests/test_render_3d_image.py -q -rs
@@ -85,6 +82,7 @@ jobs:
   types:
     name: mypy public names
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -101,6 +99,7 @@ jobs:
   extras-manim:
     name: manim extra
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -121,6 +120,7 @@ jobs:
   install:
     name: pip install, then use it from elsewhere · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
