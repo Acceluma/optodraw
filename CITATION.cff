@@ -12,7 +12,7 @@ authors:
     family-names: Allo
     affiliation: "ACCELUMA"
     orcid: "https://orcid.org/0009-0005-2027-5794"
-version: 0.11.0b1
+version: 0.11.0b2
 license: BSD-3-Clause
 keywords:
   - optics

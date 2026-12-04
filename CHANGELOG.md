@@ -4,6 +4,8 @@ All notable changes to Optodraw are documented here.
 
 ## [Unreleased]
 
+## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
+
 ### Added
 
 - A KLayout `.lyp` beside a stack file in the chip viewer: `chip_html(gds, stack, lyp=...)`, `stack_json(stack, lyp=...)`
