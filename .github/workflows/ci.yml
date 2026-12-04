@@ -107,7 +107,9 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: System libraries manim needs
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev ffmpeg pkg-config
+        # No ffmpeg package: manim brings FFmpeg with PyAV, and that package is 130 downloads from a mirror that
+        # is slow at times.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev pkg-config
       - name: Install
         run: |
           python -m pip install --upgrade pip
