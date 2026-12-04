@@ -33,6 +33,7 @@ from optodraw.schema import (
     SCHEMA_VERSION,
     UNITS,
     component_from_spec,
+    present_port_names,
     scene_from_spec,
 )
 
@@ -488,7 +489,7 @@ class EditorSession:
 
         self._lock = RLock()
         self._scene_cache = RetainedScene()
-        self._spec = deepcopy(spec) if spec is not None else empty_scene_spec()
+        self._spec = present_port_names(deepcopy(spec)) if spec is not None else empty_scene_spec()
         self._spec.setdefault("trace_mode", DEFAULT_TRACE_MODE)
         self._counter = 0
         self._sync_counter()
@@ -572,7 +573,7 @@ class EditorSession:
         files often share them."""
 
         with self._lock:
-            spec = deepcopy(spec)
+            spec = present_port_names(deepcopy(spec))
             if edit:
                 before = self._spec.get("components", [])
                 old = {entry.get("id"): entry for entry in _entries(before) if entry.get("id")}

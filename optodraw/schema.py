@@ -16,7 +16,7 @@ from optodraw.core.routing import FiberRoute, Route, WaveguideRoute, WireBond
 from optodraw.core.scene import Scene
 from optodraw.core.transform import Transform, Vec3
 from optodraw.provenance import Source, Sourced
-from optodraw.registry import build_component, component_registry
+from optodraw.registry import build_component, component_registry, get_component_class
 
 _MISSING = object()  # "the constructor names no default for this parameter"
 
@@ -954,6 +954,35 @@ def _add_beam_from_spec(scene: Scene, beam_spec: dict[str, Any], refs: dict[str,
         if _k in beam_spec:
             setattr(added, _k, beam_spec[_k])
     return _owned(added, owner)
+
+
+def present_port_names(spec: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite in place each ``[part id, port]`` end of a route or a beam of ``spec`` that names a port as its part
+    did before (``Component.old_port_names``). A scene built from a spec has the names of today already; this is for
+    code that reads the spec itself, as the editor does. Returns ``spec``."""
+
+    renamed: dict[str, dict[str, str]] = {}
+
+    def note(entries: Any) -> None:
+        for entry in entries or []:
+            old = getattr(get_component_class(str(entry.get("type"))), "old_port_names", None)
+            if old and entry.get("id"):
+                renamed[entry["id"]] = old
+            note(entry.get("children"))
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            value = list(value.values())
+        elif isinstance(value, list) and len(value) == 2 and all(isinstance(item, str) for item in value):
+            value[1] = renamed.get(value[0], {}).get(value[1], value[1])
+        if isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    note(spec.get("components"))
+    if renamed:
+        walk([spec.get("routes"), spec.get("beams")])
+    return spec
 
 
 def scene_from_spec(spec: dict[str, Any], *, base: str | Path | None = None) -> Scene:
