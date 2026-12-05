@@ -1,4 +1,5 @@
-"""Optic mounts: KM-class kinematic mirror mounts, LMR-class lens mounts, an SM1 lens tube and an SM1 iris.
+"""Optic mounts: KM-class kinematic mirror mounts, LMR-class lens mounts, CCM-class cage cubes for beam splitter
+cubes, an SM1 lens tube and an SM1 iris.
 
 The frame of every mount: the beam runs along +x, z is up, the mount's bottom is on z = 0, and the optic sits on
 the x axis lifted to its centre height. Anchor ``optic`` is the optic's centre on the front face; ``post_top`` is
@@ -10,7 +11,7 @@ import math
 import build123d as bd
 from cad import model
 
-from _common import Frame, Spec
+from _common import CUBE_1IN, CUBE_20MM, Frame, Spec
 from _details import along_x as _along_x, ball, collared_screw, knurled_knob, socket_screw, spring
 from _looks import look
 
@@ -65,6 +66,12 @@ SM2_MINOR = 51.00                                   # src: sm2-minor
 BORE_CLEARANCE = 0.2                                # src: bore-clearance
 TUBE_OD, TUBE_DEPTH, TUBE_THREAD, TUBE_CA = 30.5, 25.4, 3.0, 22.9   # src: sm1l10
 IRIS_OD, IRIS_T, IRIS_THREAD, IRIS_OPEN = 35.8, 11.9, 3.3, 12.0     # src: sm1d12d
+CCM1_SIDE, CCM1_C = 38.1, 19.05                     # src: ccm1
+CCM1_CAGE, CCM1_PIN, CCM1_PIN_SPAN = 30.0, 2.4, 31.2    # src: ccm1-cage
+CCM5_SIDE, CCM5_C, CCM5_CAGE = 30.0, 16.3, 16.0     # src: ccm5
+N4_40_MINOR = 2.157                                 # src: n4-40-minor
+CAGE_HOLE_DEPTH, PIN_DEPTH = 5.0, 2.5               # src: cage-hole-depth
+CCM_CHAMFER = 0.5                                   # src: ccm-chamfer
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -261,6 +268,51 @@ def iris():
     return look(body, "anodized_black")
 
 
+def cage_cube(side, centre, cage, bore, cube, pin=None, light=False):
+    """A CCM-class cage cube housing: the block on z = 0 with chamfered edges, the optic at ``centre`` above its
+    middle; a threaded bore (``bore``, the thread's minor diameter) through each pair of opposite sides on the axis;
+    the pocket of the ``cube``; on each side four 4-40 cage holes on a ``cage`` square round the bore and two location
+    holes (``pin``: diameter, span) at the axis height; the post tap under the optic. The light twin keeps the block,
+    the bores and the pocket."""
+
+    body = bd.Box(side, side, side, align=_BASE)
+    if not light:
+        body = bd.chamfer(body.edges(), CCM_CHAMFER)
+    cutters = [bd.Pos(0, 0, centre) * bd.Box(cube + BORE_CLEARANCE, cube + BORE_CLEARANCE, cube + BORE_CLEARANCE)]
+    face = [_along_x(_hole(bore, side, light), -side / 2, 0.0, centre)]
+    if not light:
+        face += [_along_x(bd.Cylinder(N4_40_MINOR / 2, CAGE_HOLE_DEPTH, align=_BASE), -side / 2, y, centre + z)
+                 for y in (-cage / 2, cage / 2) for z in (-cage / 2, cage / 2)]
+        if pin:
+            face += [_along_x(bd.Cylinder(pin[0] / 2, PIN_DEPTH, align=_BASE), -side / 2, y, centre)
+                     for y in (-pin[1] / 2, pin[1] / 2)]
+        cutters.append(bd.Cylinder(M4_MINOR / 2, TAP_DEPTH, align=_BASE))
+    cutters += [bd.Rot(0, 0, turn) * cut for turn in (0, 90, 180, 270) for cut in face]
+    body = body.cut(*cutters)
+    body.label = "body"
+    return look(body, "anodized_black")
+
+
+@model
+def cage_cube_30mm():
+    return cage_cube(CCM1_SIDE, CCM1_C, CCM1_CAGE, SM1_MINOR, CUBE_1IN, (CCM1_PIN, CCM1_PIN_SPAN))
+
+
+@model
+def cage_cube_30mm_light():
+    return cage_cube(CCM1_SIDE, CCM1_C, CCM1_CAGE, SM1_MINOR, CUBE_1IN, light=True)
+
+
+@model
+def cage_cube_16mm():
+    return cage_cube(CCM5_SIDE, CCM5_C, CCM5_CAGE, SM05_MINOR, CUBE_20MM)
+
+
+@model
+def cage_cube_16mm_light():
+    return cage_cube(CCM5_SIDE, CCM5_C, CCM5_CAGE, SM05_MINOR, CUBE_20MM, light=True)
+
+
 @model
 def mount_km05_light():
     return kinematic(KM05_W, KM05_C, KM05_BODY, KM05_INSET, KM05_FRONT, KM05_GAP, KM05_STACK, KM05_DEPTH,
@@ -328,15 +380,18 @@ def iris_sm1d12d():
     return iris()
 
 
-def _mount(fn, title, cls, centre, post_x, sources, optic_x=0.0, light=None):
+def _mount(fn, title, cls, centre, post_x, sources, optic_x=0.0, light=None, fine=None):
     """A mount's anchors: ``optic`` on the optic's axis at ``optic_x`` (a mirror's face sits on the front face; a
-    lens sits in the middle of its ring), ``post_top`` at the tapped hole underneath. ``light``: its light twin."""
+    lens sits in the middle of its ring), ``post_top`` at the tapped hole underneath. ``light``: its light twin;
+    ``fine``: its mesh setting, when the default is too dense."""
 
-    return Spec(model=fn, title=title, cls=cls, sources=sources, light=light,
+    return Spec(model=fn, title=title, cls=cls, sources=sources, light=light, fine=fine,
                 anchors={"optic": Frame((optic_x, 0.0, centre)), "post_top": Frame((post_x, 0.0, 0.0))})
 
 
 KM = ["km-knob", "km-plates", "km-shape", "km-setscrew", "km-adjuster-thread", "m4-minor", "n8-32-minor"]
+cage_mesh = {"angle": 10}          # its many small holes: the default mesh is over the budget
+CAGE_CUBE = ["n4-40-minor", "cage-hole-depth", "ccm-chamfer", "bore-clearance", "m4-minor", "post-top-depth"]
 MODELS = {
     "mount_km05": _mount(mount_km05, "Kinematic mirror mount, 1/2 in", "KM05-class", KM05_C, KM05_POST_X,
                          ["km05", "km05-bore", "km05-depth", "km05-adjusters", "km05-plates", "km05-adjuster", "km-post-hole-x", *KM],
@@ -360,6 +415,12 @@ MODELS = {
     "iris_sm1d12d": Spec(model=iris_sm1d12d, title="SM1 iris, 12 mm", cls="SM1D12D-class",
                          anchors={"optic": Frame((IRIS_T / 2, 0.0, 0.0))},
                          sources=["sm1d12d", "sm1-thread"]),
+    "cage_cube_30mm": _mount(cage_cube_30mm, "Cage cube for a 1 in beam splitter cube, 30 mm cage", "CCM1-class",
+                             CCM1_C, 0.0, ["ccm1", "ccm1-cage", "cube-1in", "sm1-minor", *CAGE_CUBE],
+                             light=cage_cube_30mm_light, fine=cage_mesh),
+    "cage_cube_16mm": _mount(cage_cube_16mm, "Cage cube for a 20 mm beam splitter cube, 16 mm cage", "CCM5-class",
+                             CCM5_C, 0.0, ["ccm5", "cube-20mm", "sm05-minor", *CAGE_CUBE],
+                             light=cage_cube_16mm_light, fine=cage_mesh),
 }
 
 

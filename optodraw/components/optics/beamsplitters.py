@@ -197,7 +197,21 @@ class PBS(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD look the 3D view draws for this cube: the catalogue cube in its cage cube on a post. None on a
+        stage, or past the 1 in cube (the drawn cube and bracket stay). A mirror image of the part (one flip) puts the
+        coating on the other diagonal: the cube and its cage cube make a quarter ``turn``."""
+
+        mount = _replica_mount(self, "cube")
+        if mount is None:
+            return None
+        mirrored = bool(getattr(self, "flip_horizontal", False)) != bool(getattr(self, "flip_vertical", False))
+        return {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": _replica_glass(self, "cube"),
+                "turn": math.pi / 2 if mirrored else 0.0}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}       # the cage cube and its glass are the whole look
         edge = self.aperture * 0.72
         # Cube on a bracket-style beamsplitter mount (Polaris B05G silhouette): a machined
         # base platform with chamfered look, a short back wall off the beam axis, and two

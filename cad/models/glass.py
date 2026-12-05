@@ -1,4 +1,5 @@
-"""Optics: catalogue mirrors, N-BK7 lenses and a plate beam splitter, each one glass solid with painted faces.
+"""Optics: catalogue mirrors, N-BK7 lenses and a plate beam splitter, each one glass solid with painted faces, and
+beam splitter cubes (the glass and a coating sheet inside it, the anchor ``optic`` at the cube's centre).
 
 The frame: the optic's axis is the x axis and its front (the face the light meets first) faces -x. A mirror's or a
 plate's coated face is that front face; a plano lens has its curved face in front. Anchor ``optic``: the coated
@@ -11,10 +12,11 @@ import math
 import build123d as bd
 from cad import model
 
-from _common import Frame, Spec
+from _common import CUBE_1IN, CUBE_20MM, Frame, Spec
 from _looks import look, paint_look
 
 CHAMFER = 0.2                   # src: lens-chamfer
+COAT_T, COAT_INSET = 0.1, 0.3   # src: cube-coating
 glass_mesh = {"angle": 10}          # no tolerance: the exporter then holds sphere faces less tightly
 LIGHT_CHORDS = 4                # src: light-chords
 
@@ -178,6 +180,18 @@ def plate(diameter: float, centre: float, wedge_deg: float, chords: int = 0) -> 
     return _finish(body, r, 0.0, "coating_dielectric")
 
 
+def cube(edge: float) -> bd.Compound:
+    """A beam splitter cube centred on the origin: the glass, and its coating on the diagonal plane x = y that turns
+    a beam along +x to +y. The coating is a thin sheet inside the glass: two prisms touching on one plane would
+    flicker in a render."""
+
+    glass = look(bd.Box(edge, edge, edge), "glass")
+    span = edge * math.sqrt(2) - 2 * COAT_INSET
+    sheet = look(bd.Rot(0, 0, 45) * bd.Box(span, COAT_T, edge - 2 * COAT_INSET), "coating_dielectric")
+    glass.label, sheet.label = "glass", "coating"
+    return bd.Compound(children=[glass, sheet], label="cube")
+
+
 MODELS = {}
 
 
@@ -227,6 +241,11 @@ _add("glass_plate_1in", lambda chords=0: plate(_dia, _centre, _wedge, chords), "
      f"{_item}-class", 0.0, ["bsw10", "lens-chamfer"],
      {"kind": "plate", "form": "flat", "diameter": _dia, "focal": None,
       "thickness": _centre + _dia / 2 * math.tan(math.radians(_wedge))})
+for _edge, _item, _name in ((CUBE_1IN, "BS013", "1in"), (CUBE_20MM, "BS016", "20mm")):
+    MODELS[f"glass_cube_{_name}"] = Spec(
+        model=_declare(f"glass_cube_{_name}", lambda e=_edge: cube(e)), title=f"Beam splitter cube, {_edge:g} mm",
+        cls=f"{_item}-class", sources=[f"cube-{_name}", "cube-coating"], anchors={"optic": Frame((0.0, 0.0, 0.0))},
+        optic={"kind": "cube", "form": "flat", "diameter": _edge, "focal": None, "thickness": _edge})
 
 
 if __name__ == "__main__":

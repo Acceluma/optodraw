@@ -13,16 +13,18 @@ import numpy as np
 
 from optodraw.hardware import MM_PER_UNIT, catalog
 
-# The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings).
+# The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings);
+# a cage cube holds the side of its cube (CCM5 and CCM1 drawings).
 MOUNTS = {
     "mirror": (("mount_km05", 12.7), ("mount_km100", 25.4), ("mount_km200", 50.8)),
     "lens": (("mount_lmr05", 12.7), ("mount_lmr1", 25.4), ("mount_lmr2", 50.8)),
+    "cube": (("cage_cube_16mm", 20.0), ("cage_cube_30mm", 25.4)),
 }
 FIT = 0.5               # mm: an optic this much larger than a class still takes it (catalogue optics run a hair over)
 
 
 def mount_for(kind: str, aperture_units: float) -> str | None:
-    """The smallest catalogue mount of ``kind`` ("mirror" or "lens") that holds an optic of ``aperture_units``
+    """The smallest catalogue mount of ``kind`` ("mirror", "lens" or "cube") that holds an optic of ``aperture_units``
     (the part's aperture in the view's units); None when the optic is larger than every class."""
 
     if kind not in MOUNTS:
@@ -31,22 +33,23 @@ def mount_for(kind: str, aperture_units: float) -> str | None:
     return next((name for name, holds in MOUNTS[kind] if size <= holds + FIT), None)
 
 
-def _class_diameter(aperture_units: float) -> float | None:
-    """The catalogue diameter (mm) of the smallest class that holds an optic of ``aperture_units``."""
+def _class_diameter(aperture_units: float, kind: str = "mirror") -> float | None:
+    """The catalogue diameter (mm) of the smallest class of ``kind`` that holds an optic of ``aperture_units``."""
 
     size = float(aperture_units) * MM_PER_UNIT
-    return next((holds for _, holds in MOUNTS["mirror"] if size <= holds + FIT), None)
+    return next((holds for _, holds in MOUNTS[kind] if size <= holds + FIT), None)
 
 
 def glass_for(kind: str, aperture_units: float, form: str = "flat", focal_units: float | None = None) -> str | None:
     """The catalogue glass the 3D view draws for an optic: ``kind`` "mirror" (``form`` "flat" or "concave"), "lens"
-    (``form`` "bi" or "plano"; the sign of the focal length picks convex or concave) or "plate". The diameter is the
+    (``form`` "bi" or "plano"; the sign of the focal length picks convex or concave), "plate" or "cube" (the side of
+    the cube of the smallest cage cube that holds the aperture). The diameter is the
     class that holds the aperture; the focal length is the catalogue's nearest by ratio, and with none (None or 0)
     the item nearest twice the diameter. None when the catalogue has no such glass: the part keeps its drawn one."""
 
-    if kind not in ("mirror", "lens", "plate"):
-        raise ValueError(f"kind is mirror, lens or plate, got {kind!r}")
-    diameter = _class_diameter(aperture_units)
+    if kind not in ("mirror", "lens", "plate", "cube"):
+        raise ValueError(f"kind is mirror, lens, plate or cube, got {kind!r}")
+    diameter = _class_diameter(aperture_units, "cube" if kind == "cube" else "mirror")
     if diameter is None:
         return None
     focal = float(focal_units or 0.0) * MM_PER_UNIT
@@ -55,7 +58,7 @@ def glass_for(kind: str, aperture_units: float, form: str = "flat", focal_units:
             raise ValueError(f"a lens form is bi or plano, got {form!r}")
         want = ("b" if form == "bi" else "p") + ("cv" if focal < 0 else "cx")
     else:
-        want = "flat" if kind == "plate" else form
+        want = "flat" if kind in ("plate", "cube") else form
     found = [(key, e.optic) for key, e in catalog.models().items() if e.optic and e.optic["kind"] == kind
              and e.optic["form"] == want and abs(e.optic["diameter"] - diameter) < 1e-6]
     if not found:
@@ -91,6 +94,15 @@ def _turn(rotation) -> np.ndarray:
     ry = np.array([[math.cos(y), 0, math.sin(y)], [0, 1, 0], [-math.sin(y), 0, math.cos(y)]])
     rz = np.array([[math.cos(z), -math.sin(z), 0], [math.sin(z), math.cos(z), 0], [0, 0, 1]])
     return rx @ ry @ rz                                        # three.js order "XYZ"
+
+
+def _euler(m) -> tuple[float, float, float]:
+    """The Euler XYZ angles (three.js order) of the rotation matrix ``m``: the inverse of ``_turn``."""
+
+    y = math.asin(max(-1.0, min(1.0, m[0][2])))
+    if abs(m[0][2]) < 1.0 - 1e-9:
+        return math.atan2(-m[1][2], m[2][2]), y, math.atan2(-m[0][1], m[0][0])
+    return math.atan2(m[2][1], m[1][1]), y, 0.0
 
 
 def _view(point_mm) -> np.ndarray:

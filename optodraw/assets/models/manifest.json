@@ -212,6 +212,145 @@
     "lod": 284
    }
   },
+  "cage_cube_16mm": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      16.3
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -15.0,
+    -15.0,
+    0.0,
+    15.0,
+    15.0,
+    30.0
+   ],
+   "bytes": 206156,
+   "cls": "CCM5-class",
+   "glb": "cage_cube_16mm.glb",
+   "lod": "cage_cube_16mm.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "ccm5",
+    "cube-20mm",
+    "sm05-minor",
+    "n4-40-minor",
+    "cage-hole-depth",
+    "ccm-chamfer",
+    "bore-clearance",
+    "m4-minor",
+    "post-top-depth"
+   ],
+   "title": "Cage cube for a 20 mm beam splitter cube, 16 mm cage",
+   "triangles": {
+    "glb": 6184,
+    "lod": 424
+   }
+  },
+  "cage_cube_30mm": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      19.05
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -19.05,
+    -19.05,
+    -0.0,
+    19.05,
+    19.05,
+    38.1
+   ],
+   "bytes": 330736,
+   "cls": "CCM1-class",
+   "glb": "cage_cube_30mm.glb",
+   "lod": "cage_cube_30mm.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "ccm1",
+    "ccm1-cage",
+    "cube-1in",
+    "sm1-minor",
+    "n4-40-minor",
+    "cage-hole-depth",
+    "ccm-chamfer",
+    "bore-clearance",
+    "m4-minor",
+    "post-top-depth"
+   ],
+   "title": "Cage cube for a 1 in beam splitter cube, 30 mm cage",
+   "triangles": {
+    "glb": 10060,
+    "lod": 468
+   }
+  },
   "fork_cf125": {
    "anchors": {
     "bottom": {
@@ -294,6 +433,112 @@
    "triangles": {
     "glb": 2172,
     "lod": 608
+   }
+  },
+  "glass_cube_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -12.7,
+    -12.7,
+    -12.7,
+    12.7,
+    12.7,
+    12.7
+   ],
+   "bytes": 7960,
+   "cls": "BS013-class",
+   "glb": "glass_cube_1in.glb",
+   "lod": "glass_cube_1in.lod.glb",
+   "looks": [
+    "coating_dielectric",
+    "glass"
+   ],
+   "optic": {
+    "diameter": 25.4,
+    "focal": null,
+    "form": "flat",
+    "kind": "cube",
+    "thickness": 25.4
+   },
+   "sources": [
+    "cube-1in",
+    "cube-coating"
+   ],
+   "title": "Beam splitter cube, 25.4 mm",
+   "triangles": {
+    "glb": 24,
+    "lod": 24
+   }
+  },
+  "glass_cube_20mm": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -10.0,
+    -10.0,
+    -10.0,
+    10.0,
+    10.0,
+    10.0
+   ],
+   "bytes": 7760,
+   "cls": "BS016-class",
+   "glb": "glass_cube_20mm.glb",
+   "lod": "glass_cube_20mm.lod.glb",
+   "looks": [
+    "coating_dielectric",
+    "glass"
+   ],
+   "optic": {
+    "diameter": 20.0,
+    "focal": null,
+    "form": "flat",
+    "kind": "cube",
+    "thickness": 20.0
+   },
+   "sources": [
+    "cube-20mm",
+    "cube-coating"
+   ],
+   "title": "Beam splitter cube, 20 mm",
+   "triangles": {
+    "glb": 24,
+    "lod": 24
    }
   },
   "glass_lens_bcv_0p5in_f50": {

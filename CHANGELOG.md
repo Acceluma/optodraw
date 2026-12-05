@@ -15,6 +15,9 @@ All notable changes to Optodraw are documented here.
 
 - The `<optodraw-chip>` button "3D of this area" is gone: 3D after a 2D view that shows less than half of the chip
   shows that area in full detail.
+- `PBS` and `NonPolarizingBeamSplitter` draw in 3D as a glass cube in a cage cube on a post: a 20 mm cube in a
+  CCM5-class 16 mm cage cube up to a 20 mm aperture, a 1 in cube in a CCM1-class 30 mm cage cube up to 1 in. A
+  flipped cube turns its coated diagonal with the 2D drawing.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

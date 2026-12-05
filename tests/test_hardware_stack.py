@@ -13,6 +13,51 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("mirror", 4.0) == "mount_km05"
     assert mount_for("lens", 16.0) == "mount_lmr2"
     assert mount_for("mirror", 25.0) is None               # past 2 in: the present look stays
+    assert mount_for("cube", 5.0) == "cage_cube_16mm"      # 12.7 mm: the 20 mm cube of the 16 mm cage
+
+
+def _part_alone(part):
+    from optodraw import Scene
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = Scene(title="t", width=60, height=40, platform="free_space")
+    scene.add(part)
+    renderer = ThreeJsRenderer(scene)
+    data = renderer._collect_scene_data()
+    return next(i for i in data if i.get("stack")), renderer.page_constants(data).beam_plane
+
+
+# Each replica part, its catalogue mount and the glass seated in it (None: the mount is the whole look).
+REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
+            ("PBS", {"aperture": 5.0}, "cage_cube_16mm", "glass_cube_20mm"),
+            ("NonPolarizingBeamSplitter", {}, "cage_cube_30mm", "glass_cube_1in")]
+
+
+@pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
+def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwargs, mount, glass):
+    import optodraw
+    from optodraw.hardware.stack import Placement, world_anchor
+
+    item, beam = _part_alone(getattr(optodraw, name)(center=(0, 0), **kwargs))
+    models = [geo["model"] for geo in item["stack"]]
+    assert models[:2 if glass else 1] == [mount, glass][:2 if glass else 1], models
+    assert any(m.startswith("post_tr_") for m in models), models
+    mount_geo = item["stack"][0]
+    placed = Placement(mount_geo["model"], tuple(mount_geo["position"]), tuple(mount_geo["rotation"]))
+    assert world_anchor(placed, "optic") == pytest.approx((0.0, beam, 0.0), abs=1e-6)       # on the beam point
+    if glass:
+        seated = item["stack"][1]
+        held = Placement(seated["model"], tuple(seated["position"]), tuple(seated["rotation"]))
+        assert world_anchor(held, "optic") == pytest.approx((0.0, beam, 0.0), abs=1e-6)
+    assert not item["geometry"].get("children"), item["geometry"]                         # no drawn look left
+    if glass and glass.startswith("glass_cube_"):     # the coating on the diagonal x = y (CAD) that turns +x to +y
+        import numpy as np
+
+        from optodraw.hardware.glb import read_glb
+
+        mesh = read_glb(catalog.models()[glass].path("glb"))                 # glTF: CAD y is -z, in metres
+        coat = {v for face, look in zip(mesh.faces, mesh.face_looks) if look == "coating_dielectric" for v in face}
+        assert coat and np.abs(mesh.vertices[sorted(coat)] @ (1.0, 0.0, 1.0)).max() < 1e-4
 
 
 def test_each_catalogue_lens_is_the_choice_for_its_own_focal_length():
@@ -37,6 +82,8 @@ def test_glass_takes_the_next_class_up_and_skips_what_the_catalogue_lacks():
     assert glass_for("lens", 20.0, "bi", -40.0) is None                              # no Ø2 in bi-concave
     assert glass_for("plate", 10.0) == "glass_plate_1in"
     assert glass_for("plate", 5.0) is None                                           # the plate is Ø1 in only
+    assert glass_for("cube", 9.0) == "glass_cube_1in"                                # 22.9 mm: past the 20 mm cube
+    assert glass_for("cube", 20.0) is None                                           # no 2 in cube in a cage cube
 
 
 def test_a_plano_lens_keeps_its_form_through_save_and_load():
@@ -210,10 +257,10 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
 
     from optodraw import Lens
 
-    def stack(part, flip: bool) -> list[dict]:
+    def stack(part, flip: bool, vertical: bool = False) -> list[dict]:
         scene = Scene(title="t", width=80, height=60, platform="free_space")
         placed = scene.add(part)
-        placed.flip_horizontal = flip
+        placed.flip_horizontal, placed.flip_vertical = flip, vertical
         item = next(i for i in ThreeJsRenderer(scene)._collect_scene_data() if i.get("sid") == part.component_type.lower() + "1")
         return item["stack"]
 
@@ -234,6 +281,18 @@ def test_a_flipped_mirror_turns_its_mount_with_its_glass():
     lens, turned = stack(Lens(center=(0, 0), form="plano"), False), stack(Lens(center=(0, 0), form="plano"), True)
     assert lens[1]["model"].startswith("glass_lens_pcx_")
     assert math.cos(turned[1]["rotation"][1] - lens[1]["rotation"][1]) == pytest.approx(-1.0)   # the curve faces back
+    from optodraw import PBS
+
+    # a cube's mirror image puts its coated diagonal on the other diagonal: a quarter turn; two flips cancel
+    plain, tilted = (stack(PBS(center=(0, 0), **kw), False) for kw in ({}, {"rotation_y": 30.0}))
+    assert math.sin(plain[1]["rotation"][1]) == pytest.approx(0.0, abs=1e-9)    # unflipped: the glass's own diagonal
+    for flips in ((True, False), (False, True)):
+        cube, back = stack(PBS(center=(0, 0)), *flips), stack(PBS(center=(0, 0), rotation_y=30.0), *flips)
+        assert math.cos(cube[1]["rotation"][1] - plain[1]["rotation"][1]) == pytest.approx(0.0, abs=1e-9)
+        assert np.allclose(_turn(back[1]["rotation"]) @ _turn((0.0, math.pi / 2, 0.0)), _turn(tilted[1]["rotation"])) \
+            or np.allclose(_turn(back[1]["rotation"]), _turn(tilted[1]["rotation"]) @ _turn((0.0, math.pi / 2, 0.0)))
+    both = stack(PBS(center=(0, 0)), True, True)
+    assert math.sin(both[1]["rotation"][1] - plain[1]["rotation"][1]) == pytest.approx(0.0, abs=1e-9)
 
 
 def _stack_of(part) -> tuple[dict, list[dict]]:

@@ -850,7 +850,7 @@ class ThreeJsRenderer:
 
         import numpy as np
 
-        from optodraw.hardware.stack import _turn, glass_at, post_stack, stack
+        from optodraw.hardware.stack import _euler, _turn, glass_at, post_stack, stack
         from optodraw.renderers.vector3d_scene import post_point
 
         posted = [i for i in items if i.get("type") == "mesh" and i.get("beamPlane") and i.get("geometry")
@@ -873,6 +873,11 @@ class ThreeJsRenderer:
                 if sx < 0:                               # the coated face turns round: the mount goes behind it
                     # R Ry(pi) for any Euler XYZ triple: with no tilt the third angle is 0, as before
                     rotation, yaw = (rotation[0], rotation[1] + math.pi, -rotation[2]), yaw + math.pi
+                turn = hardware.get("turn", 0.0)         # the part's own turn of its mount and glass (a flipped cube)
+                if turn:
+                    rotation = (_euler(_turn(rotation) @ _turn((0.0, turn, 0.0))) if item.get("tilted")
+                                else (rotation[0], rotation[1] + turn, rotation[2]))
+                    yaw += turn
                 glass = hardware.get("glass")            # the catalogue glass in the mount: the part draws none
                 turned = rotation if item.get("tilted") else None    # out of the table plane: the mount and glass too
                 if look is not None:

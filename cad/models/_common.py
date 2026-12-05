@@ -32,3 +32,8 @@ class Spec:
     light: Callable | None = None               # a simpler @model for that light mesh (no small holes or chamfers)
     fine: dict | None = None                    # the 3D view's mesh setting, when the default is too dense
     optic: dict | None = None                   # a glass optic: kind, form, diameter, focal, thickness (mm)
+
+
+# The cube sizes the glass script and the cage cube housings share (mm).
+CUBE_1IN = 25.4                 # src: cube-1in
+CUBE_20MM = 20.0                # src: cube-20mm
