@@ -14,17 +14,18 @@ import numpy as np
 from optodraw.hardware import MM_PER_UNIT, catalog
 
 # The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings);
-# a cage cube holds the side of its cube (CCM5 and CCM1 drawings).
+# a cage cube holds the side of its cube (CCM5 and CCM1 drawings); the rotation mount a 1 in optic (RSP1 drawing).
 MOUNTS = {
     "mirror": (("mount_km05", 12.7), ("mount_km100", 25.4), ("mount_km200", 50.8)),
     "lens": (("mount_lmr05", 12.7), ("mount_lmr1", 25.4), ("mount_lmr2", 50.8)),
     "cube": (("cage_cube_16mm", 20.0), ("cage_cube_30mm", 25.4)),
+    "rotation": (("rotation_mount_1in", 25.4),),
 }
 FIT = 0.5               # mm: an optic this much larger than a class still takes it (catalogue optics run a hair over)
 
 
 def mount_for(kind: str, aperture_units: float) -> str | None:
-    """The smallest catalogue mount of ``kind`` ("mirror", "lens" or "cube") that holds an optic of ``aperture_units``
+    """The smallest catalogue mount of ``kind`` (a key of ``MOUNTS``) that holds an optic of ``aperture_units``
     (the part's aperture in the view's units); None when the optic is larger than every class."""
 
     if kind not in MOUNTS:

@@ -28,12 +28,16 @@ def _star(outer: float, inner: float, ridges: int):
     return bd.Polygon(*points, align=None)
 
 
-def knurled_knob(dia: float, length: float, ridges: int = 16, name: str = "knob", finish: str = "anodized_black"):
-    """A thumb knob: a ridged prism (the knurl) between two plain bands a little smaller. Flat faces only."""
+def knurled_knob(dia: float, length: float, ridges: int = 16, name: str = "knob", finish: str = "anodized_black",
+                 depth: float | None = None):
+    """A thumb knob: a ridged prism (the knurl) between two plain bands a little smaller. Flat faces only. ``depth``:
+    the ridges' depth, for a fine knurl on a large dial (the bands then sit at the valleys); else a tenth of the
+    radius."""
 
     r, band = dia / 2, min(0.6, length * 0.1)
-    plain = bd.extrude(bd.RegularPolygon(r * 0.94, 2 * ridges), amount=length)
-    knurl = bd.Pos(0, 0, band) * bd.extrude(_star(r, r * 0.9, ridges), amount=length - 2 * band)
+    valley = r - depth if depth else r * 0.9
+    plain = bd.extrude(bd.RegularPolygon(valley if depth else r * 0.94, 2 * ridges), amount=length)
+    knurl = bd.Pos(0, 0, band) * bd.extrude(_star(r, valley, ridges), amount=length - 2 * band)
     body = plain + knurl
     body.label = name
     return look(body, finish)

@@ -18,6 +18,10 @@ All notable changes to Optodraw are documented here.
 - `PBS` and `NonPolarizingBeamSplitter` draw in 3D as a glass cube in a cage cube on a post: a 20 mm cube in a
   CCM5-class 16 mm cage cube up to a 20 mm aperture, a 1 in cube in a CCM1-class 30 mm cage cube up to 1 in. A
   flipped cube turns its coated diagonal with the 2D drawing.
+- `WavePlate`, `HalfWavePlate`, `QuarterWavePlate`, `Polarizer` and `Analyzer` up to 1 in draw in 3D in an
+  RSP1-class rotation mount on a post: the knurled dial, the engraved degree scale and the locking screw. A wave
+  plate sits in its own housing threaded into the dial; a polarizer sits on the mount's seat behind its retaining
+  ring, its dark film between two windows.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

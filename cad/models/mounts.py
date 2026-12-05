@@ -1,5 +1,5 @@
 """Optic mounts: KM-class kinematic mirror mounts, LMR-class lens mounts, CCM-class cage cubes for beam splitter
-cubes, an SM1 lens tube and an SM1 iris.
+cubes, an RSP1-class rotation mount with the wave plate and the polarizer it holds, an SM1 lens tube and an SM1 iris.
 
 The frame of every mount: the beam runs along +x, z is up, the mount's bottom is on z = 0, and the optic sits on
 the x axis lifted to its centre height. Anchor ``optic`` is the optic's centre on the front face; ``post_top`` is
@@ -72,6 +72,16 @@ CCM5_SIDE, CCM5_C, CCM5_CAGE = 30.0, 16.3, 16.0     # src: ccm5
 N4_40_MINOR = 2.157                                 # src: n4-40-minor
 CAGE_HOLE_DEPTH, PIN_DEPTH = 5.0, 2.5               # src: cage-hole-depth
 CCM_CHAMFER = 0.5                                   # src: ccm-chamfer
+RSP1_OD, RSP1_C, RSP1_DEPTH, RSP1_BASE = 56.4, 27.7, 15.5, 7.2      # src: rsp1
+RSP1_SEAT, RSP1_CA, RSP1_TAP_DEPTH = 14.0, 23.0, 6.5                # src: rsp1-bore
+RSP1_KNURL_OD, RSP1_KNURL_T, RSP1_BEVEL_OD, RSP1_GROOVE = 52.9, 3.0, 49.4, 0.4    # src: rsp1-dial
+RSP1_RIDGES, RSP1_RIDGE_DEPTH = 120, 0.4                            # src: rsp1-dial
+RSP1_TICK_W, RSP1_TICK_DEPTH, RSP1_TICK_SHORT, RSP1_TICK_LONG = 0.4, 0.3, 2.0, 3.5               # src: rsp1-scale
+RSP1_TICK_STEP, RSP1_NUMBER_STEP = 10, 20                           # src: rsp1-scale
+RSP1_LOCK, RSP1_LOCK_LEN, RSP1_LOCK_BACK = 4.0, 3.0, 2.0            # src: rsp1-lock
+WPH_OD, WPH_LENGTH, WPH_BODY, WPH_RING_ID, WPH_LIP = 30.5, 12.7, 9.7, 22.9, 23.2   # src: wph10m
+WPH_PLATE, WPH_PLATE_T, WPH_SEAT = 25.4, 2.5, 1.2                   # src: wph10m-plate
+POL_DIA, POL_T, FILM_T, FILM_INSET = 25.4, 3.3, 0.1, 0.3            # src: lpvise100
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -293,6 +303,109 @@ def cage_cube(side, centre, cage, bore, cube, pin=None, light=False):
     return look(body, "anodized_black")
 
 
+def rotation_mount(light=False):
+    """An RSP1-class rotation mount, its front face on x = 0: the fixed body (the back disc, the bevel with the
+    engraved degree scale, the foot whose flat carries the post tap, the locking screw on top) and the knurled dial
+    in front that turns the optic. The SM1 bore runs from the front to the seat at ``RSP1_SEAT``; behind it the clear
+    aperture. The light twin keeps the bodies, the bore and the screw."""
+
+    joint = RSP1_DEPTH - RSP1_BASE                      # where the bevel meets the back disc: the tap's plane
+    front = RSP1_KNURL_T + RSP1_GROOVE                  # where the bevel starts behind the dial
+    chord = 2 * math.sqrt((RSP1_OD / 2) ** 2 - RSP1_C ** 2)       # the flat under the disc
+    body = _along_x(bd.Cylinder(RSP1_OD / 2, RSP1_BASE, align=_BASE), joint, 0.0, RSP1_C)
+    body += _along_x(bd.Cone(RSP1_BEVEL_OD / 2, RSP1_OD / 2, joint - front, align=_BASE), front, 0.0, RSP1_C)
+    body += bd.Pos(front, 0, 0) * bd.Box(joint - front, chord, RSP1_C, align=(bd.Align.MIN, bd.Align.CENTER,
+                                                                                  bd.Align.MIN))
+    cutters = [bd.Box(4 * RSP1_OD, 4 * RSP1_OD, RSP1_OD, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX)),
+               _along_x(_hole(SM1_MINOR, RSP1_SEAT, light), 0.0, 0.0, RSP1_C),
+               _along_x(_hole(RSP1_CA, RSP1_DEPTH, light), 0.0, 0.0, RSP1_C)]
+    top = RSP1_C + RSP1_OD / 2
+    lock_x = joint + RSP1_LOCK_BACK
+    cutters.append(bd.Pos(lock_x, 0, top - RSP1_LOCK_LEN) * _hole(RSP1_LOCK + BORE_CLEARANCE, RSP1_LOCK_LEN, light))
+    if not light:
+        cutters.append(bd.Pos(joint, 0, 0) * _hole(M4_MINOR, RSP1_TAP_DEPTH, light))
+        run, rise = joint - front, (RSP1_OD - RSP1_BEVEL_OD) / 2
+        dx, dr = run / math.hypot(run, rise), rise / math.hypot(run, rise)       # along the bevel, toward the back
+        tilt = -math.degrees(math.atan2(dr, dx))
+        for angle in range(0, 360, RSP1_TICK_STEP):          # the scale: long ticks at the numbered degrees
+            length = RSP1_TICK_LONG if angle % RSP1_NUMBER_STEP == 0 else RSP1_TICK_SHORT
+            s = RSP1_TICK_DEPTH + length / 2                 # from the bevel's back edge toward the front
+            cutters.append(bd.Pos(0, 0, RSP1_C) * bd.Rot(angle, 0, 0) * bd.Pos(joint - s * dx, 0, RSP1_OD / 2 - s * dr)
+                           * bd.Rot(0, tilt, 0) * bd.Box(length, RSP1_TICK_W, 2 * RSP1_TICK_DEPTH))
+    body = body.cut(*cutters)
+    body.label = "body"
+    if light:
+        dial = _along_x(bd.Cylinder(RSP1_KNURL_OD / 2, RSP1_KNURL_T, align=_BASE), 0.0, 0.0, RSP1_C)
+    else:
+        dial = _along_x(knurled_knob(RSP1_KNURL_OD, RSP1_KNURL_T, RSP1_RIDGES, depth=RSP1_RIDGE_DEPTH), 0.0, 0.0, RSP1_C)
+    dial += _along_x(bd.Cylinder(RSP1_BEVEL_OD / 2 - BORE_CLEARANCE, RSP1_GROOVE, align=_BASE), RSP1_KNURL_T, 0.0,
+                     RSP1_C)
+    dial -= _along_x(_hole(SM1_MINOR, front, light), 0.0, 0.0, RSP1_C)
+    dial.label = "dial"
+    lock = bd.Pos(lock_x, 0, top) * bd.Rot(180, 0, 0) * socket_screw(RSP1_LOCK, RSP1_LOCK_LEN, name="lock")
+    return bd.Compound(children=[look(body, "anodized_black"), look(dial, "anodized_black"), lock], label="mount")
+
+
+def _ring(od: float, bore: float, thick: float, x0: float):
+    """A plain ring on the x axis from ``x0``: a retaining ring or a housing."""
+
+    return _along_x(bd.Cylinder(od / 2, thick, align=_BASE) - bd.Cylinder(bore / 2, thick, align=_BASE), x0)
+
+
+def waveplate():
+    """A WPH-class mounted wave plate in the rotation mount's frame: its engraved housing in front of the mount's
+    front face (x = 0), the SM1 stub threaded into the mount, the plate on the housing's lip held by a retaining
+    ring. Anchor ``optic``: the housing's shoulder, which rests on the mount's front face."""
+
+    housing = _along_x(bd.Cylinder(WPH_OD / 2, WPH_BODY, align=_BASE), -WPH_BODY)
+    housing += _along_x(bd.Cylinder(SM1_MAJOR / 2, WPH_LENGTH - WPH_BODY, align=_BASE), 0.0)
+    housing -= _along_x(bd.Cylinder(SM1_MINOR / 2, WPH_BODY - WPH_SEAT, align=_BASE), -WPH_BODY)
+    housing -= _along_x(bd.Cylinder(WPH_LIP / 2, WPH_LENGTH, align=_BASE), -WPH_BODY)
+    housing.label = "housing"
+    plate = _along_x(bd.Cylinder(WPH_PLATE / 2, WPH_PLATE_T, align=_BASE), -WPH_SEAT - WPH_PLATE_T)
+    plate.label = "glass"
+    ring = _ring(SM1_MINOR - 2 * RING_FIT, WPH_RING_ID, RING_T, -WPH_SEAT - WPH_PLATE_T - RING_T)
+    ring.label = "retaining_ring"
+    return bd.Compound(children=[look(housing, "anodized_black"), look(plate, "glass"),
+                                 look(ring, "anodized_black")], label="waveplate")
+
+
+def polarizer():
+    """An LPVISE-class polarizer in the rotation mount's frame (its front face on x = 0): the glass on the mount's
+    seat, the dark film inside it between its two windows, the retaining ring in front of it. Anchor ``optic``: the
+    mount's front face, where the polarizer's mount meets the beam point."""
+
+    front = RSP1_SEAT - POL_T
+    glass = _along_x(bd.Cylinder(POL_DIA / 2, POL_T, align=_BASE), front)
+    glass.label = "glass"
+    film = _along_x(bd.Cylinder(POL_DIA / 2 - FILM_INSET, FILM_T, align=_BASE), front + (POL_T - FILM_T) / 2)
+    film.label = "film"
+    ring = _ring(SM1_MINOR - 2 * RING_FIT, RSP1_CA, RING_T, front - RING_T)
+    ring.label = "retaining_ring"
+    return bd.Compound(children=[look(glass, "glass"), look(film, "plastic_black"), look(ring, "anodized_black")],
+                       label="polarizer")
+
+
+@model
+def rotation_mount_1in():
+    return rotation_mount()
+
+
+@model
+def rotation_mount_1in_light():
+    return rotation_mount(light=True)
+
+
+@model
+def glass_waveplate_1in():
+    return waveplate()
+
+
+@model
+def glass_polarizer_1in():
+    return polarizer()
+
+
 @model
 def cage_cube_30mm():
     return cage_cube(CCM1_SIDE, CCM1_C, CCM1_CAGE, SM1_MINOR, CUBE_1IN, (CCM1_PIN, CCM1_PIN_SPAN))
@@ -418,6 +531,16 @@ MODELS = {
     "cage_cube_30mm": _mount(cage_cube_30mm, "Cage cube for a 1 in beam splitter cube, 30 mm cage", "CCM1-class",
                              CCM1_C, 0.0, ["ccm1", "ccm1-cage", "cube-1in", "sm1-minor", *CAGE_CUBE],
                              light=cage_cube_30mm_light, fine=cage_mesh),
+    "rotation_mount_1in": _mount(rotation_mount_1in, "Rotation mount for 1 in optics", "RSP1-class", RSP1_C,
+                                 RSP1_DEPTH - RSP1_BASE,
+                                 ["rsp1", "rsp1-bore", "rsp1-dial", "rsp1-scale", "rsp1-lock", "sm1-minor", "m4-minor",
+                                  "bore-clearance"], light=rotation_mount_1in_light),
+    "glass_waveplate_1in": Spec(model=glass_waveplate_1in, title="Mounted wave plate, Ø25.4 mm", cls="WPH10M-class",
+                                anchors={"optic": Frame((0.0, 0.0, 0.0))},
+                                sources=["wph10m", "wph10m-plate", "sm1-thread", "sm1-minor", "sm-retaining-ring"]),
+    "glass_polarizer_1in": Spec(model=glass_polarizer_1in, title="Linear polarizer, Ø25.4 mm", cls="LPVISE100-class",
+                                anchors={"optic": Frame((0.0, 0.0, 0.0))},
+                                sources=["lpvise100", "rsp1-bore", "sm1-minor", "sm-retaining-ring"]),
     "cage_cube_16mm": _mount(cage_cube_16mm, "Cage cube for a 20 mm beam splitter cube, 16 mm cage", "CCM5-class",
                              CCM5_C, 0.0, ["ccm5", "cube-20mm", "sm05-minor", *CAGE_CUBE],
                              light=cage_cube_16mm_light, fine=cage_mesh),

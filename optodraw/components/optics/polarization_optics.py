@@ -18,6 +18,7 @@ from ._shared import (
     _frame_holder,
     _optical_metadata,
     _post_boss,
+    _replica_mount,
     _ring_along_x,
     _round_optic_2d,
     _round_optic_3d,
@@ -54,7 +55,15 @@ class Polarizer(Component):
         children.append({"type": "line", "x1": 0.0, "y1": -self.aperture * 0.32, "x2": 0.0, "y2": self.aperture * 0.32, "stroke": "#111827", "stroke_width": 0.12, "opacity": 0.9})
         return {"type": "group", "children": children}
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD rotation mount the 3D view puts round this polarizer, the polarizer on its seat."""
+
+        mount = _replica_mount(self, "rotation")
+        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": "glass_polarizer_1in"}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         children = _round_optic_3d(self.aperture, self.thickness, self.color, self.opacity, self.material_preset, frame_color="#272d35")
         children.append(_post_boss(self.aperture * 0.51 + max(self.thickness * 0.12, 0.16), self.thickness * 1.15))
         # glass substrate carrying the polarizing film (gives the optic real body)
@@ -126,7 +135,15 @@ class WavePlate(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD rotation mount the 3D view puts round this plate, the mounted plate threaded into its front."""
+
+        mount = _replica_mount(self, "rotation")
+        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": "glass_waveplate_1in"}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         ap, th = self.aperture, self.thickness
         # Waveplate seated in an indexed rotation mount (RSP05 silhouette): a black
         # housing ring, a brushed rotating cell holding the glass, graduation ticks

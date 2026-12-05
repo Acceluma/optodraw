@@ -14,6 +14,8 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("lens", 16.0) == "mount_lmr2"
     assert mount_for("mirror", 25.0) is None               # past 2 in: the present look stays
     assert mount_for("cube", 5.0) == "cage_cube_16mm"      # 12.7 mm: the 20 mm cube of the 16 mm cage
+    assert mount_for("rotation", 10.0) == "rotation_mount_1in"
+    assert mount_for("rotation", 12.0) is None             # 30.5 mm: past the 1 in rotation mount
 
 
 def _part_alone(part):
@@ -30,7 +32,10 @@ def _part_alone(part):
 # Each replica part, its catalogue mount and the glass seated in it (None: the mount is the whole look).
 REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             ("PBS", {"aperture": 5.0}, "cage_cube_16mm", "glass_cube_20mm"),
-            ("NonPolarizingBeamSplitter", {}, "cage_cube_30mm", "glass_cube_1in")]
+            ("NonPolarizingBeamSplitter", {}, "cage_cube_30mm", "glass_cube_1in"),
+            *[(name, {}, "rotation_mount_1in", "glass_waveplate_1in")
+              for name in ("WavePlate", "HalfWavePlate", "QuarterWavePlate")],
+            *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")]]
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)

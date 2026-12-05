@@ -2647,6 +2647,104 @@
     "lod": 308
    }
   },
+  "glass_polarizer_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    8.7,
+    -12.75,
+    -12.75,
+    14.0,
+    12.75,
+    12.75
+   ],
+   "bytes": 102644,
+   "cls": "LPVISE100-class",
+   "glb": "glass_polarizer_1in.glb",
+   "lod": "glass_polarizer_1in.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass",
+    "plastic_black"
+   ],
+   "sources": [
+    "lpvise100",
+    "rsp1-bore",
+    "sm1-minor",
+    "sm-retaining-ring"
+   ],
+   "title": "Linear polarizer, \u00d825.4 mm",
+   "triangles": {
+    "glb": 2296,
+    "lod": 844
+   }
+  },
+  "glass_waveplate_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -9.7,
+    -15.25,
+    -15.25,
+    3.0,
+    15.25,
+    15.25
+   ],
+   "bytes": 169720,
+   "cls": "WPH10M-class",
+   "glb": "glass_waveplate_1in.glb",
+   "lod": "glass_waveplate_1in.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass"
+   ],
+   "sources": [
+    "wph10m",
+    "wph10m-plate",
+    "sm1-thread",
+    "sm1-minor",
+    "sm-retaining-ring"
+   ],
+   "title": "Mounted wave plate, \u00d825.4 mm",
+   "triangles": {
+    "glb": 4028,
+    "lod": 1376
+   }
+  },
   "holder_ph_1in": {
    "anchors": {
     "bore_floor": {
@@ -5386,6 +5484,75 @@
    "triangles": {
     "glb": 3280,
     "lod": 216
+   }
+  },
+  "rotation_mount_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      27.7
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      8.3,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -28.2,
+    -0.0,
+    15.5,
+    28.2,
+    55.9
+   ],
+   "bytes": 357804,
+   "cls": "RSP1-class",
+   "glb": "rotation_mount_1in.glb",
+   "lod": "rotation_mount_1in.lod.glb",
+   "looks": [
+    "anodized_black",
+    "steel"
+   ],
+   "sources": [
+    "rsp1",
+    "rsp1-bore",
+    "rsp1-dial",
+    "rsp1-scale",
+    "rsp1-lock",
+    "sm1-minor",
+    "m4-minor",
+    "bore-clearance"
+   ],
+   "title": "Rotation mount for 1 in optics",
+   "triangles": {
+    "glb": 8402,
+    "lod": 1406
    }
   },
   "table_cell_m6_25": {
