@@ -4077,6 +4077,81 @@
     "lod": 488
    }
   },
+  "laser_module": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      22.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      -4.1,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -96.3,
+    -15.25,
+    -0.0,
+    1.0,
+    15.25,
+    37.35
+   ],
+   "bytes": 291908,
+   "cls": "CPS532-class",
+   "glb": "laser_module.glb",
+   "lod": "laser_module.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass",
+    "rubber",
+    "steel"
+   ],
+   "sources": [
+    "cps532",
+    "cps532-details",
+    "cps532-cable",
+    "ad11f",
+    "ad11f-details",
+    "lmr1-body",
+    "lmr1-bore",
+    "lmr1-tap",
+    "lmr1-flat",
+    "sm1-thread",
+    "sm1-minor",
+    "bore-clearance"
+   ],
+   "title": "Diode laser module, \u00d811 mm, in a ring holder",
+   "triangles": {
+    "glb": 8528,
+    "lod": 1712
+   }
+  },
   "mount_km05": {
    "anchors": {
     "optic": {

@@ -22,6 +22,8 @@ All notable changes to Optodraw are documented here.
   RSP1-class rotation mount on a post: the knurled dial, the engraved degree scale and the locking screw. A wave
   plate sits in its own housing threaded into the dial; a polarizer sits on the mount's seat behind its retaining
   ring, its dark film between two windows.
+- `Laser` draws in 3D as a Ø11 mm diode module (CPS532 class) in an SM1 adapter and a ring holder on a post, its
+  window at the output port and its cable bending down behind it. On a stage the drawn head stays.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

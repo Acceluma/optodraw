@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("shapely")
 
-from optodraw import Breadboard, Laser, Scene  # noqa: E402
+from optodraw import AOM, Breadboard, Scene  # noqa: E402
 from optodraw.components.optics.fibers import LEAD_HEIGHT  # noqa: E402
 from optodraw.renderers.threejs_renderer import PageConstants  # noqa: E402
 from optodraw.renderers.vector3d_scene import cable_solids, scene_solids, strip_solids  # noqa: E402
@@ -38,13 +38,13 @@ def test_a_post_stands_on_the_board_and_ends_0_15_under_the_part():
     # mutant: drop the 0.15 from the post top in vector3d_scene._mount_for
     scene = Scene()
     scene.add(Breadboard(center=(0, 0)))
-    scene.add(Laser(center=(-34, 0)))
+    scene.add(AOM(center=(-34, 0)))                     # a drawn head on a post (a laser stands on its CAD stack)
     out = scene_solids(scene)
     mount = _sid(out, "mount:")
-    post, laser = _points(out, mount), _points(out, mount.removeprefix("mount:"))
-    # at angle 0 every turn inside the Laser is a quarter turn, so its three.js box is the box of its vertices
+    post, head = _points(out, mount), _points(out, mount.removeprefix("mount:"))
+    # at angle 0 every turn inside the AOM is a quarter turn, so its three.js box is the box of its vertices
     assert post[:, 1].min() == pytest.approx(BOARD)
-    assert post[:, 1].max() == pytest.approx(laser[:, 1].min() + 0.15)
+    assert post[:, 1].max() == pytest.approx(head[:, 1].min() + 0.15)
 
 
 # the meshes of each odAdd* function: base, holder, collar, post; base, top, barrel, thimble and the riser (holder,

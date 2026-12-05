@@ -213,9 +213,19 @@ class Laser(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD laser the 3D view draws on a post: a diode module in its ring holder, its window at the output
+        port. None on a stage: the drawn head stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "laser_module", "optic": [self.ports()["out"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         """Return a highly detailed, premium solid-state laser head block in 3D."""
 
+        if self.hardware():
+            return {"shape": "group", "children": []}
         ln, h, d = self.box_size * 2.0, self.box_size, self.box_size
         mat_housing = {"color": "#121b24", "preset": "steel", "metalness": 0.65, "roughness": 0.3}
         mat_silver = {"color": "#b8bdc3", "preset": "steel", "metalness": 0.72, "roughness": 0.22}

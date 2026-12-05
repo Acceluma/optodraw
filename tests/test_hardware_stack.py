@@ -35,7 +35,8 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             ("NonPolarizingBeamSplitter", {}, "cage_cube_30mm", "glass_cube_1in"),
             *[(name, {}, "rotation_mount_1in", "glass_waveplate_1in")
               for name in ("WavePlate", "HalfWavePlate", "QuarterWavePlate")],
-            *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")]]
+            *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")],
+            ("Laser", {}, "laser_module", None)]
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
@@ -43,17 +44,19 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
     import optodraw
     from optodraw.hardware.stack import Placement, world_anchor
 
-    item, beam = _part_alone(getattr(optodraw, name)(center=(0, 0), **kwargs))
+    part = getattr(optodraw, name)(center=(0, 0), **kwargs)
+    item, beam = _part_alone(part)
+    at = part.ports()["out"].center.x if name == "Laser" else 0.0         # a laser's window: its output port
     models = [geo["model"] for geo in item["stack"]]
     assert models[:2 if glass else 1] == [mount, glass][:2 if glass else 1], models
     assert any(m.startswith("post_tr_") for m in models), models
     mount_geo = item["stack"][0]
     placed = Placement(mount_geo["model"], tuple(mount_geo["position"]), tuple(mount_geo["rotation"]))
-    assert world_anchor(placed, "optic") == pytest.approx((0.0, beam, 0.0), abs=1e-6)       # on the beam point
+    assert world_anchor(placed, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)        # on the beam point
     if glass:
         seated = item["stack"][1]
         held = Placement(seated["model"], tuple(seated["position"]), tuple(seated["rotation"]))
-        assert world_anchor(held, "optic") == pytest.approx((0.0, beam, 0.0), abs=1e-6)
+        assert world_anchor(held, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)
     assert not item["geometry"].get("children"), item["geometry"]                         # no drawn look left
     if glass and glass.startswith("glass_cube_"):     # the coating on the diagonal x = y (CAD) that turns +x to +y
         import numpy as np
