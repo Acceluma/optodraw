@@ -4,6 +4,18 @@ All notable changes to Optodraw are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- The `<optodraw-chip>` layer panel sets a layer's name, bottom, thickness and material (Edit), and the 3D view
+  redraws that layer. "Download stack" saves the stack as a YAML file that `--stack` reads back. `element.stack` is
+  the stack the view draws, and a `stack-change` event carries it after each edit. The `lyp` attribute puts a
+  `.lyp` file's names and colours on the stack, as `--lyp` does.
+
+### Changed
+
+- The `<optodraw-chip>` button "3D of this area" is gone: 3D after a 2D view that shows less than half of the chip
+  shows that area in full detail.
+
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 
 ### Added

@@ -2,7 +2,7 @@ The chip viewer shows a chip in 3D on any web page, with no build step and no in
 
 ## Prepare
 
-On the server, install optodraw, copy the viewer once and pack each chip:
+On the server, install optodraw, copy the viewer and pack each chip:
 
 ```bash
 pip install optodraw
@@ -37,13 +37,16 @@ Add the script tag and an element per chip:
 ```
 
 `src` is the chip pack or a raw GDS file. With `detail`, Detail here builds the area from the detail pack. For 2D,
-name the raw file in `gds`. Leave out `detail`, `stack` or `gds` when its file is missing. The toolbar switches
-between the Colours and Materials views; `look="materials"` starts in Materials.
+name the raw file in `gds`. Leave out an attribute whose file is missing. `look="materials"` starts in
+Materials.
 
 ## The stack
 
-`--stack` takes a bundled name, a YAML file or a `.lyp`; `--lyp` adds `.lyp` names and colours. With no
-heights, the viewer guesses and says so.
+`--stack` takes a bundled name, a YAML file or a `.lyp`; `--lyp` adds `.lyp` names and colours, as does the
+`lyp` attribute. With no heights, the viewer guesses and says so.
+
+Edit, in the layer panel, sets a layer's name, height and material. Download stack saves a YAML file that
+`--stack` reads. `element.stack` holds the stack; a `stack-change` event carries it after each edit.
 
 ## What the server must allow
 
@@ -53,14 +56,13 @@ Every file comes from the page's origin, so the site's login applies. Packs work
 Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'
 ```
 
-A raw GDS file in the browser needs `'wasm-unsafe-eval'` in `script-src`, or the viewer says the policy blocks
-WebAssembly. The 2D view was run only with no policy. From GDS Lens's code, it needs at least
-`'wasm-unsafe-eval'` and `blob:` in `script-src`, `blob:` in `worker-src`, `data:` in `font-src` and
+A raw GDS file in the browser needs `'wasm-unsafe-eval'` in `script-src`. From GDS Lens's code (not tested),
+2D also needs `blob:` in `script-src` and `worker-src`, `data:` in `font-src` and
 `style-src 'self' 'unsafe-inline'`.
 
 ## Limits
 
-The view draws at most 8,000,000 triangles; `budget` changes that. `pack` thins the overview to fit
-`--budget`, so a large chip shows whole, coarser; keep `--budget` at or below the view's limit. A raw GDS
-`src` over the limit, or a pack over it at 1 um, shows its outline: zoom in and press Detail here, or, with
-`gds`, 3D of this area in 2D. One 3D view is live on a page; Show in 3D moves it.
+The view draws at most 8,000,000 triangles; `budget` changes that. `pack` thins the overview to `--budget`
+(at most the view's limit), so a large chip shows whole. A raw GDS `src` over the limit, or a pack over it at
+1 um, shows its outline: zoom in and press Detail here, or zoom in on 2D and press 3D. One 3D view is live on a
+page; Show in 3D moves it.

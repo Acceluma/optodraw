@@ -496,6 +496,9 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
     return el.view.info();
   };
   const first = el.view.info();
+  const lyp = { names: { "47/0": row("47/0").querySelector(".name").textContent,
+                         "99/0": row("99/0").querySelector(".name").textContent },
+                stack: el.stack, source: part("stack-source").textContent };
   const swatches = {};
   for (const swatch of shadow.querySelectorAll('[part~="color"]')) {
     swatches[swatch.closest('[part~="row"]').dataset.key] = swatch.value;
@@ -509,8 +512,37 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   slider.dispatchEvent(new Event("input", { bubbles: true }));
   await el.settled;
   const afterScale5 = el.view.info();
+  el.view.setLayer("1/0", { thickness: 0.3 });
+  await el.view.setLayer("1/0", { thickness: 0.4 });          // a second edit while the first one builds
+  const twoEdits = el.view.info().bbox["1/0"];
+  // the fields of a layer's open row: the values, then one change event
+  const changes = [];
+  el.addEventListener("stack-change", ({ detail }) => changes.push(detail));
+  const typeIn = async (key, values) => {
+    const form = part("layer-form", row(key));
+    for (const [name, value] of Object.entries(values)) part(`layer-${name}`, form).value = value;
+    part(`layer-${Object.keys(values).pop()}`, form).dispatchEvent(new Event("change", { bubbles: true }));
+    await el.settled;
+    return el.view.info();
+  };
+  part("edit", row("99/0")).click();
+  await typeIn("99/0", { zmin: "1.5" });
+  const oneNumber = keys("group-no-height");
   const afterGuess = await press(part("guess", row("99/0")));
   const noHeightAfter = keys("group-no-height"), background = getComputedStyle(part("stage")).backgroundColor;
+  part("edit", row("1/0")).click();
+  const typedInfo = await typeIn("1/0", { name: "Core", zmin: "0.1", material: "copper", thickness: "0.5" });
+  const typed = { info: typedInfo, stack: el.stack, row: row("1/0").querySelector(".name").textContent,
+                  changes: changes.length, last: changes[changes.length - 1] };
+  const click = HTMLAnchorElement.prototype.click, createObjectURL = URL.createObjectURL;
+  let yaml = null, saved = null;
+  HTMLAnchorElement.prototype.click = function () { saved = this.download; }; // no real download from a test
+  URL.createObjectURL = (blob) => { yaml = blob.text(); return createObjectURL.call(URL, blob); };
+  part("download-stack").click();
+  HTMLAnchorElement.prototype.click = click;
+  URL.createObjectURL = createObjectURL;
+  typed.yaml = await yaml;
+  typed.saved = saved;
   const canvasToken = getComputedStyle(el).getPropertyValue("--od-canvas").trim();
   await press(part("show", row("1/0")));
   const swatch = part("color", row("47/0"));
@@ -519,7 +551,7 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   const lightView = el.view;
   el.setAttribute("theme", "dark");
   await el.settled;
-  const afterTheme = el.view.info(), darkView = el.view;
+  const afterTheme = el.view.info(), darkView = el.view, keptTyped = el.stack.layers["1/0"];
   const afterLook = await press(part("look-materials"));
   const swatchesAfterLook = {};
   for (const swatch of shadow.querySelectorAll('[part~="color"]')) {
@@ -536,17 +568,30 @@ _CONTROLS = """  const el = document.querySelector("optodraw-chip");
   pageCall.afterPress = (await press(part("look-materials"))).look;
   capture({ first, swatches, stackRows, noHeightBefore, afterHide, afterSolo, afterShowAll, afterScale5,
             heightScale: el.getAttribute("height-scale"), afterGuess, noHeightAfter, background, canvasToken,
-            afterTheme, newView: darkView !== lightView, keptRows,
+            lyp, oneNumber, twoEdits, typed, keptTyped, afterTheme, newView: darkView !== lightView, keptRows,
             darkBackground: getComputedStyle(part("stage")).backgroundColor,
             darkToken: getComputedStyle(el).getPropertyValue("--od-canvas").trim(), look, pageCall });
 """
 
 
+# A .lyp beside the stack: a name for 47/0, a colour for 49/0, a name for 99/0 (no height in the stack)
+_NAMES_LYP = ("<?xml version='1.0'?><layer-properties>"
+              "<properties><name>Heater (lyp)</name><source>47/0@1</source></properties>"
+              "<properties><fill-color>#AA5500</fill-color><source>49/0@1</source></properties>"
+              "<properties><name>Die</name><frame-color>#336699</frame-color><source>99/0@1</source></properties>"
+              "</layer-properties>").encode()
+
+
 @needs_chrome
 def test_the_element_controls_change_the_view(tmp_path):
-    body = '<optodraw-chip src="mzi_mesh.odchip" stack="stack.json" theme="light"></optodraw-chip>'
+    body = '<optodraw-chip src="mzi_mesh.odchip" stack="stack.json" lyp="names.lyp" theme="light"></optodraw-chip>'
     out = load_page(tmp_path, mzi_mesh_gds(tmp_path, modes=4), _CONTROLS, stack="gdsfactory_generic",
-                    packs=TRIANGLE_BUDGET, body=body)
+                    packs=TRIANGLE_BUDGET, body=body, extra={"names.lyp": _NAMES_LYP})
+    lyp, given = out["lyp"], stack_json("gdsfactory_generic")     # the .lyp's names and colours, the stack's heights
+    assert lyp["names"] == {"47/0": "Heater (lyp)", "99/0": "Die"} and lyp["source"].endswith("from names.lyp")
+    layer49 = lyp["stack"]["layers"]["49/0"]
+    assert layer49["color"] == "#aa5500" and layer49["name"] == given["layers"]["49/0"]["name"]
+    assert (layer49["zmin"], layer49["thickness"]) == (given["layers"]["49/0"]["zmin"], given["layers"]["49/0"]["thickness"])
     first = out["first"]
     assert first["ok"] and out["swatches"] == first["colors"]           # a swatch per layer and body, in its colour
     assert out["stackRows"] == ["substrate", "box", "cladding"] == first["bodies"]
@@ -555,10 +600,31 @@ def test_the_element_controls_change_the_view(tmp_path):
     assert out["afterShowAll"]["layers"] == first["layers"] and out["afterShowAll"]["bodies"] == first["bodies"]
     assert out["afterScale5"]["bbox"]["1/0"][4] == pytest.approx(1.1, abs=1e-3) and out["heightScale"] == "5"
     assert out["noHeightBefore"] == ["99/0"] and "99/0" not in first["layers"]
+    assert out["twoEdits"][4] - out["twoEdits"][1] == pytest.approx(5 * 0.4, abs=1e-3)   # the last edit is drawn
+    assert out["oneNumber"] == ["99/0"]                                 # a bottom alone is no height yet
     assert "99/0" in out["afterGuess"]["layers"] and out["noHeightAfter"] == []
+    typed = out["typed"]                     # a name, a height and a material typed for 1/0 redraw it at once
+    assert typed["info"]["bbox"]["1/0"][1] == pytest.approx(0.5, abs=1e-3)              # at the height scale 5
+    assert typed["info"]["bbox"]["1/0"][4] == pytest.approx(3.0, abs=1e-3) and typed["row"] == "Core"
+    core = typed["stack"]["layers"]["1/0"]
+    assert {k: core[k] for k in ("name", "zmin", "thickness", "material")} == {
+        "name": "Core", "zmin": 0.1, "thickness": 0.5, "material": "copper"} and "guessed" not in core
+    assert typed["stack"]["layers"]["99/0"]["guessed"] is True
+    assert typed["changes"] == 3 and typed["last"] == typed["stack"]    # the bottom, the guess, the typed row
+    # "Download stack" reads back as the stack the view drew: through stack_json, as the stack attribute would
+    (tmp_path / "back.yaml").write_text(typed["yaml"], encoding="utf-8")
+    back = stack_json(tmp_path / "back.yaml")
+    heights = lambda layer: (layer["zmin"], layer["thickness"])                          # noqa: E731
+    assert typed["saved"].endswith(".yaml") and back["layers"]["1/0"]["name"] == "Core"
+    assert heights(back["layers"]["1/0"]) == (0.1, 0.5) and back["layers"]["1/0"]["material"] == "copper"
+    assert heights(back["layers"]["99/0"]) == heights(typed["stack"]["layers"]["99/0"])
+    assert heights(back["layers"]["47/0"]) == heights(given["layers"]["47/0"])
+    assert [heights(body) for body in back["bodies"]] == [heights(body) for body in given["bodies"]]
+    assert out["keptTyped"] == core                                     # a new view keeps what was typed
     assert out["canvasToken"] == "#f5f7fb" and out["background"] == _rgb(out["canvasToken"])   # the editor's canvas
     dark = out["afterTheme"]                                            # a new view, with the user's state kept
     assert out["newView"] and dark["ok"] and "1/0" not in dark["layers"] and "99/0" in dark["layers"]
+    assert dark["bbox"]["99/0"] == pytest.approx(out["afterGuess"]["bbox"]["99/0"], abs=1e-3)   # the guess, not 1.5
     assert dark["colors"]["47/0"] == "#123456" and out["keptRows"] == {"show10": False, "color47": "#123456"}
     assert dark["bbox"]["47/0"][4] == pytest.approx(5 * first["bbox"]["47/0"][4], abs=1e-3)   # the scale 5 holds
     assert out["darkToken"] == "#13171c" and out["darkBackground"] == _rgb(out["darkToken"])
@@ -653,8 +719,28 @@ _DETAIL_HERE = """  const el = document.querySelector("optodraw-chip");
   const ground = el.view.groundArea(), hereEnabled = !part("detail-here").disabled;
   part("detail-here").click();
   await el.settled;
-  capture({ whole, box, built, wholeEnabled, back, ground, hereEnabled,
-            here: { detail: el.view.info().detail, box: el.view.box } });
+  const here = { detail: el.view.info().detail, box: el.view.box };
+  // 2D, then 3D: the 2D view shows the whole chip (the 3D area stays), then BOX (the 3D view shows that area)
+  part("mode-2d").click();
+  await el.settled;
+  const canvas = el.lens.shadowRoot.getElementById("glCanvas");
+  const [bx0, by0, bx1, by1] = BOX, size = [canvas.clientWidth, canvas.clientHeight];
+  const look2d = async (zoom, panX, panY) => {
+    await el.lens.setCamera({ zoom, panX, panY });
+    part("mode-3d").click();
+    await el.settled;
+    return { box: el.view.box, detail: el.view.info().detail };
+  };
+  const [cx0, cy0, cx1, cy1] = el.view.chip.bbox;
+  const wide = await look2d(Math.min(size[0] / (cx1 - cx0), size[1] / (cy1 - cy0)) / 2, (cx0 + cx1) / 2, (cy0 + cy1) / 2);
+  part("mode-2d").click();
+  await el.settled;
+  const zoom = Math.min(size[0] / (bx1 - bx0), size[1] / (by1 - by0));
+  const close = await look2d(zoom, (bx0 + bx1) / 2, (by0 + by1) / 2);
+  const shown = [(bx0 + bx1) / 2 - size[0] / (2 * zoom), (by0 + by1) / 2 - size[1] / (2 * zoom),
+                 (bx0 + bx1) / 2 + size[0] / (2 * zoom), (by0 + by1) / 2 + size[1] / (2 * zoom)];
+  capture({ whole, box, built, wholeEnabled, back, ground, hereEnabled, here, wide, close, shown,
+            areaButton: Boolean(part("area-3d")) });
 """
 
 
@@ -670,8 +756,9 @@ def test_detail_here_builds_only_the_area(tmp_path):
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     x0, y0, x1, y1 = overview["bbox"]
     assert abs(cy - (y0 + y1) / 2) > (y1 - y0) / 4 and abs(cy) > (y1 - y0) / 4
-    body = '<optodraw-chip src="dense_chip.odchip" detail="dense_chip.detail.odchip"></optodraw-chip>'
-    out = load_page(tmp_path, gds, _DETAIL_HERE.replace("BOX", json.dumps(box)), packs=200_000, body=body)
+    body = '<optodraw-chip src="dense_chip.odchip" detail="dense_chip.detail.odchip" gds="dense_chip.gds"></optodraw-chip>'
+    # no policy: the 2D view (GDS Lens) needs more than the strict one allows
+    out = load_page(tmp_path, gds, _DETAIL_HERE.replace("BOX", json.dumps(box)), packs=200_000, body=body, headers={})
     whole, inside, back = out["whole"], out["box"], out["back"]
     assert whole["ok"] and whole["detail"] is False and whole["tolerance"] == overview["tolerance_um"] > 0.002
     assert inside["ok"] and inside["detail"] is True and inside["tolerance"] == 0.002
@@ -690,6 +777,9 @@ def test_detail_here_builds_only_the_area(tmp_path):
     assert x0 <= ground[0] < ground[2] <= x1 and y0 <= ground[1] < ground[3] <= y1   # clamped to the chip
     assert out["hereEnabled"] and out["here"]["detail"] is True
     assert out["here"]["box"] == pytest.approx(ground, abs=1e-3)           # "Detail here" shows that area
+    # 3D after 2D: a 2D view of the whole chip leaves the 3D area as it was; one of less than half shows its area
+    assert out["wide"] == out["here"] and not out["areaButton"]
+    assert out["close"]["box"] == pytest.approx(out["shown"], abs=1e-3) and out["close"]["detail"] is True
 
 
 _DOCS_PAGE = _ROOT / "docs" / "content" / "guides" / "embed-chip-viewer.md"

@@ -1,6 +1,6 @@
 // chip3d: a chip in 3D with three.js, from a chip pack (optodraw/gds/chip_packing.py) or GDS Lens's parse result, and a
 // layer stack (optodraw/gds/chip_view.py, stack_json). The data functions (readPack, fromLensResult, guessStack,
-// guessLayer, coverKeys, triangleCount, oklab, fromOklab, readable, colorDistance, distinctColors) are pure; loadChip
+// guessLayer, layerEdit, coverKeys, triangleCount, oklab, fromOklab, readable, colorDistance, distinctColors) are pure; loadChip
 // reads a pack or a raw GDS/OASIS file (through GDS Lens's parse worker); buildChip turns chip data into three.js
 // meshes and knows no DOM; mountChipView is the view in a page. Frame: GDS (x, y, z) is three.js (x, z, -y), as the 3D
 // page's extruded polygons after rotateX(-PI / 2).
@@ -188,6 +188,20 @@ export function guessLayer(stack, key) {
   return { ...stack, layers: { ...stack.layers, [key]: { ...old, zmin, thickness: GUESS_THICKNESS, guessed: true } } };
 }
 
+/** The edit that setLayer takes: `name` (text; empty gives the key back), `zmin` (a number, um), `thickness` (a
+ * number above 0, um) and `material` (a preset name, or null), each optional; throws a TypeError on any other. */
+export function layerEdit(values) {
+  const edit = {};
+  for (const [name, value] of Object.entries(values || {})) {
+    if (name === "name" && typeof value === "string") edit.name = value.trim() || null;
+    else if (name === "zmin" && Number.isFinite(value)) edit.zmin = value;
+    else if (name === "thickness" && Number.isFinite(value) && value > 0) edit.thickness = value;
+    else if (name === "material" && (value === null || typeof value === "string")) edit.material = value || null;
+    else throw new TypeError(`setLayer: ${name} cannot be ${JSON.stringify(value)}`);
+  }
+  return edit;
+}
+
 /** The OKLab [L, a, b] of a CSS colour (anything THREE.Color reads), from its linear sRGB components with the
  * published OKLab matrices. */
 export function oklab(css) {
@@ -344,7 +358,7 @@ function resolveStack(chip, stack) {
   const layers = {};
   [...cover, ...keys.filter((key) => !cover.includes(key))].forEach((key, i) => {
     const own = { ...guess[key], ...(stack ? stack.layers[key] : null) };
-    layers[key] = { ...own, zmin: GUESS_STEP * i, thickness: GUESS_THICKNESS };
+    layers[key] = { ...own, zmin: GUESS_STEP * i, thickness: GUESS_THICKNESS, guessed: true };
     if (cover.includes(key)) layers[key].opacity = Math.min(own.opacity ?? 1, COVER_OPACITY);
   });
   return { stack: { ...(stack || guessStack([])), layers }, noHeight: [], guessed: true, cover };
@@ -927,6 +941,7 @@ class ChipView extends EventTarget {
     this.outline = null; // the chip's bbox on the ground while the gate shows nothing
     this.loader = null; // the running load's AbortController
     this.guesses = new Set(); // the keys guess() named while the chip loaded
+    this.edits = new Map(); // key -> the values setLayer got while the chip loaded
     this.unhidden = new Set(); // the keys setHidden showed while the chip loaded: the stack's visible false yields
     this.picked = new Map(); // key -> css: every colour setColor got, laid over the colours of either look
     this.state = "loading";
@@ -1136,6 +1151,7 @@ class ChipView extends EventTarget {
         if (layer && layer.visible === false && !this.unhidden.has(key)) this.hidden.add(key);
       }
       for (const key of this.guesses) this.guessHeight(key);
+      for (const [key, values] of this.edits) if (this.keys.includes(key)) this.editLayer(key, values);
       this.stack = this.lookStack(this.look);
       // set in the same step as the build (or the gate) below: until then refresh() only waits
       this.chip = this.shownChip = data;
@@ -1600,21 +1616,59 @@ class ChipView extends EventTarget {
   guessHeight(key) {
     if (!this.noHeight.includes(key)) return false;
     // above the highest placed layer that this chip holds, not above the stack's other layers
-    const held = (stack) => Object.fromEntries(this.keys.filter((k) => stack.layers[k])
-      .map((k) => [k, stack.layers[k]]));
-    const { materials, distinct } = this.stacks;
-    const layer = guessLayer({ ...materials, layers: held(materials) }, key).layers[key];
-    // the preview's: a colour apart from the ones in use (picked ones too), which keep theirs
-    const shown = this.lookStack("distinct");
-    const used = [...Object.values(held(shown)).filter(hasHeight), ...shown.bodies];
-    const add = (stack, value) => ({ ...stack, layers: { ...stack.layers, [key]: value } });
-    this.stacks = { materials: add(materials, layer),
-                    distinct: add(distinct, { ...layer, color: distinctColors([...used, layer]).pop() }) };
-    this.stack = this.lookStack(this.look);
-    this.noHeight = this.noHeight.filter((k) => k !== key);
+    const { materials } = this.stacks;
+    const layer = guessLayer({ ...materials, layers: this.held(materials) }, key).layers[key];
+    this.editLayer(key, { zmin: layer.zmin, thickness: layer.thickness, guessed: true });
     this.guessed = true;
-    this.stopped.delete(key);
     return true;
+  }
+
+  /** The name, the bottom `zmin` and the `thickness` (um) and the material preset of the chip layer `key`, any of
+   * them, in the stacks of both looks. A new height or material builds the layer again; a layer with no height
+   * leaves noHeight once it has both numbers. While the chip loads, start() takes them. Resolves when the view is
+   * idle; a value of the wrong kind, or a key that the loaded chip does not hold, rejects. */
+  setLayer(key, values) {
+    let edit;
+    try {
+      edit = layerEdit(values);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    if (!this.chip) {
+      this.edits.set(key, { ...this.edits.get(key), ...edit });
+      return this.idle();
+    }
+    if (!this.keys.includes(key)) return Promise.reject(new Error(`this chip has no layer ${key}`));
+    if (this.editLayer(key, edit)) {
+      disposeMeshes(this.layerMeshes().filter((mesh) => mesh.userData.key === key));
+      this.building.delete(key); // a running build makes it from the old stack: refresh starts one that replaces it
+    }
+    return this.refresh();
+  }
+
+  // `values` on the layer `key` in both looks' stacks; true when its meshes must be built again
+  editLayer(key, values) {
+    const { materials, distinct } = this.stacks;
+    const old = materials.layers[key] || { name: key, material: null, opacity: 1, visible: true,
+                                           color: GDS_PALETTE[Object.keys(materials.layers).length % GDS_PALETTE.length] };
+    const layer = { ...old, ...values, name: values.name === null ? key : values.name ?? old.name };
+    if (!values.guessed && ("zmin" in values || "thickness" in values)) delete layer.guessed; // the user's numbers
+    // the preview's colour: the one it has, else one apart from the colours in use (picked ones too)
+    const shown = this.lookStack("distinct");
+    const used = [...Object.values(this.held(shown)).filter(hasHeight), ...shown.bodies];
+    const own = distinct.layers[key];
+    const color = own && hasHeight(own) ? own.color : distinctColors([...used, layer]).pop();
+    const add = (stack, value) => ({ ...stack, layers: { ...stack.layers, [key]: value } });
+    this.stacks = { materials: add(materials, layer), distinct: add(distinct, { ...layer, color }) };
+    this.stack = this.lookStack(this.look);
+    if (hasHeight(layer)) this.noHeight = this.noHeight.filter((k) => k !== key);
+    this.stopped.delete(key);
+    return ["zmin", "thickness", "material"].some((name) => layer[name] !== old[name]);
+  }
+
+  // the layers of `stack` that this chip holds
+  held(stack) {
+    return Object.fromEntries(this.keys.filter((k) => stack.layers[k]).map((k) => [k, stack.layers[k]]));
   }
 
   info() {
