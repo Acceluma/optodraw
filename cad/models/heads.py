@@ -1,9 +1,10 @@
 """Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, a
 DET-class photodiode housing, an FC-class fibre collimator in its adapter for a KM100-class mount, a compact camera,
-a round power head, and an RMS objective for an LMR1-class mount with an RMS adapter.
+a round power head, an RMS objective for an LMR1-class mount with an RMS adapter, and a beam block.
 
 The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``optic`` is the centre of the laser's
-output window or of the detector's active area (a camera's image plane, a power head's detector surface); ``post_top``
+output window or of the detector's active area (a camera's image plane, a power head's detector surface, a beam
+block's front face); ``post_top``
 is the tapped hole a post screws into. The collimator and the objective sit in a mount's frame instead (see each).
 """
 
@@ -53,6 +54,9 @@ OBJ_LENGTH, OBJ_OD, OBJ_SHOULDER, OBJ_NOSE, OBJ_THREAD_L = 34.3, 24.0, 23.0, 10.
 OBJ_STEPS = (1.4, 5.4, 13.1, 14.3, 34.0)                                             # src: rms10x-details
 OBJ_GROOVE, OBJ_CONE_TIP, OBJ_BACK_BORE, OBJ_BACK_DEPTH = 22.0, 12.2, 16.0, 3.5     # src: rms10x-details
 OBJ_FRONT_BORE, OBJ_FRONT_DEPTH, OBJ_LENS_T = 7.0, 1.2, 0.8                          # src: rms10x-details
+LB_W, LB_D, LB_H = 43.4, 22.9, 18.5                                                  # src: lb1
+LB_PLATE, LB_END, LB_GROOVES, LB_GROOVE_W, LB_GROOVE_D = 1.0, 3.4, (2.4, 18.0), 1.5, 0.5   # src: lb1-details
+LB_BUTTON, LB_BUTTON_T, LB_BUTTON_Y, LB_CAP, LB_CAP_T, LB_NUT, LB_NUT_T = 6.3, 0.8, 12.9, 6.6, 1.2, 6.8, 1.9   # src: lb1-details
 
 
 def _rod(dia: float, x0: float, x1: float):
@@ -295,6 +299,37 @@ def objective(light=False):
     return bd.Compound(children=[look(barrel, "steel"), look(lens, "glass_dark")], label="objective")
 
 
+def beam_block():
+    """A beam block (LB1-class), its black front face on x = 0 and the light from -x: the black core between its top and
+    bottom plates, the grooved aluminium end pieces, the cap screw for its post on top, the two button-head screws and
+    their nuts that clamp the plates."""
+
+    core = bd.Box(LB_D, LB_W - 2 * LB_END, LB_H, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN))
+    for z in (0.0, LB_H - LB_PLATE):
+        core += bd.Pos(0, 0, z) * bd.Box(LB_D, LB_W, LB_PLATE, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN))
+    core += bd.Pos(LB_D / 2, 0, LB_H) * bd.Cylinder(LB_CAP / 2, LB_CAP_T, align=_BASE)
+    core.label = "body"
+    ends = []
+    for side in (-1, 1):
+        y = side * (LB_W - LB_END) / 2
+        end = bd.Pos(0, y, LB_PLATE) * bd.Box(LB_D, LB_END, LB_H - 2 * LB_PLATE,
+                                              align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN))
+        for x in LB_GROOVES:
+            end -= bd.Pos(x + LB_GROOVE_W / 2, side * LB_W / 2, LB_H / 2) * bd.Box(LB_GROOVE_W, 2 * LB_GROOVE_D, LB_H)
+        ends.append(end)
+    ends = ends[0] + ends[1]
+    ends.label = "end_pieces"
+    screws = []
+    for y in (-LB_BUTTON_Y, LB_BUTTON_Y):
+        screws.append(bd.Pos(LB_D / 2, y, LB_H) * bd.Cylinder(LB_BUTTON / 2, LB_BUTTON_T, align=_BASE))
+        screws.append(bd.Pos(LB_D / 2, y, -LB_NUT_T) * bd.extrude(
+            bd.RegularPolygon(LB_NUT / 2, 6, major_radius=False), amount=LB_NUT_T))
+    screws = sum(screws[1:], screws[0])
+    screws.label = "screws"
+    return bd.Compound(children=[look(core, "anodized_black"), look(ends, "steel"), look(screws, "steel")],
+                       label="beam_block")
+
+
 @model
 def laser_module():
     return cps_module()
@@ -355,6 +390,11 @@ def objective_rms_light():
     return objective(light=True)
 
 
+@model
+def beam_dump():
+    return beam_block()
+
+
 MODELS = {
     "laser_module": Spec(model=laser_module, title="Diode laser module, Ø11 mm, in a ring holder",
                          cls="CPS532-class", anchors={"optic": Frame((0.0, 0.0, LMR1_C)),
@@ -387,6 +427,9 @@ MODELS = {
     "objective_rms": Spec(model=objective_rms, title="Microscope objective, RMS thread, 10x", cls="RMS10X-class",
                           anchors={"optic": Frame((0.0, 0.0, 0.0)), "nose": Frame((OBJ_LENGTH, 0.0, 0.0))},
                           sources=["rms10x", "rms10x-details", "bore-clearance"], light=objective_rms_light),
+    "beam_dump": Spec(model=beam_dump, title="Beam block, black, on a post", cls="LB1-class",
+                      anchors={"optic": Frame((0.0, 0.0, LB_H / 2)), "post_top": Frame((LB_D / 2, 0.0, 0.0))},
+                      sources=["lb1", "lb1-details"]),
 }
 
 

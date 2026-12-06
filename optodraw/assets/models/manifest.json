@@ -214,6 +214,69 @@
     "lod": 284
    }
   },
+  "beam_dump": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      9.25
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      11.45,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    0.0,
+    -21.7,
+    -1.9,
+    22.9,
+    21.7,
+    19.7
+   ],
+   "bytes": 62312,
+   "cls": "LB1-class",
+   "glb": "beam_dump.glb",
+   "lod": "beam_dump.lod.glb",
+   "looks": [
+    "anodized_black",
+    "steel"
+   ],
+   "sources": [
+    "lb1",
+    "lb1-details"
+   ],
+   "title": "Beam block, black, on a post",
+   "triangles": {
+    "glb": 1892,
+    "lod": 476
+   }
+  },
   "cage_cube_16mm": {
    "anchors": {
     "optic": {
@@ -422,6 +485,71 @@
    "triangles": {
     "glb": 5840,
     "lod": 368
+   }
+  },
+  "clamp_sm1tc": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      5.6,
+      0.0,
+      25.4
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      5.6,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.75,
+    -22.1,
+    -0.0,
+    11.95,
+    22.0991,
+    47.5
+   ],
+   "bytes": 51128,
+   "cls": "SM1TC-class",
+   "glb": "clamp_sm1tc.glb",
+   "lod": "clamp_sm1tc.lod.glb",
+   "looks": [
+    "anodized_black",
+    "steel"
+   ],
+   "sources": [
+    "sm1tc",
+    "sm1tc-details",
+    "sm1l10",
+    "bore-clearance"
+   ],
+   "title": "Clamp for an SM1 lens tube",
+   "triangles": {
+    "glb": 1596,
+    "lod": 464
    }
   },
   "fiber_collimator": {
@@ -6391,6 +6519,53 @@
     "lod": 172
    }
   },
+  "tube_sm1l05": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      6.35,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -15.25,
+    15.7,
+    15.25,
+    15.25
+   ],
+   "bytes": 53340,
+   "cls": "SM1L05-class",
+   "glb": "tube_sm1l05.glb",
+   "lod": "tube_sm1l05.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "sm1l10",
+    "sm1-thread",
+    "sm1-minor",
+    "sm1l-series"
+   ],
+   "title": "SM1 lens tube, 1/2 in deep",
+   "triangles": {
+    "glb": 1728,
+    "lod": 560
+   }
+  },
   "tube_sm1l10": {
    "anchors": {
     "optic": {
@@ -6435,6 +6610,100 @@
    "triangles": {
     "glb": 1728,
     "lod": 516
+   }
+  },
+  "tube_sm1l20": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      25.4,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -15.25,
+    53.8,
+    15.25,
+    15.25
+   ],
+   "bytes": 51012,
+   "cls": "SM1L20-class",
+   "glb": "tube_sm1l20.glb",
+   "lod": "tube_sm1l20.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "sm1l10",
+    "sm1-thread",
+    "sm1-minor",
+    "sm1l-series"
+   ],
+   "title": "SM1 lens tube, 2 in deep",
+   "triangles": {
+    "glb": 1728,
+    "lod": 456
+   }
+  },
+  "tube_sm1l30": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      38.1,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -15.25,
+    79.2,
+    15.25,
+    15.25
+   ],
+   "bytes": 50040,
+   "cls": "SM1L30-class",
+   "glb": "tube_sm1l30.glb",
+   "lod": "tube_sm1l30.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "sm1l10",
+    "sm1-thread",
+    "sm1-minor",
+    "sm1l-series"
+   ],
+   "title": "SM1 lens tube, 3 in deep",
+   "triangles": {
+    "glb": 1728,
+    "lod": 412
    }
   }
  },

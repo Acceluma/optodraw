@@ -28,7 +28,7 @@ class TestMountHeight:
         lens = Lens(center=(0, 0), aperture=10, mount_height=11.5)
         assert lens.to_dict()["mount_height"] == 11.5
 
-    def test_kinematic_mount_is_flat(self):
+    def test_a_mount_on_a_breadboard_stands_on_its_top(self):
         from optodraw.components.optics.optomech import KinematicMount
 
         km = KinematicMount(center=(0, 0))
@@ -36,5 +36,4 @@ class TestMountHeight:
         s.add(Breadboard(center=(0, 0), thickness=2.4))
         s.add(km)
         html = s.render_threejs()
-        # KinematicMount should not get a post; its bottom lifts to BOARD_TOP
         assert _board_top(html) == 2.4

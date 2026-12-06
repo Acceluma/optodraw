@@ -16,7 +16,8 @@ from optodraw.hardware import MM_PER_UNIT, catalog
 # The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings);
 # a cage cube holds the side of its cube (CCM5 and CCM1 drawings); the rotation mount a 1 in optic (RSP1 drawing);
 # an iris opens to its widest opening (ID25 drawing); the filter plate holds a 1 in filter (FMP1 drawing); the LMR1
-# with its RMS adapter holds an RMS objective, Ø24 mm (RMS10X drawing), the 1 in class.
+# with its RMS adapter holds an RMS objective, Ø24 mm (RMS10X drawing), the 1 in class; the tube clamp holds an
+# SM1 lens tube, Ø30.5 mm (SM1TC drawing).
 MOUNTS = {
     "mirror": (("mount_km05", 12.7), ("mount_km100", 25.4), ("mount_km200", 50.8)),
     "lens": (("mount_lmr05", 12.7), ("mount_lmr1", 25.4), ("mount_lmr2", 50.8)),
@@ -25,7 +26,10 @@ MOUNTS = {
     "iris": (("iris_post", 25.0),),
     "filter": (("filter_mount_1in", 25.4),),
     "objective": (("mount_lmr1_rms", 25.4),),
+    "tube": (("clamp_sm1tc", 30.5),),
 }
+# The SM1 lens tubes by their depth in mm (SM1L05 to SM1L30 drawings).
+TUBES = (("tube_sm1l05", 12.7), ("tube_sm1l10", 25.4), ("tube_sm1l20", 50.8), ("tube_sm1l30", 76.2))
 FIT = 0.5               # mm: an optic this much larger than a class still takes it (catalogue optics run a hair over)
 
 
@@ -37,6 +41,13 @@ def mount_for(kind: str, aperture_units: float) -> str | None:
         raise ValueError(f"kind is one of {', '.join(MOUNTS)}, got {kind!r}")
     size = float(aperture_units) * MM_PER_UNIT
     return next((name for name, holds in MOUNTS[kind] if size <= holds + FIT), None)
+
+
+def tube_for(length_units: float) -> str:
+    """The SM1 lens tube whose depth is nearest ``length_units`` (view units) by ratio."""
+
+    size = max(float(length_units), 1e-9) * MM_PER_UNIT
+    return min(TUBES, key=lambda tube: abs(math.log(tube[1] / size)))[0]
 
 
 def _class_diameter(aperture_units: float, kind: str = "mirror") -> float | None:

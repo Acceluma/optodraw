@@ -19,6 +19,7 @@ from ._shared import (
     _kinematic_mount,
     _optical_metadata,
     _post_boss,
+    _replica_mount,
     _ring_along_x,
     _set_common_free_space_fields,
     _through_ports,
@@ -734,9 +735,19 @@ class BeamDump(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD beam block the 3D view draws on a post, its black face on the input port. None on a stage: the
+        drawn absorber stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "beam_dump", "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         # A round absorber: a black body bored with a cone that opens toward the beam (-x) and ends in an apex
         # near the back, ring fins round the back half, and a stem down to the post.
+        if self.hardware():
+            return {"shape": "group", "children": []}
         a = self.aperture
         black = {"color": self.color, "metalness": 0.15, "roughness": 0.85, "preset": "matte"}
         half = a * 0.4
@@ -789,7 +800,20 @@ class LensTube(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD SM1 lens tube of the nearest catalogue depth, centred on the part, in its tube clamp. None on a
+        stage or wider than an SM1 tube: the drawn tube stays."""
+
+        mount = _replica_mount(self, "tube", self.diameter)
+        if mount is None:
+            return None
+        from optodraw.hardware.stack import tube_for
+
+        return {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": tube_for(self.length)}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         L, r = self.length, self.diameter / 2.0
         clamp, post_at = _tube_clamp(r, L * 0.2)
         return {
@@ -1037,11 +1061,20 @@ class KinematicMount(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD KM-class mount for this optic's size, its front face on the input port. None on a stage or past
+        2 in: the drawn mount stays."""
+
+        mount = _replica_mount(self, "mirror", self.optic_diameter)
+        return None if mount is None else {"mount": mount, "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         """A square kinematic mount (KM100 silhouette, the shared mount of the mirrors): the optic in the bore
         of the front plate, an L back plate, two adjusters through the ends of the L and the pivot at its
         corner. Optic axis along x like all optics."""
 
+        if self.hardware():
+            return {"shape": "group", "children": []}
         w = self.base_width
         opt_r = min(self.optic_diameter / 2.0, w * (0.5 - 1.0 / 7.0))
         front = -w * 0.1

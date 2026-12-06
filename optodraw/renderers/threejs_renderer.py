@@ -584,10 +584,10 @@ def is_beam_plane_optic(node: Component, category: str, platform: str = "free_sp
     if ctype in {
         "Beam", "FocusingBeam", "Route", "WaveguideRoute", "FiberRoute",
         "Grid", "OpticalTable", "Breadboard", "Baseplate", "OpticalPost", "PlatformMount",
-        "TranslationStage", "RotationStage", "Periscope", "KinematicMount", "Cryostat",
+        "TranslationStage", "RotationStage", "Periscope", "Cryostat",
         "GDSModel", "CustomModel",
     }:
-        return False  # a carrier (table, baseplate, post, stage, kinematic mount) sits flat; optics mount on top
+        return False  # a carrier (table, baseplate, post, stage) sits flat; optics mount on top
     if category in _NON_BEAM_PLANE_CATEGORIES:
         return False
     # Free-space bench instruments (lasers, detectors, cameras, ...) belong on

@@ -40,6 +40,11 @@ All notable changes to Optodraw are documented here.
   detector surface at the input port, the cable leaving its side.
 - `Objective` up to 1 in draws in 3D as an RMS objective (RMS10X class) on an RMS adapter in a 1 in lens mount, its
   nose at the output port, so the focus stays one working distance beyond it. On a stage the drawn objective stays.
+- `BeamDump` draws in 3D as a beam block (LB1 class) on a post, its black face at the input port.
+- `LensTube` up to Ø30.5 mm draws in 3D as the SM1 lens tube of the nearest catalogue depth (1/2, 1, 2 or 3 in) in
+  an SM1TC-class tube clamp on a post.
+- `KinematicMount` stands on a post at the beam height as the KM-class mount for its optic (1/2, 1 or 2 in). Before,
+  it lay flat on the table with its axis below the beam.
 - The packaged CAD models keep their normals in one byte each (the glTF extension `KHR_mesh_quantization`, which
   three.js and Blender read as they are): 8.3 MB in place of 11.0 MB, with the same shapes.
 

@@ -66,6 +66,9 @@ SM05_MINOR = 12.90                                  # src: sm05-minor
 SM2_MINOR = 51.00                                   # src: sm2-minor
 BORE_CLEARANCE = 0.2                                # src: bore-clearance
 TUBE_OD, TUBE_DEPTH, TUBE_THREAD, TUBE_CA = 30.5, 25.4, 3.0, 22.9   # src: sm1l10
+SM1L05_DEPTH, SM1L20_DEPTH, SM1L30_DEPTH = 12.7, 50.8, 76.2         # src: sm1l-series
+SM1TC_OD, SM1TC_C, SM1TC_T = 44.2, 25.4, 11.2                       # src: sm1tc
+SM1TC_FOOT, SM1TC_PIN, SM1TC_SPLIT = 12.0, 3.0, 0.4                 # src: sm1tc-details
 IRIS_OD, IRIS_T, IRIS_THREAD, IRIS_OPEN = 35.8, 11.9, 3.3, 12.0     # src: sm1d12d
 CCM1_SIDE, CCM1_C = 38.1, 19.05                     # src: ccm1
 CCM1_CAGE, CCM1_PIN, CCM1_PIN_SPAN = 30.0, 2.4, 31.2    # src: ccm1-cage
@@ -286,13 +289,13 @@ def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat, light=False, rin
     return bd.Compound(children=[look(body, "anodized_black"), look(ring, "anodized_black")], label="mount")
 
 
-def tube():
-    """An SM1 lens tube along +x from x = 0, its axis on the x axis; the external thread at its far end."""
+def tube(depth=TUBE_DEPTH):
+    """An SM1 lens tube ``depth`` deep along +x from x = 0, its axis on the x axis; the external thread at its far
+    end."""
 
-    body = bd.Pos(TUBE_DEPTH / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(TUBE_OD / 2, TUBE_DEPTH)
-    body += bd.Pos(TUBE_DEPTH + TUBE_THREAD / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(SM1_MAJOR / 2, TUBE_THREAD)
-    body -= bd.Pos((TUBE_DEPTH + TUBE_THREAD) / 2, 0, 0) * bd.Rot(0, 90, 0) * \
-        bd.Cylinder(SM1_MINOR / 2, TUBE_DEPTH + TUBE_THREAD)
+    body = bd.Pos(depth / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(TUBE_OD / 2, depth)
+    body += bd.Pos(depth + TUBE_THREAD / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(SM1_MAJOR / 2, TUBE_THREAD)
+    body -= bd.Pos((depth + TUBE_THREAD) / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(SM1_MINOR / 2, depth + TUBE_THREAD)
     body.label = "tube"
     return look(body, "anodized_black")
 
@@ -637,9 +640,46 @@ def mount_lmr2():
     return lens_ring(od, centre, thick, SM2_MINOR, lip_bore, LMR1_LIP, tap, LMR2_FLAT)
 
 
+def tube_clamp():
+    """An SM1TC-class clamp for an SM1 lens tube, ``SM1TC_T`` thick along +x from x = 0: the teardrop ring round the
+    tube on its flat foot, split at the axis on its +y side where the arm closes, the hinge pin on its -y side. The
+    cap screw that holds it to its post sits inside, under the tube."""
+
+    body = bd.extrude(_teardrop(SM1TC_OD, SM1TC_C, SM1TC_FOOT), amount=SM1TC_T)
+    bore = (TUBE_OD + BORE_CLEARANCE) / 2
+    body -= _along_x(bd.Cylinder(bore, SM1TC_T, align=_BASE), 0.0, 0.0, SM1TC_C)
+    wall = SM1TC_OD / 2 - bore
+    body -= bd.Pos(SM1TC_T / 2, bore + wall / 2, SM1TC_C) * bd.Box(SM1TC_T + 1.0, wall + 1.0, SM1TC_SPLIT)
+    body.label = "body"
+    pin = _along_x(bd.Cylinder(SM1TC_PIN / 2, SM1TC_T + SM1TC_PIN / 2, align=_BASE), -SM1TC_PIN / 4,
+                   -(bore + wall / 2), SM1TC_C)
+    pin.label = "hinge_pin"
+    return bd.Compound(children=[look(body, "anodized_black"), look(pin, "steel")], label="clamp")
+
+
+@model
+def tube_sm1l05():
+    return tube(SM1L05_DEPTH)
+
+
 @model
 def tube_sm1l10():
     return tube()
+
+
+@model
+def tube_sm1l20():
+    return tube(SM1L20_DEPTH)
+
+
+@model
+def tube_sm1l30():
+    return tube(SM1L30_DEPTH)
+
+
+@model
+def clamp_sm1tc():
+    return tube_clamp()
 
 
 @model
@@ -680,9 +720,15 @@ MODELS = {
                               "sm1-minor", "sm-retaining-ring", "bore-clearance"], optic_x=LMR1_T),
     "mount_lmr2": _mount(mount_lmr2, "Lens mount, 2 in", "LMR2-class", LMR2[1], LMR2[5],
                          ["lmr2", "lmr-flat", "n8-32-minor"], optic_x=LMR2[2] / 2),
-    "tube_sm1l10": Spec(model=tube_sm1l10, title="SM1 lens tube, 1 in deep", cls="SM1L10-class",
-                        anchors={"optic": Frame((TUBE_DEPTH / 2, 0.0, 0.0))},
-                        sources=["sm1l10", "sm1-thread", "sm1-minor"]),
+    **{key: Spec(model=fn, title=f"SM1 lens tube, {title} deep", cls=f"{key[5:].upper()}-class",
+                 anchors={"optic": Frame((depth / 2, 0.0, 0.0))},
+                 sources=["sm1l10", "sm1-thread", "sm1-minor", *(["sm1l-series"] if depth != TUBE_DEPTH else [])])
+       for key, fn, title, depth in (("tube_sm1l05", tube_sm1l05, "1/2 in", SM1L05_DEPTH),
+                                     ("tube_sm1l10", tube_sm1l10, "1 in", TUBE_DEPTH),
+                                     ("tube_sm1l20", tube_sm1l20, "2 in", SM1L20_DEPTH),
+                                     ("tube_sm1l30", tube_sm1l30, "3 in", SM1L30_DEPTH))},
+    "clamp_sm1tc": _mount(clamp_sm1tc, "Clamp for an SM1 lens tube", "SM1TC-class", SM1TC_C, SM1TC_T / 2,
+                          ["sm1tc", "sm1tc-details", "sm1l10", "bore-clearance"], optic_x=SM1TC_T / 2),
     "iris_sm1d12d": Spec(model=iris_sm1d12d, title="SM1 iris, 12 mm", cls="SM1D12D-class",
                          anchors={"optic": Frame((IRIS_T / 2, 0.0, 0.0))},
                          sources=["sm1d12d", "sm1-thread"]),

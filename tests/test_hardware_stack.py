@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from optodraw.hardware import catalog
-from optodraw.hardware.stack import mount_for
+from optodraw.hardware.stack import mount_for, tube_for
 
 
 def test_each_optic_takes_the_smallest_mount_that_holds_it():
@@ -21,6 +21,10 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("filter", 8.0) == "filter_mount_1in"  # 20.3 mm: the 1 in filter plate
     assert mount_for("objective", 10.0) == "mount_lmr1_rms"     # 25.4 mm: an RMS objective, Ø24 mm
     assert mount_for("objective", 10.5) is None                 # 26.7 mm: past the RMS class
+    assert mount_for("tube", 8.0) == "clamp_sm1tc"              # a tube up to Ø30.5 mm: the SM1 tube in its clamp
+    assert mount_for("tube", 13.0) is None
+    assert [tube_for(units) for units in (4.0, 10.0, 14.5, 40.0)] == ["tube_sm1l05", "tube_sm1l10", "tube_sm1l20",
+                                                                      "tube_sm1l30"]   # the nearest length by ratio
 
 
 def _part_alone(part):
@@ -45,10 +49,13 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             ("Iris", {}, "iris_post", None), ("FiberCollimator", {}, "mount_km100", "fiber_collimator"),
             ("Filter", {}, "filter_mount_1in", "glass_filter_1in"), ("NDFilter", {}, "filter_mount_1in", "glass_nd_1in"),
             *[(name, {}, "camera_compact", None) for name in ("Camera", "CameraSensor", "CMOSCamera")],
-            ("PowerMeter", {}, "power_head_round", None), ("Objective", {}, "mount_lmr1_rms", "objective_rms")]
+            ("PowerMeter", {}, "power_head_round", None), ("Objective", {}, "mount_lmr1_rms", "objective_rms"),
+            ("BeamDump", {}, "beam_dump", None), ("LensTube", {}, "clamp_sm1tc", "tube_sm1l10"),
+            ("LensTube", {"length": 20.0}, "clamp_sm1tc", "tube_sm1l20"),
+            ("KinematicMount", {}, "mount_km200", None), ("KinematicMount", {"optic_diameter": 10.0}, "mount_km100", None)]
 # The port a window, a lens, a sensor or an objective's nose sits on.
 WINDOW = {"Laser": "out", "Photodiode": "in", "FiberCollimator": "out", "Camera": "in", "CameraSensor": "in",
-          "CMOSCamera": "in", "PowerMeter": "in", "Objective": "out"}
+          "CMOSCamera": "in", "PowerMeter": "in", "Objective": "out", "BeamDump": "in", "KinematicMount": "in"}
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
