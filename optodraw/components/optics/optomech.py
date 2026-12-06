@@ -714,7 +714,8 @@ class OpticalPost(Component):
 
 @dataclass
 class BeamDump(Component):
-    """Beam dump / block — a horned cavity absorber that safely terminates a laser beam."""
+    """Beam dump / block: an absorber that ends a laser beam. On a post the 3D view draws an LB-class beam block;
+    the 2D symbol and the look on a stage are a finned cavity absorber."""
 
     component_type = "BeamDump"
     aperture: float = 10.0
@@ -724,7 +725,8 @@ class BeamDump(Component):
         _set_common_free_space_fields(self, center, angle, kwargs, color="#15171b", opacity=1.0, material_preset="matte", label=kwargs.get("label", "Beam dump"))
 
     def geometry_2d(self) -> dict[str, Any]:
-        # The section of the body in geometry_3d: ring fins round the back half, a cone that opens toward the beam (-x).
+        # The section of the drawn absorber (geometry_3d on a stage): ring fins round the back half, a cone that opens
+        # toward the beam (-x).
         a = self.aperture
         return {
             "type": "group",
