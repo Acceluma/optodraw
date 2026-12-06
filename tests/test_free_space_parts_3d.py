@@ -7,6 +7,8 @@ from __future__ import annotations
 
 
 
+import pytest
+
 import optodraw
 
 
@@ -63,3 +65,43 @@ def test_the_power_meter_console_symbol_shows_a_digital_reading():
     pic = source[source.index("pics/od powermeter/.style"):]
     pic = pic[:pic.index("}}}")]
     assert "arc" not in pic and "rectangle" in pic.split("od screen", 1)[1]
+
+
+@pytest.mark.parametrize("style", ["rms", "mitutoyo"])
+@pytest.mark.parametrize("power, colour", [(4, "red"), (5, "red"), (10, "yellow"), (20, "green"), (40, "light blue"),
+                                           (50, "light blue"), (60, "dark blue"), (100, "white")])
+def test_an_objective_wears_the_standard_colour_ring_of_its_power(style, power, colour):
+    """A bench user reads an objective's power from its colour ring (ISO 8578): 4x and 5x red, 10x yellow, 20x green,
+    40x and 50x light blue, 60x dark blue, 100x white. The same ring in 2D and in 3D, and on the 10x CAD models."""
+    import colorsys
+
+    part = optodraw.Objective(center=(0, 0), magnification=power, style=style, base_mount="stage")
+    ring = [s["material"]["color"] for s in _solids(part.geometry_3d()) if s.get("role") == "band"]
+    assert len(ring) == 1 and ring[0] in part.render_svg(padding=1.0).as_svg()
+    hue, light, saturation = colorsys.rgb_to_hls(*(int(ring[0][i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    hue *= 360
+    assert {"red": saturation > 0.5 and (hue < 12 or hue > 345), "yellow": 40 <= hue <= 60 and saturation > 0.5,
+            "green": 75 <= hue <= 140, "light blue": 190 <= hue <= 215 and light > 0.5,
+            "dark blue": 210 <= hue <= 235 and light < 0.5, "white": light > 0.9}[colour], (power, ring)
+    if power == 10:
+        from optodraw.hardware import catalog
+        from optodraw.hardware.stack import OBJECTIVES
+
+        assert "band_yellow" in catalog.models()[OBJECTIVES[(style, 10)][1]].looks
+
+
+def test_the_flutes_of_a_drawn_mitutoyo_lie_on_its_grip_ring():
+    """A Mitutoyo's grip ring is fluted all the way round, and every flute lies on the ring. Before, the flutes near
+    45 degrees stood out of it as fins."""
+    import numpy as np
+
+    from optodraw.renderers.vector3d_solids import local_faces, nodes
+
+    geo = optodraw.Objective(center=(0, 0), magnification=50, style="mitutoyo").geometry_3d()
+    grip = max(r for s in _solids(geo) if s.get("role") == "satin" for r, _ in s["points"])
+    flutes = [(node, matrix) for node, matrix in nodes(geo, np.eye(4)) if node.get("role") == "flute"]
+    assert len(flutes) == 18
+    for node, matrix in flutes:
+        for face in local_faces(node, "flute"):
+            world = face.ring @ matrix[:3, :3].T + matrix[:3, 3]
+            assert np.hypot(world[:, 1], world[:, 2]).max() <= grip * 1.05

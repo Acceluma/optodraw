@@ -16,8 +16,8 @@ from optodraw.hardware import MM_PER_UNIT, catalog
 # The optic diameter each mount class holds, in mm, smallest first (KM05/KM100/KM200, LMR05/LMR1/LMR2 drawings);
 # a cage cube holds the side of its cube (CCM5 and CCM1 drawings); the rotation mount a 1 in optic (RSP1 drawing);
 # an iris opens to its widest opening (ID25 drawing); the filter plate holds a 1 in filter (FMP1 drawing); the LMR1
-# with its RMS adapter holds an RMS objective, Ø24 mm (RMS10X drawing), the 1 in class; the tube clamp holds an
-# SM1 lens tube, Ø30.5 mm (SM1TC drawing).
+# with its RMS adapter holds an RMS objective, Ø24 mm (RMS10X drawing), the 1 in class, and with its W26 adapter
+# a W26 objective (SM1A27 drawing); the tube clamp holds an SM1 lens tube, Ø30.5 mm (SM1TC drawing).
 MOUNTS = {
     "mirror": (("mount_km05", 12.7), ("mount_km100", 25.4), ("mount_km200", 50.8)),
     "lens": (("mount_lmr05", 12.7), ("mount_lmr1", 25.4), ("mount_lmr2", 50.8)),
@@ -26,8 +26,12 @@ MOUNTS = {
     "iris": (("iris_post", 25.0),),
     "filter": (("filter_mount_1in", 25.4),),
     "objective": (("mount_lmr1_rms", 25.4),),
+    "objective_w26": (("mount_lmr1_w26", 25.4),),
     "tube": (("clamp_sm1tc", 30.5),),
 }
+# The catalogue objective of each style and magnification: its mount's kind and its model (RMS10X and MY10X-803
+# drawings). Any other keeps the drawn objective.
+OBJECTIVES = {("rms", 10): ("objective", "objective_rms"), ("mitutoyo", 10): ("objective_w26", "objective_w26_10x")}
 # The SM1 lens tubes by their depth in mm (SM1L05 to SM1L30 drawings).
 TUBES = (("tube_sm1l05", 12.7), ("tube_sm1l10", 25.4), ("tube_sm1l20", 50.8), ("tube_sm1l30", 76.2))
 FIT = 0.5               # mm: an optic this much larger than a class still takes it (catalogue optics run a hair over)

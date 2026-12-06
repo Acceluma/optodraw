@@ -2,7 +2,10 @@
  "glb_units": "m",
  "looks": [
   "anodized_black",
+  "band_yellow",
   "brass",
+  "chrome",
+  "chrome_satin",
   "coating_aluminum",
   "coating_dielectric",
   "coating_gold",
@@ -5069,6 +5072,76 @@
     "lod": 1158
    }
   },
+  "mount_lmr1_w26": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      16.2,
+      0.0,
+      22.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      5.1,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -0.0,
+    16.2,
+    15.25,
+    37.35
+   ],
+   "bytes": 143068,
+   "cls": "LMR1-class + SM1A27-class",
+   "glb": "mount_lmr1_w26.glb",
+   "lod": "mount_lmr1_w26.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "lmr1-body",
+    "lmr1-bore",
+    "lmr1-tap",
+    "lmr1-flat",
+    "n8-32-minor",
+    "sm1a27",
+    "my10x",
+    "sm1-minor",
+    "sm-retaining-ring",
+    "bore-clearance"
+   ],
+   "title": "Lens mount, 1 in, with a W26 objective adapter",
+   "triangles": {
+    "glb": 4768,
+    "lod": 1484
+   }
+  },
   "mount_lmr2": {
    "anchors": {
     "optic": {
@@ -5177,23 +5250,97 @@
     12.0,
     12.0
    ],
-   "bytes": 164724,
+   "bytes": 183436,
    "cls": "RMS10X-class",
    "glb": "objective_rms.glb",
    "lod": "objective_rms.lod.glb",
    "looks": [
-    "glass_dark",
-    "steel"
+    "anodized_black",
+    "band_yellow",
+    "brass",
+    "chrome",
+    "glass_dark"
    ],
    "sources": [
     "rms10x",
     "rms10x-details",
-    "bore-clearance"
+    "rms10x-band",
+    "bore-clearance",
+    "looks"
    ],
    "title": "Microscope objective, RMS thread, 10x",
    "triangles": {
-    "glb": 5902,
-    "lod": 1534
+    "glb": 6478,
+    "lod": 1690
+   }
+  },
+  "objective_w26_10x": {
+   "anchors": {
+    "nose": {
+     "origin": [
+      61.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -5.0,
+    -16.9545,
+    -17.0,
+    61.0,
+    16.9545,
+    17.0
+   ],
+   "bytes": 306112,
+   "cls": "MY10X-803-class",
+   "glb": "objective_w26_10x.glb",
+   "lod": "objective_w26_10x.lod.glb",
+   "looks": [
+    "anodized_black",
+    "band_yellow",
+    "brass",
+    "chrome_satin",
+    "glass_dark"
+   ],
+   "sources": [
+    "my10x",
+    "my10x-details",
+    "my10x-front",
+    "bore-clearance",
+    "looks"
+   ],
+   "title": "Microscope objective, long working distance, W26 thread, 10x",
+   "triangles": {
+    "glb": 11754,
+    "lod": 1762
    }
   },
   "photodiode_housing": {

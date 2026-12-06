@@ -19,24 +19,70 @@ from ._shared import (
     _ring_along_x,
     _set_common_free_space_fields,
     _through_ports,
-    _rim_along_x,
 )
+
+
+# The colour line of an objective's magnification (ISO 8578, as Evident, Nikon and Zeiss print it): each colour from
+# the magnification it starts at, so a 5x is red, a 50x light blue and a 63x cobalt blue.
+BAND_COLOURS = ((1.0, "#1b1d21"), (1.6, "#8f969e"), (2.5, "#8a5a2b"), (4.0, "#d8343a"), (6.3, "#f08a24"),
+                (10.0, "#f1c21b"), (16.0, "#7dbb42"), (25.0, "#2bb0a8"), (40.0, "#5aaee8"), (60.0, "#2453b8"),
+                (100.0, "#f4f4f1"))
+
+# Each style's side profile in mm, from the back of its thread (x = 0) to its front: per piece its finish and its
+# outline (x, radius). The numbers are the CAD models' (cad/models/SOURCES.md: rms10x, rms10x-details, rms10x-band
+# for "rms", the RMS10X drawing; my10x, my10x-details, my10x-front for "mitutoyo", the MY10X-803 drawing).
+OBJECTIVE_SHAPES: dict[str, dict[str, Any]] = {
+    "rms": {"length": 38.8, "drawn_length": 15.0, "thread": 4.5, "lens": 3.4, "pieces": (
+        ("brass", ((0.0, 10.15), (4.5, 10.15))),
+        ("chrome", ((4.5, 11.5), (4.8, 11.5), (4.8, 11.7), (5.1, 12.0), (24.5, 12.0))),
+        ("band", ((24.5, 11.9), (25.7, 11.9))),
+        ("chrome", ((25.7, 12.0), (33.4, 12.0), (37.4, 6.1), (37.4, 5.25), (38.5, 5.25), (38.8, 4.95))),
+    )},
+    "mitutoyo": {"length": 66.0, "drawn_length": 26.0, "thread": 5.0, "lens": 10.4, "grip": (27.8, 42.9, 17.0),
+                 "pieces": (
+        ("brass", ((0.0, 13.0), (4.2, 13.0), (4.2, 11.95), (5.0, 11.95))),
+        ("satin", ((5.0, 15.1), (6.0, 16.1), (27.8, 16.1))),
+        ("satin", ((27.8, 16.3), (28.5, 17.0), (42.2, 17.0), (42.9, 16.3))),
+        ("satin", ((42.9, 16.1), (44.9, 16.1))),
+        ("band", ((44.9, 15.95), (46.8, 15.95))),
+        ("satin", ((46.8, 16.1), (64.0, 16.1), (66.0, 14.1), (66.0, 12.0))),
+    )},
+}
+_FINISH_3D = {"brass": {"color": "#d9b45a", "preset": "brass", "metalness": 0.9, "roughness": 0.3},
+              "chrome": {"color": "#eef0f2", "preset": "steel", "metalness": 1.0, "roughness": 0.1},
+              "satin": {"color": "#dcdfe2", "preset": "steel", "metalness": 1.0, "roughness": 0.24}}
+THREAD_PITCH = 25.4 / 36    # mm: the RMS thread is 0.800-36 and the Mitutoyo W26 x 0.706, the same pitch
+_FINISH_2D = {"brass": ("#d4ac4a", "#8a6d1f"), "chrome": ("#e9ecef", "#6b7785"), "satin": ("#dde1e5", "#6b7785")}
+
+
+def band_colour(magnification: float) -> str:
+    """The colour line of an objective of ``magnification`` (``BAND_COLOURS``)."""
+
+    m = float(magnification)
+    return next((colour for start, colour in reversed(BAND_COLOURS) if m >= start - 1e-9), BAND_COLOURS[0][1])
 
 
 @dataclass
 class Objective(Component):
-    """A microscope objective lens, designed with premium high-fidelity details matching
-    a physical Mitutoyo M Plan Apo series long working distance objective lens.
+    """A microscope objective seen as the real one: a standard RMS objective (an Evident Plan N class: polished
+    chrome, a brass RMS thread, a cone down to the nose) or, with ``style="mitutoyo"``, a long working distance
+    M Plan Apo class (satin chrome, a brass W26 thread, a fluted grip ring, a wide front). A thin ring in the
+    standard colour of its magnification (``band_colour``) goes round the barrel. On a post, a magnification with a
+    catalogue CAD model (10x in both styles) stands in its catalogue mount; any other keeps this drawn objective.
     """
 
     component_type = "Objective"
     aperture: float = 10.0
     length: float = 15.0
+    style: str = "rms"
 
-    def __init__(self, center=(0, 0), angle=0, aperture=10.0, length=15.0,
-                 working_distance=None, **kwargs):
+    def __init__(self, center=(0, 0), angle=0, aperture=10.0, length=None,
+                 working_distance=None, style="rms", **kwargs):
+        if style not in OBJECTIVE_SHAPES:
+            raise ValueError(f"style is one of {', '.join(OBJECTIVE_SHAPES)}, got {style!r}")
+        self.style = style
         self.aperture = aperture
-        self.length = length
+        self.length = float(OBJECTIVE_SHAPES[style]["drawn_length"] if length is None else length)
         self.accent_color = kwargs.get("accent_color", "#d7dce2")
         _set_common_free_space_fields(self, center, angle, kwargs, color="#b43b4b", opacity=1.0, material_preset="titanium")
 
@@ -48,17 +94,7 @@ class Objective(Component):
                 if f"{mag_val}x" in self.label.lower():
                     self.magnification = mag_val
                     break
-
-        # Standard Mitutoyo & optical catalog color bands
-        mag_colors = {
-            2: "#808000",   # Olive / Dark Green
-            5: "#f59e0b",   # Yellow-Orange / Gold
-            10: "#fbbf24",  # Yellow (Mitutoyo 10x Apo standard)
-            20: "#10b981",  # Green
-            50: "#ec4899",  # Magenta / Rose
-            100: "#f8fafc", # White
-        }
-        self.magnification_color = kwargs.get("magnification_color", mag_colors.get(self.magnification, "#fbbf24"))
+        self.magnification_color = kwargs.get("magnification_color", band_colour(self.magnification))
 
         # How far in front of the nose the focus sits. A catalogue objective
         # trades working distance for magnification -- a Mitutoyo M Plan Apo
@@ -84,7 +120,7 @@ class Objective(Component):
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
         data.update(
-            aperture=self.aperture, length=self.length,
+            aperture=self.aperture, length=self.length, style=self.style,
             magnification=self.magnification, working_distance=self.working_distance,
         )
         return data
@@ -117,142 +153,97 @@ class Objective(Component):
         return (round(float(nose.center.x) + math.cos(heading) * distance, 3),
                 round(float(nose.center.y) + math.sin(heading) * distance, 3))
 
+    def _shape(self) -> tuple[dict[str, Any], float, float]:
+        """This style's profile, the drawing's scale (units per mm, the same along and across: the real proportions
+        at ``length``) and the profile's x that sits on the part's origin."""
+
+        shape = OBJECTIVE_SHAPES[self.style]
+        return shape, self.length / shape["length"], shape["length"] / 2.0
+
     def geometry_2d(self) -> dict[str, Any]:
-        ln = self.length
-        w = self.aperture
-        mag_color = self.magnification_color
-        
-        # Highly-realistic vector rendering of a metallurgical objective lens
-        children = [
-            # 1. Brass mounting thread shoulder M26
-            {"type": "rect", "cx": -ln * 0.42, "cy": 0.0, "w": ln * 0.16, "h": w * 0.7, "fill": "#cca025", "stroke": "#9a7817", "stroke_width": 0.06},
-            # 5 precise vertical thread ridges
-            *([{"type": "rect", "cx": -ln * 0.49 + i * (ln * 0.14 / 4.0), "cy": 0.0, "w": ln * 0.015, "h": w * 0.74, "fill": "#cca025", "stroke": "none"} for i in range(5)]),
-            
-            # 2. Polished chrome base collar sleeve
-            {"type": "rect", "cx": -ln * 0.24, "cy": 0.0, "w": ln * 0.2, "h": w * 0.96, "fill": "#f1f5f9", "stroke": "#64748b", "stroke_width": 0.08},
-            # Fine knurling indicators (10 vertical lines)
-            *([{"type": "line", "x1": -ln * 0.32 + i * (ln * 0.16 / 9.0), "y1": -w * 0.45, "x2": -ln * 0.32 + i * (ln * 0.16 / 9.0), "y2": w * 0.45, "stroke": "#94a3b8", "stroke_width": 0.05} for i in range(10)]),
-            
-            # 3. Main polished silver barrel base
-            {"type": "rect", "cx": ln * 0.08, "cy": 0.0, "w": ln * 0.28, "h": w * 1.0, "fill": "#e2e8f0", "stroke": "#475569", "stroke_width": 0.08},
-            # Reflections for glossy cylindrical highlight
-            {"type": "rect", "cx": ln * 0.08, "cy": 0.0, "w": ln * 0.28, "h": w * 0.24, "fill": "#ffffff", "opacity": 0.52},
-            # Ambient occlusion shadows on the top and bottom edges of the cylinder
-            {"type": "rect", "cx": ln * 0.08, "cy": -w * 0.42, "w": ln * 0.28, "h": w * 0.16, "fill": "#1e293b", "opacity": 0.12},
-            {"type": "rect", "cx": ln * 0.08, "cy": w * 0.42, "w": ln * 0.28, "h": w * 0.16, "fill": "#1e293b", "opacity": 0.12},
-            
-            # 4. Premium gold label collar (Mitutoyo logo/specs zone)
-            {"type": "rect", "cx": -ln * 0.06, "cy": 0.0, "w": ln * 0.14, "h": w * 0.98, "fill": "#d4af37", "stroke": "#b8860b", "stroke_width": 0.06},
-            # Dual simulated engraving lines
-            {"type": "line", "x1": -ln * 0.12, "y1": -w * 0.38, "x2": 0.0, "y2": -w * 0.38, "stroke": "#5c4008", "stroke_width": 0.05, "opacity": 0.75},
-            {"type": "line", "x1": -ln * 0.12, "y1": w * 0.38, "x2": 0.0, "y2": w * 0.38, "stroke": "#5c4008", "stroke_width": 0.05, "opacity": 0.75},
+        """The objective's side view from its profile: the brass thread, the chrome barrel with a highlight along its
+        top, the colour ring of its magnification and, on a Mitutoyo, the flutes of its grip ring."""
 
-            # 5. Magnification color band (e.g. Yellow for M Plan Apo 10x)
-            {"type": "rect", "cx": ln * 0.24, "cy": 0.0, "w": ln * 0.06, "h": w * 0.96, "fill": mag_color, "stroke": "#1e293b", "stroke_width": 0.06},
-
-            # 6. Stepped nosecone section 1 (medium dark anodized steel)
-            {"type": "rect", "cx": ln * 0.33, "cy": 0.0, "w": ln * 0.12, "h": w * 0.72, "fill": "#334155", "stroke": "#1e293b", "stroke_width": 0.08},
-            {"type": "rect", "cx": ln * 0.33, "cy": 0.0, "w": ln * 0.12, "h": w * 0.18, "fill": "#ffffff", "opacity": 0.22},
-            
-            # Polish stainless steel border spacer
-            {"type": "rect", "cx": ln * 0.395, "cy": 0.0, "w": ln * 0.02, "h": w * 0.74, "fill": "#e2e8f0", "stroke": "#475569", "stroke_width": 0.04},
-
-            # 7. Stepped nosecone section 2 (matte black protective lens tip)
-            {"type": "rect", "cx": ln * 0.45, "cy": 0.0, "w": ln * 0.1, "h": w * 0.48, "fill": "#0f172a", "stroke": "#020617", "stroke_width": 0.06},
-            {"type": "rect", "cx": ln * 0.45, "cy": 0.0, "w": ln * 0.1, "h": w * 0.12, "fill": "#ffffff", "opacity": 0.18},
-
-            # 8. Deep-recessed plan-apochromatic front lens group — drawn as a real
-            # biconvex glass element (edge-on lens profile), not a flat disc.
-            # Lens barrel inner cavity (black shade)
-            {"type": "rect", "cx": ln * 0.485, "cy": 0.0, "w": ln * 0.03, "h": w * 0.36, "fill": "#020617", "stroke": "none"},
-            # Convex glass element: a thin vertical lens silhouette with apochromatic coating
-            {"type": "ellipse", "cx": ln * 0.487, "cy": 0.0, "rx": ln * 0.022, "ry": w * 0.16, "fill": "#60a5fa", "stroke": "#2563eb", "stroke_width": 0.04, "opacity": 0.82},
-            {"type": "ellipse", "cx": ln * 0.485, "cy": 0.0, "rx": ln * 0.012, "ry": w * 0.1, "fill": "#c084fc", "stroke": "none", "opacity": 0.45},  # purple coat shift glow
-            {"type": "ellipse", "cx": ln * 0.490, "cy": -w * 0.04, "rx": ln * 0.006, "ry": w * 0.05, "fill": "#ffffff", "stroke": "none", "opacity": 0.6},  # specular highlight
-        ]
-
+        shape, s, mid = self._shape()
+        children: list[dict[str, Any]] = []
+        for finish, outline in shape["pieces"]:
+            top = [((x - mid) * s, -r * s) for x, r in outline]
+            x0, x1 = top[0][0], top[-1][0]
+            points = [(x0, 0.0), *top, (x1, 0.0)]
+            points += [(x, -y) for x, y in reversed(points[1:-1])]
+            fill, stroke = (self.magnification_color, "#1e293b") if finish == "band" else _FINISH_2D[finish]
+            children.append({"type": "polygon", "points": [[round(x, 4), round(y, 4)] for x, y in points],
+                             "fill": fill, "stroke": stroke, "stroke_width": 0.05, "role": finish})
+            if finish in ("chrome", "satin"):          # the bright reflection a polished barrel shows along its top
+                radius = max(r for _, r in outline)
+                flat = [(x - mid) * s for x, r in outline if r == radius]   # the straight barrel, not its cone
+                a, b = flat[0], flat[-1]
+                children.append({"type": "rect", "cx": (a + b) / 2, "cy": radius * s * 0.45, "w": (b - a) * 0.98,
+                                 "h": radius * s * 0.22, "fill": "#ffffff", "opacity": 0.55, "stroke": "none"})
+            if finish == "brass":                       # the thread crests, at the thread's pitch
+                r = outline[0][1] * s
+                children += [{"type": "line", "x1": (x - mid) * s, "y1": -r, "x2": (x - mid) * s, "y2": r,
+                              "stroke": "#8a6d1f", "stroke_width": 0.04}
+                             for x in [THREAD_PITCH * (k + 0.5) for k in range(round(outline[1][0] / THREAD_PITCH))]]
+        if "grip" in shape:                             # the flutes seen side on, 20 degrees apart round the ring
+            g0, g1, radius = shape["grip"]
+            for k in range(9):
+                y = radius * s * math.cos(math.pi * (k + 0.5) / 9)
+                children.append({"type": "line", "x1": (g0 - mid + 0.9) * s, "y1": y, "x2": (g1 - mid - 0.9) * s,
+                                 "y2": y, "stroke": "#8f99a5", "stroke_width": 0.06})
         return {"type": "group", "children": children}
 
     def hardware(self) -> dict[str, Any] | None:
-        """The CAD objective the 3D view draws on a post: an RMS objective in an LMR1-class mount with its RMS adapter,
-        its nose at the output port, so the focus stays one working distance beyond it. None on a stage or past the
-        1 in class: the drawn objective stays."""
+        """The CAD objective the 3D view draws on a post: the catalogue model of this style and magnification in its
+        LMR1-class mount with its thread adapter, its nose at the output port, so the focus stays one working
+        distance beyond it. None on a stage, past the 1 in class, or for a magnification with no catalogue model:
+        the drawn objective stays."""
 
-        mount = _replica_mount(self, "objective")
+        from optodraw.hardware.stack import OBJECTIVES
+
+        chosen = OBJECTIVES.get((self.style, self.magnification))
+        mount = _replica_mount(self, chosen[0]) if chosen else None
         if mount is None:
             return None
         from optodraw.hardware import MM_PER_UNIT, catalog
 
-        anchors = catalog.models()["objective_rms"].anchors
+        anchors = catalog.models()[chosen[1]].anchors
         reach = (anchors["nose"].origin[0] - anchors["optic"].origin[0]) / MM_PER_UNIT
-        return {"mount": mount, "optic": [self.ports()["out"].center.x - reach, 0.0, 0.0], "body": "objective_rms"}
+        return {"mount": mount, "optic": [self.ports()["out"].center.x - reach, 0.0, 0.0], "body": chosen[1]}
 
     def geometry_3d(self) -> dict[str, Any]:
+        """The drawn objective, from the same profile as the 2D: each piece a solid of revolution along the beam,
+        the colour ring of its magnification, the front lens (and a Mitutoyo's black retaining ring) on the front
+        face, and a black ring mount round the thread with a boss for its post."""
+
         if self.hardware():
             return {"shape": "group", "children": []}
-        ln = self.length
-        w = self.aperture
-        
-        # Premium physically-plausible materials representing Mitutoyo construction
-        mat_thread = {"color": "#cca025", "preset": "brass", "metalness": 0.7, "roughness": 0.35}
-        mat_chrome = {"color": "#e2e8f0", "preset": "steel", "metalness": 0.86, "roughness": 0.12}
-        mat_barrel = {"color": "#cbd5e1", "preset": "steel", "metalness": 0.82, "roughness": 0.15}
-        mat_gold_band = {"color": "#d4af37", "preset": "gold", "metalness": 0.88, "roughness": 0.11}
-        mat_mag_band = {"color": self.magnification_color, "preset": "matte", "roughness": 0.5}
-        mat_nose = {"color": "#334155", "preset": "steel", "metalness": 0.48, "roughness": 0.32}
-        mat_tip = {"color": "#0f172a", "preset": "matte", "roughness": 0.78}
-        
-        # Apochromatic double-glass element materials for ultra-deep refraction
-        mat_lens = {"color": "#93c5fd", "opacity": 0.65, "transparent": True, "roughness": 0.01, "transmission": 0.68, "ior": 1.517, "preset": "glass"}
-        mat_lens_inner = {"color": "#c084fc", "opacity": 0.45, "transparent": True, "roughness": 0.01, "transmission": 0.75, "ior": 1.620, "preset": "glass"}
-
-        children = [
-            # 0. The mount: a ring round the thread (an RMS adapter in a fixed mount) with a boss for the post
-            _ring_along_x(w * 0.34, w * 0.6, ln * 0.12, _MOUNT_BLACK, x=-ln * 0.42),
-            _post_boss(w * 0.6, ln * 0.12, x=-ln * 0.42),
-            # 1. Brass mounting threads on the back (base cylinder + 4 precise thread toruses)
-            # the thread is a ring round the open back aperture, where the light enters; the rear lens shows in it
-            {**_ring_along_x(w * 0.24, w * 0.34, ln * 0.16, mat_thread, x=-ln * 0.42), "role": "thread"},
-            {**_cylinder_along_x(w * 0.24, ln * 0.01, {"color": "#2c4a66", "metalness": 0.2, "roughness": 0.08, "clearcoat": 1.0}, position=[-ln * 0.3452, 0.0, 0.0]), "role": "rear_lens"},
-            *([_rim_along_x(w * 0.34, w * 0.018, mat_thread, position=[-ln * 0.49 + i * (ln * 0.14 / 3.0), 0.0, 0.0]) for i in range(4)]),
-            
-            # 2. Chrome base collar with beveled shoulders and knurled sleeve
-            _cylinder_along_x(w * 0.46, ln * 0.2, mat_chrome, position=[-ln * 0.24, 0.0, 0.0]),
-            _rim_along_x(w * 0.46, w * 0.02, mat_chrome, position=[-ln * 0.34, 0.0, 0.0]),
-            _rim_along_x(w * 0.46, w * 0.02, mat_chrome, position=[-ln * 0.14, 0.0, 0.0]),
-            *_knurl_teeth(w * 0.465, 24, x=-ln * 0.24, width=ln * 0.18, color="#cbd5e1"),
-            
-            # 3. Polished silver main barrel
-            _cylinder_along_x(w * 0.48, ln * 0.28, mat_barrel, position=[ln * 0.08, 0.0, 0.0]),
-            
-            # 4. Premium gold specs band (Mitutoyo gold label brand)
-            _cylinder_along_x(w * 0.486, ln * 0.14, mat_gold_band, position=[-ln * 0.06, 0.0, 0.0]),
-            _rim_along_x(w * 0.486, w * 0.015, mat_gold_band, position=[-ln * 0.13, 0.0, 0.0]),
-            _rim_along_x(w * 0.486, w * 0.015, mat_gold_band, position=[ln * 0.01, 0.0, 0.0]),
-            
-            # 5. Magnification color identifier band with high-end steel border rings
-            _cylinder_along_x(w * 0.465, ln * 0.06, mat_mag_band, position=[ln * 0.24, 0.0, 0.0]),
-            _rim_along_x(w * 0.47, w * 0.015, mat_chrome, position=[ln * 0.21 + w * 0.0003, 0.0, 0.0]),
-            _rim_along_x(w * 0.47, w * 0.015, mat_chrome, position=[ln * 0.27, 0.0, 0.0]),
-            
-            # 6. Stepped down nosecone 1
-            _cylinder_along_x(w * 0.35, ln * 0.12, mat_nose, position=[ln * 0.33, 0.0, 0.0]),
-            _rim_along_x(w * 0.35, w * 0.02, mat_chrome, position=[ln * 0.39, 0.0, 0.0]),
-            
-            # 7. Stepped down nosecone 2 (black front collar protective tip)
-            _cylinder_along_x(w * 0.24, ln * 0.1, mat_tip, position=[ln * 0.45, 0.0, 0.0]),
-            
-            # 8. Dual front lens elements recessed deep in the dark nose barrel
-            {"shape": "sphere", "radius": w * 0.13, "scale": [0.15, 1.0, 1.0], "position": [ln * 0.5, 0.0, 0.0], "material": mat_lens},
-            {"shape": "sphere", "radius": w * 0.1, "scale": [0.2, 1.0, 1.0], "position": [ln * 0.46, 0.0, 0.0], "material": mat_lens_inner},
-        ]
-
-        return {
-            "shape": "group",
-            "children": children,
-            "post_at": [-ln * 0.42, -w * 0.6 * 1.12, 0.0],
-        }
+        shape, s, mid = self._shape()
+        band = {"color": self.magnification_color, "metalness": 0.0, "roughness": 0.45}
+        children: list[dict[str, Any]] = []
+        for finish, outline in shape["pieces"]:
+            points = [[0.0, (outline[0][0] - mid) * s], *[[r * s, (x - mid) * s] for x, r in outline],
+                      [0.0, (outline[-1][0] - mid) * s]]
+            children.append({"shape": "lathe_profile", "points": points, "segments": 48, "role": finish,
+                             "rotation": [0.0, 0.0, -math.pi / 2.0],
+                             "material": band if finish == "band" else _FINISH_3D[finish]})
+        if "grip" in shape:
+            g0, g1, radius = shape["grip"]
+            children += [{**tooth, "role": "flute"} for tooth in _knurl_teeth(
+                radius * s, 18, x=((g0 + g1) / 2 - mid) * s, width=(g1 - g0 - 1.6) * s, color="#b9bfc6")]
+        front, proud = (shape["length"] - mid) * s, 0.1 * s
+        if self.style == "mitutoyo":
+            children.append({**_ring_along_x(10.5 * s, 12.0 * s, proud * 2, _MOUNT_BLACK, x=front), "role": "retainer"})
+        lens = {"color": "#262b31", "metalness": 0.0, "roughness": 0.05}      # dark glass, as the CAD look glass_dark
+        children.append({**_cylinder_along_x(shape["lens"] * s, proud * 2, lens, position=[front, 0.0, 0.0]),
+                         "role": "front_lens"})
+        thread = shape["thread"] * s
+        ring_r = max(r for _, outline in shape["pieces"] for _, r in outline) * s * 1.15
+        x = (shape["thread"] / 2 - mid) * s
+        children += [{**_ring_along_x(shape["pieces"][0][1][0][1] * s, ring_r, thread, _MOUNT_BLACK, x=x),
+                      "role": "mount"},
+                     _post_boss(ring_r, thread, x=x)]
+        return {"shape": "group", "children": children, "post_at": [x, -ring_r * 1.12, 0.0]}
 
 
 @dataclass

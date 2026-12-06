@@ -34,6 +34,7 @@ NO_ART = {"OpticalTable", "Breadboard", "Baseplate", "Grid", "Periscope", "Teles
           "CageRods",
           "Shape",       # a plain shape draws its own outline at its real size
           "Equipment",   # so does a box for an item with no part of its own
+          "Objective",   # its real side profile: its style, and the colour ring of its power
           # vendor parts are drawn to scale: their 2D is their real outline, not the symbol fitted to the ports
           "CatalogLens", "CatalogLensTube", "CatalogAdapter", "CatalogFilter", "CatalogNDFilter", "CatalogWavePlate",
           "CatalogGlanPolarizer", "CatalogPolarizer", "CatalogCubeSplitter", "CatalogPlateSplitter", "CatalogMirror", "CatalogMirrorMount",

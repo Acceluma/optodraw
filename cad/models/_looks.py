@@ -22,6 +22,9 @@ LOOKS = {                       # src: looks
     "anodized_black": {"color": [0.13, 0.145, 0.165], "metalness": 0.25, "roughness": 0.5},
     "steel": {"color": [0.78, 0.8, 0.82], "metalness": 1.0, "roughness": 0.32},
     "brass": {"color": [0.88, 0.75, 0.45], "metalness": 1.0, "roughness": 0.3},
+    "chrome": {"color": [0.93, 0.94, 0.95], "metalness": 1.0, "roughness": 0.1},
+    "chrome_satin": {"color": [0.86, 0.87, 0.88], "metalness": 1.0, "roughness": 0.24},
+    "band_yellow": {"color": [0.95, 0.75, 0.1], "metalness": 0.0, "roughness": 0.45},
     "rubber": {"color": [0.08, 0.08, 0.09], "metalness": 0.0, "roughness": 0.85},
     "plastic_black": {"color": [0.07, 0.07, 0.08], "metalness": 0.0, "roughness": 0.6},
     "viewing_target": {"color": [0.78, 0.36, 0.3], "metalness": 0.0, "roughness": 0.8},
@@ -33,7 +36,9 @@ _PHYSICS = {
     "coating_aluminum": lambda: metals.aluminum().material,
     "coating_dielectric": lambda: glass.borosilicate().material,
     "anodized_black": lambda: metals.aluminum().material, "steel": lambda: metals.stainless().material,
-    "brass": lambda: metals.brass().material, "rubber": lambda: plastics.rubber().material,
+    "brass": lambda: metals.brass().material, "chrome": lambda: metals.stainless().material,
+    "chrome_satin": lambda: metals.stainless().material, "band_yellow": lambda: plastics.nylon().material,
+    "rubber": lambda: plastics.rubber().material,
     "plastic_black": lambda: plastics.nylon().material, "viewing_target": lambda: plastics.nylon().material,
 }
 

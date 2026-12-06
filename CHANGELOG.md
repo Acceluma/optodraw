@@ -12,6 +12,9 @@ All notable changes to Optodraw are documented here.
   `.lyp` file's names and colours on the stack, as `--lyp` does.
 - The guide "Lab hardware" lists the catalogue mount of each part in 3D, and shows a table with holes and your own
   CAD files.
+- `Objective(style="mitutoyo")` is a long working distance objective (M Plan Apo class): satin chrome, a brass W26
+  thread, a fluted grip ring and a wide front. A 10x on a post draws in 3D as the MY10X-803-class model in a 1 in
+  lens mount with an SM1A27-class thread adapter. The default `style="rms"` is the standard RMS objective.
 
 ### Changed
 
@@ -40,8 +43,12 @@ All notable changes to Optodraw are documented here.
   their drawn housings.
 - `PowerMeter` draws in 3D as a round power head (S120C class) on a post: the red viewing target, the ND filter, the
   detector surface at the input port, the cable leaving its side.
-- `Objective` up to 1 in draws in 3D as an RMS objective (RMS10X class) on an RMS adapter in a 1 in lens mount, its
-  nose at the output port, so the focus stays one working distance beyond it. On a stage the drawn objective stays.
+- `Objective` looks like a real objective in 2D and in 3D: a brass thread, a polished chrome barrel, a cone to the
+  nose, and a thin ring in the standard colour of its magnification (ISO 8578: 4x and 5x red, 10x yellow, 20x green,
+  40x and 50x light blue, 60x dark blue, 100x white). The 2D is its side view in its real proportions; the 1D keeps
+  the symbol. A 10x up to 1 in on a post draws in 3D as an RMS objective (RMS10X class) on an RMS adapter in a 1 in
+  lens mount, its nose at the output port, so the focus stays one working distance beyond it. Other magnifications,
+  and an objective on a stage, keep the drawn objective.
 - `BeamDump` draws in 3D as a beam block (LB1 class) on a post, its black face at the input port.
 - `LensTube` up to Ø30.5 mm draws in 3D as the SM1 lens tube of the nearest catalogue depth (1/2, 1, 2 or 3 in) in
   an SM1TC-class tube clamp on a post.
@@ -60,6 +67,8 @@ All notable changes to Optodraw are documented here.
 - The coated diagonal of `CatalogCubeSplitter`, `CatalogCageCube`, `CageCube` and a `PBS` drawn on a stage stood
   flat in 3D; it now stands upright and folds the input to the reflected port, as in 2D. The coating shows through
   the glass. `CageCube` sets its glass on a seat, as `CatalogCageCube` does.
+- The teeth of a knurled ring lie flat on the ring all the way round. Before, the teeth near 45 degrees stood out as
+  fins: on the lock ring of a `FiberCollimator` drawn on a stage, and on the grip of `Objective(style="mitutoyo")`.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

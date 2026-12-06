@@ -1,6 +1,7 @@
 """Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, a
 DET-class photodiode housing, an FC-class fibre collimator in its adapter for a KM100-class mount, a compact camera,
-a round power head, an RMS objective for an LMR1-class mount with an RMS adapter, and a beam block.
+a round power head, an RMS objective for an LMR1-class mount with an RMS adapter, a W26 long working distance
+objective for an LMR1-class mount with a W26 adapter, and a beam block.
 
 The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``optic`` is the centre of the laser's
 output window or of the detector's active area (a camera's image plane, a power head's detector surface, a beam
@@ -15,10 +16,11 @@ from cad import model
 
 from _common import Frame, Spec
 from _details import _revolved_z, _rod as _prism, along_x as _along_x, socket_screw
-from _looks import look
+from _looks import look, paint_look
 from glass import _optic as glass_optic
 from mounts import BORE_CLEARANCE, CAGE_HOLE_DEPTH, KM100_BORE_DEPTH, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, \
-    LMR1_T, LMR1_TAP, M4_MINOR, N4_40_MINOR, RMS_THREAD, SM05_MINOR, SM1_MAJOR, SM1_MINOR, TAP_DEPTH, _hole, lens_ring
+    LMR1_T, LMR1_TAP, M4_MINOR, N4_40_MINOR, RMS_THREAD, SM05_MINOR, SM1_MAJOR, SM1_MINOR, TAP_DEPTH, W26_THREAD, _hole, \
+    lens_ring
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
@@ -52,7 +54,14 @@ S120_TARGET, S120_TARGET_T, S120_TARGET_SET, S120_RECESS, S120_ND_T = 21.8, 0.3,
 S120_BOOT, S120_BOOT_LEN, S120_CABLE, S120_CABLE_RUN, S120_CABLE_DROP = 6.0, 9.0, 3.5, 20.0, 2.0   # src: s120c-details
 OBJ_LENGTH, OBJ_OD, OBJ_SHOULDER, OBJ_NOSE, OBJ_THREAD_L = 34.3, 24.0, 23.0, 10.5, 4.5     # src: rms10x
 OBJ_STEPS = (1.4, 5.4, 13.1, 14.3, 34.0)                                             # src: rms10x-details
-OBJ_GROOVE, OBJ_CONE_TIP, OBJ_BACK_BORE, OBJ_BACK_DEPTH = 22.0, 12.2, 16.0, 3.5     # src: rms10x-details
+OBJ_CONE_TIP, OBJ_BACK_BORE, OBJ_BACK_DEPTH = 12.2, 16.0, 3.5                       # src: rms10x-details
+OBJ_BAND_INSET, OBJ_EDGE = 0.1, 0.3                                                  # src: rms10x-band
+MY_LENGTH, MY_OD, MY_GRIP_OD, MY_FACE, MY_THREAD_L = 61.0, 32.2, 34.0, 28.2, 5.0     # src: my10x
+MY_GRIP, MY_BAND, MY_RELIEF, MY_RELIEF_L = (22.8, 37.9), (39.9, 41.8), 23.9, 0.8     # src: my10x-details
+MY_BACK_EDGE, MY_FRONT_EDGE, MY_GRIP_EDGE, MY_BAND_DEPTH = 1.0, 2.0, 0.7, 0.15       # src: my10x-details
+MY_FLUTES, MY_FLUTE_W, MY_FLUTE_D = 18, 2.8, 0.8                                     # src: my10x-details
+MY_LENS, MY_RETAINER, MY_RETAINER_SET, MY_LENS_SET, MY_LENS_T = 21.0, 24.0, 0.5, 1.5, 1.2   # src: my10x-front
+MY_BACK_BORE, MY_BACK_DEPTH = 20.0, 3.0                                              # src: my10x-front
 OBJ_FRONT_BORE, OBJ_FRONT_DEPTH, OBJ_LENS_T = 7.0, 1.2, 0.8                          # src: rms10x-details
 LB_W, LB_D, LB_H = 43.4, 22.9, 18.5                                                  # src: lb1
 LB_PLATE, LB_END, LB_GROOVES, LB_GROOVE_W, LB_GROOVE_D = 1.0, 3.4, (2.4, 18.0), 1.5, 0.5   # src: lb1-details
@@ -272,28 +281,81 @@ def power_head(light=False):
                                  look(cable, "rubber")], label="power_head")
 
 
+def _faces(body, x0: float, x1: float, dia: float | None = None) -> list:
+    """The faces of a body along x that lie between ``x0`` and ``x1``, and inside diameter ``dia`` when given."""
+
+    return [f for f in body.faces() if f.bounding_box().min.X >= x0 - 1e-6 and f.bounding_box().max.X <= x1 + 1e-6
+            and (dia is None or f.bounding_box().size.Y <= dia + 1e-6)]
+
+
 def objective(light=False):
     """An RMS-thread microscope objective (RMS10X-class) in the frame of the mount that holds it: its shoulder's face
-    on x = 0, where it seats on its adapter, the RMS thread behind it (-x), the nose ahead (+x). One solid of
-    revolution from the drawing's steps (the barrel, the groove, the front band, the cone, the nose) with the open back
-    and the bore round the front lens; the lens in that bore. Anchors: ``optic`` on the shoulder's face, ``nose`` at
-    the nose's tip, one working distance short of the focus. The light twin's lens is a prism."""
+    on x = 0, where it seats on its adapter, the RMS thread behind it (-x), the nose ahead (+x). One polished chrome
+    solid of revolution from the drawing's steps (the barrel, the front band, the cone, the nose) with the open back
+    and the bore round the front lens; the brass thread, the yellow ring of a 10x in the groove between the barrel
+    and the front band, and the black bore are painted on it; the lens in that bore. Anchors: ``optic`` on the
+    shoulder's face, ``nose`` at the nose's tip, one working distance short of the focus. The light twin's lens is a
+    prism."""
 
     nose, cone, band, groove, body = (OBJ_LENGTH - step for step in OBJ_STEPS)
     back, floor = -OBJ_THREAD_L, OBJ_LENGTH - OBJ_FRONT_DEPTH
+    r, e, ring = OBJ_OD / 2, OBJ_EDGE, OBJ_OD / 2 - OBJ_BAND_INSET
     profile = [(OBJ_BACK_BORE / 2, back), (RMS_THREAD / 2, back), (RMS_THREAD / 2, 0.0), (OBJ_SHOULDER / 2, 0.0),
-               (OBJ_SHOULDER / 2, body), (OBJ_OD / 2, body), (OBJ_OD / 2, groove), (OBJ_GROOVE / 2, groove),
-               (OBJ_GROOVE / 2, band), (OBJ_OD / 2, band), (OBJ_OD / 2, cone), (OBJ_CONE_TIP / 2, nose),
-               (OBJ_NOSE / 2, nose), (OBJ_NOSE / 2, OBJ_LENGTH), (OBJ_FRONT_BORE / 2, OBJ_LENGTH),
-               (OBJ_FRONT_BORE / 2, floor), (0.0, floor), (0.0, back + OBJ_BACK_DEPTH),
-               (OBJ_BACK_BORE / 2, back + OBJ_BACK_DEPTH)]
+               (OBJ_SHOULDER / 2, body), (r - e, body), (r, body + e), (r, groove), (ring, groove), (ring, band),
+               (r, band), (r, cone), (OBJ_CONE_TIP / 2, nose), (OBJ_NOSE / 2, nose), (OBJ_NOSE / 2, OBJ_LENGTH - e),
+               (OBJ_NOSE / 2 - e, OBJ_LENGTH), (OBJ_FRONT_BORE / 2, OBJ_LENGTH), (OBJ_FRONT_BORE / 2, floor),
+               (0.0, floor), (0.0, back + OBJ_BACK_DEPTH), (OBJ_BACK_BORE / 2, back + OBJ_BACK_DEPTH)]
     barrel = _along_x(_revolved_z(profile))
     barrel.label = "barrel"
+    look(barrel, "chrome")
+    paint_look(barrel, _faces(barrel, back, 0.0, RMS_THREAD), "brass")
+    paint_look(barrel, _faces(barrel, groove, band), "band_yellow")
+    paint_look(barrel, _faces(barrel, floor, OBJ_LENGTH, OBJ_FRONT_BORE), "anodized_black")
     lens_dia = OBJ_FRONT_BORE - BORE_CLEARANCE
     lens = _prism(lens_dia, OBJ_LENS_T, 12) if light else bd.Cylinder(lens_dia / 2, OBJ_LENS_T, align=_BASE)
     lens = _along_x(lens, OBJ_LENGTH - BORE_CLEARANCE - OBJ_LENS_T)
     lens.label = "front_lens"
-    return bd.Compound(children=[look(barrel, "steel"), look(lens, "glass_dark")], label="objective")
+    return bd.Compound(children=[barrel, look(lens, "glass_dark")], label="objective")
+
+
+def objective_w26(light=False):
+    """A long working distance objective with a W26 thread (M26 x 0.706; MY10X-803-class, an M Plan Apo 10x) in
+    the frame of the mount that holds it: its back face on x = 0, where it seats on its adapter's flange, the thread
+    behind it (-x), the front face ahead (+x). One satin chrome solid of revolution from the drawing: the thread and
+    its relief, the barrel with its back chamfer, the grip ring with its flutes, the colour line in a shallow groove,
+    the chamfer down to the front face; painted on it: the brass thread, the yellow line of a 10x, the black
+    retaining ring and bore. The front lens sits in that bore. Anchors: ``optic`` on the back face, ``nose`` on the
+    front face. The light twin has no flutes and a prism lens."""
+
+    length, r, grip = MY_LENGTH, MY_OD / 2, MY_GRIP_OD / 2
+    (g0, g1), (b0, b1), e, ge = MY_GRIP, MY_BAND, MY_BACK_EDGE, MY_GRIP_EDGE
+    back, retainer = -MY_THREAD_L, length - MY_RETAINER_SET
+    lens_back = length - MY_LENS_SET - MY_LENS_T
+    floor = lens_back - BORE_CLEARANCE
+    profile = [(MY_BACK_BORE / 2, back), (W26_THREAD / 2, back), (W26_THREAD / 2, -MY_RELIEF_L),
+               (MY_RELIEF / 2, -MY_RELIEF_L), (MY_RELIEF / 2, 0.0), (r - e, 0.0), (r, e), (r, g0), (grip - ge, g0),
+               (grip, g0 + ge), (grip, g1 - ge), (grip - ge, g1), (r, g1), (r, b0), (r - MY_BAND_DEPTH, b0),
+               (r - MY_BAND_DEPTH, b1), (r, b1), (r, length - MY_FRONT_EDGE), (MY_FACE / 2, length),
+               (MY_RETAINER / 2, length), (MY_RETAINER / 2, retainer), (MY_LENS / 2, retainer), (MY_LENS / 2, floor),
+               (0.0, floor), (0.0, back + MY_BACK_DEPTH), (MY_BACK_BORE / 2, back + MY_BACK_DEPTH)]
+    body = _revolved_z(profile)
+    if not light:                                   # each flute a round-bottomed cut along the grip
+        reach = grip + MY_FLUTE_W / 2 - MY_FLUTE_D
+        for k in range(MY_FLUTES):
+            turn = 2 * math.pi * (k + 0.5) / MY_FLUTES
+            body -= bd.Pos(reach * math.cos(turn), reach * math.sin(turn), g0) * \
+                bd.Cylinder(MY_FLUTE_W / 2, g1 - g0, align=_BASE)
+    barrel = _along_x(body)
+    barrel.label = "barrel"
+    look(barrel, "chrome_satin")
+    paint_look(barrel, _faces(barrel, back, 0.0, W26_THREAD), "brass")
+    paint_look(barrel, _faces(barrel, b0, b1), "band_yellow")
+    paint_look(barrel, _faces(barrel, floor, length, MY_RETAINER), "anodized_black")
+    lens_dia = MY_LENS - BORE_CLEARANCE
+    lens = _prism(lens_dia, MY_LENS_T, 16) if light else bd.Cylinder(lens_dia / 2, MY_LENS_T, align=_BASE)
+    lens = _along_x(lens, lens_back)
+    lens.label = "front_lens"
+    return bd.Compound(children=[barrel, look(lens, "glass_dark")], label="objective")
 
 
 def beam_block():
@@ -388,6 +450,16 @@ def objective_rms_light():
 
 
 @model
+def objective_w26_10x():
+    return objective_w26()
+
+
+@model
+def objective_w26_10x_light():
+    return objective_w26(light=True)
+
+
+@model
 def beam_dump():
     return beam_block()
 
@@ -423,7 +495,13 @@ MODELS = {
                                       "bore-clearance"], light=power_head_round_light),
     "objective_rms": Spec(model=objective_rms, title="Microscope objective, RMS thread, 10x", cls="RMS10X-class",
                           anchors={"optic": Frame((0.0, 0.0, 0.0)), "nose": Frame((OBJ_LENGTH, 0.0, 0.0))},
-                          sources=["rms10x", "rms10x-details", "bore-clearance"], light=objective_rms_light),
+                          sources=["rms10x", "rms10x-details", "rms10x-band", "bore-clearance", "looks"],
+                          light=objective_rms_light),
+    "objective_w26_10x": Spec(model=objective_w26_10x, title="Microscope objective, long working distance, W26 thread, 10x",
+                              cls="MY10X-803-class", anchors={"optic": Frame((0.0, 0.0, 0.0)),
+                                                              "nose": Frame((MY_LENGTH, 0.0, 0.0))},
+                              sources=["my10x", "my10x-details", "my10x-front", "bore-clearance", "looks"],
+                              light=objective_w26_10x_light),
     "beam_dump": Spec(model=beam_dump, title="Beam block, black, on a post", cls="LB1-class",
                       anchors={"optic": Frame((0.0, 0.0, LB_H / 2)), "post_top": Frame((LB_D / 2, 0.0, 0.0))},
                       sources=["lb1", "lb1-details"]),

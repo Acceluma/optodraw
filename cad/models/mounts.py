@@ -96,6 +96,8 @@ FELH_OD, FELH_CA, FELH_T = 25.0, 21.1, 3.5                                      
 NE_DIA, NE_T = 25.0, 1.9                                                            # src: ne10b
 SM1A3_T = 5.1                                                                       # src: sm1a3
 RMS_THREAD = 20.3                                                                   # src: rms10x
+W26_THREAD = 26.0                                                                   # src: my10x
+SM1A27_STUB, SM1A27_FLANGE, SM1A27_OD, SM1A27_CA, SM1A27_DEPTH = 3.0, 6.0, 30.5, 24.1, 5.3   # src: sm1a27
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -634,6 +636,28 @@ def mount_lmr1_rms():
     return lmr1_rms()
 
 
+def lmr1_w26():
+    """An LMR1-class lens mount with an SM1A27-class W26 adapter in place of its retaining ring: the adapter's SM1
+    stub in the mount's thread, flush with the mount's back; its knurled flange outside that face, the W26 thread
+    (M26 x 0.706) in the flange. A W26 objective's back face seats on the flange's outer face."""
+
+    mount = lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT, ring=False)
+    length = SM1A27_STUB + SM1A27_FLANGE
+    adapter = bd.Cylinder(SM1_MINOR / 2 - RING_FIT, SM1A27_STUB, align=_BASE)
+    adapter += bd.Pos(0, 0, SM1A27_STUB) * bd.Cylinder(SM1A27_OD / 2, SM1A27_FLANGE, align=_BASE)
+    adapter -= bd.Cylinder(SM1A27_CA / 2, length, align=_BASE)
+    adapter -= bd.Pos(0, 0, length - SM1A27_DEPTH) * bd.Cylinder((W26_THREAD + BORE_CLEARANCE) / 2, SM1A27_DEPTH,
+                                                                  align=_BASE)
+    adapter = _along_x(adapter, LMR1_T - SM1A27_STUB, 0.0, LMR1_C)
+    adapter.label = "adapter"
+    return bd.Compound(children=[*mount.children, look(adapter, "anodized_black")], label="mount")
+
+
+@model
+def mount_lmr1_w26():
+    return lmr1_w26()
+
+
 @model
 def mount_lmr2():
     od, centre, thick, lip_bore, _, tap = LMR2
@@ -718,6 +742,11 @@ MODELS = {
                              "LMR1-class + SM1A3-class", LMR1_C, LMR1_TAP,
                              ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor", "sm1a3", "rms10x",
                               "sm1-minor", "sm-retaining-ring", "bore-clearance"], optic_x=LMR1_T),
+    "mount_lmr1_w26": _mount(mount_lmr1_w26, "Lens mount, 1 in, with a W26 objective adapter",
+                             "LMR1-class + SM1A27-class", LMR1_C, LMR1_TAP,
+                             ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor", "sm1a27", "my10x",
+                              "sm1-minor", "sm-retaining-ring", "bore-clearance"],
+                             optic_x=LMR1_T + SM1A27_FLANGE),
     "mount_lmr2": _mount(mount_lmr2, "Lens mount, 2 in", "LMR2-class", LMR2[1], LMR2[5],
                          ["lmr2", "lmr-flat", "n8-32-minor"], optic_x=LMR2[2] / 2),
     **{key: Spec(model=fn, title=f"SM1 lens tube, {title} deep", cls=f"{key[5:].upper()}-class",

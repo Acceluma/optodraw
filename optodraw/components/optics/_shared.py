@@ -310,7 +310,7 @@ def _knurl_teeth(radius: float, count: int, *, x: float, width: float, color: st
                 "height": radius * 0.18,
                 "depth": radius * 0.045,
                 "position": [x, math.sin(angle) * radius, math.cos(angle) * radius],
-                "rotation": [angle, 0.0, 0.0],
+                "rotation": [-angle, 0.0, 0.0],          # its thin side points out from the axis: flat on the ring
                 "material": {"color": color, "metalness": 0.5, "roughness": 0.22, "preset": "steel"},
             }
         )

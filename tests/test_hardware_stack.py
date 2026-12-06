@@ -50,6 +50,7 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             ("Filter", {}, "filter_mount_1in", "glass_filter_1in"), ("NDFilter", {}, "filter_mount_1in", "glass_nd_1in"),
             *[(name, {}, "camera_compact", None) for name in ("Camera", "CameraSensor", "CMOSCamera")],
             ("PowerMeter", {}, "power_head_round", None), ("Objective", {}, "mount_lmr1_rms", "objective_rms"),
+            ("Objective", {"style": "mitutoyo"}, "mount_lmr1_w26", "objective_w26_10x"),
             ("BeamDump", {}, "beam_dump", None), ("LensTube", {}, "clamp_sm1tc", "tube_sm1l10"),
             ("LensTube", {"length": 20.0}, "clamp_sm1tc", "tube_sm1l20"),
             ("KinematicMount", {}, "mount_km200", None), ("KinematicMount", {"optic_diameter": 10.0}, "mount_km100", None)]
@@ -93,6 +94,18 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
         mesh = read_glb(catalog.models()[glass].path("glb"))                 # glTF: CAD y is -z, in metres
         coat = {v for face, look in zip(mesh.faces, mesh.face_looks) if look == "coating_dielectric" for v in face}
         assert coat and np.abs(mesh.vertices[sorted(coat)] @ (1.0, 0.0, 1.0)).max() < 1e-4
+
+
+@pytest.mark.parametrize("style", ["rms", "mitutoyo"])
+def test_an_objective_with_no_catalogue_model_of_its_power_keeps_its_drawn_look(style):
+    """The catalogue holds the 10x of each style; a 20x on a post keeps the drawn objective, with its own colour ring,
+    rather than wear the 10x model and its yellow ring."""
+    import optodraw
+
+    item, _ = _part_alone(optodraw.Objective(center=(0, 0), magnification=20, style=style))
+    models = [geo["model"] for geo in item["stack"]]
+    assert not any(m.startswith(("objective_", "mount_lmr1_")) for m in models), models
+    assert {"band", "front_lens"} <= {child.get("role") for child in item["geometry"]["children"]}
 
 
 def test_each_catalogue_lens_is_the_choice_for_its_own_focal_length():
