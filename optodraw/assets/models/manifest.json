@@ -12,7 +12,8 @@
   "ground_glass",
   "plastic_black",
   "rubber",
-  "steel"
+  "steel",
+  "viewing_target"
  ],
  "models": {
   "base_ba1s": {
@@ -350,6 +351,77 @@
    "triangles": {
     "glb": 10060,
     "lod": 468
+   }
+  },
+  "camera_compact": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      23.6
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      -3.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -9.0,
+    -21.85,
+    -0.0,
+    6.0,
+    21.85,
+    47.2
+   ],
+   "bytes": 150592,
+   "cls": "CS165MU-class",
+   "glb": "camera_compact.glb",
+   "lod": "camera_compact.lod.glb",
+   "looks": [
+    "anodized_black",
+    "coating_dielectric",
+    "glass",
+    "steel"
+   ],
+   "sources": [
+    "cs165mu",
+    "cs165mu-sensor",
+    "cs165mu-details",
+    "usb3-micro-b",
+    "quarter-20-minor",
+    "sm1-minor",
+    "n4-40-minor",
+    "cage-hole-depth"
+   ],
+   "title": "Compact camera, USB 3.0, SM1 front",
+   "triangles": {
+    "glb": 5840,
+    "lod": 368
    }
   },
   "fiber_collimator": {
@@ -4799,6 +4871,76 @@
     "lod": 1132
    }
   },
+  "mount_lmr1_rms": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      10.2,
+      0.0,
+      22.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      5.1,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.25,
+    -0.0,
+    10.2,
+    15.25,
+    37.35
+   ],
+   "bytes": 111752,
+   "cls": "LMR1-class + SM1A3-class",
+   "glb": "mount_lmr1_rms.glb",
+   "lod": "mount_lmr1_rms.lod.glb",
+   "looks": [
+    "anodized_black"
+   ],
+   "sources": [
+    "lmr1-body",
+    "lmr1-bore",
+    "lmr1-tap",
+    "lmr1-flat",
+    "n8-32-minor",
+    "sm1a3",
+    "rms10x",
+    "sm1-minor",
+    "sm-retaining-ring",
+    "bore-clearance"
+   ],
+   "title": "Lens mount, 1 in, with an RMS objective adapter",
+   "triangles": {
+    "glb": 3650,
+    "lod": 1158
+   }
+  },
   "mount_lmr2": {
    "anchors": {
     "optic": {
@@ -4860,6 +5002,70 @@
    "triangles": {
     "glb": 3664,
     "lod": 1216
+   }
+  },
+  "objective_rms": {
+   "anchors": {
+    "nose": {
+     "origin": [
+      34.3,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -4.5,
+    -12.0,
+    -12.0,
+    34.3,
+    12.0,
+    12.0
+   ],
+   "bytes": 164724,
+   "cls": "RMS10X-class",
+   "glb": "objective_rms.glb",
+   "lod": "objective_rms.lod.glb",
+   "looks": [
+    "glass_dark",
+    "steel"
+   ],
+   "sources": [
+    "rms10x",
+    "rms10x-details",
+    "bore-clearance"
+   ],
+   "title": "Microscope objective, RMS thread, 10x",
+   "triangles": {
+    "glb": 5902,
+    "lod": 1534
    }
   },
   "photodiode_housing": {
@@ -5921,6 +6127,75 @@
    "triangles": {
     "glb": 3280,
     "lod": 216
+   }
+  },
+  "power_head_round": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      15.25
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      1.6999999999999993,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -5.9,
+    -43.407,
+    -0.0,
+    6.8,
+    15.25,
+    30.5
+   ],
+   "bytes": 163728,
+   "cls": "S120C-class",
+   "glb": "power_head_round.glb",
+   "lod": "power_head_round.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass_dark",
+    "rubber",
+    "viewing_target"
+   ],
+   "sources": [
+    "s120c",
+    "s120c-details",
+    "sm1-thread",
+    "m4-minor",
+    "post-top-depth",
+    "bore-clearance"
+   ],
+   "title": "Photodiode power head, round, \u00d89.5 mm aperture",
+   "triangles": {
+    "glb": 5840,
+    "lod": 992
    }
   },
   "rotation_mount_1in": {

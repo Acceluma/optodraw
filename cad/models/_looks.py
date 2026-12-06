@@ -24,6 +24,7 @@ LOOKS = {                       # src: looks
     "brass": {"color": [0.88, 0.75, 0.45], "metalness": 1.0, "roughness": 0.3},
     "rubber": {"color": [0.08, 0.08, 0.09], "metalness": 0.0, "roughness": 0.85},
     "plastic_black": {"color": [0.07, 0.07, 0.08], "metalness": 0.0, "roughness": 0.6},
+    "viewing_target": {"color": [0.78, 0.36, 0.3], "metalness": 0.0, "roughness": 0.8},
 }
 _PHYSICS = {
     "glass": lambda: glass.borosilicate().material, "ground_glass": lambda: glass.borosilicate().material,
@@ -33,7 +34,7 @@ _PHYSICS = {
     "coating_dielectric": lambda: glass.borosilicate().material,
     "anodized_black": lambda: metals.aluminum().material, "steel": lambda: metals.stainless().material,
     "brass": lambda: metals.brass().material, "rubber": lambda: plastics.rubber().material,
-    "plastic_black": lambda: plastics.nylon().material,
+    "plastic_black": lambda: plastics.nylon().material, "viewing_target": lambda: plastics.nylon().material,
 }
 
 

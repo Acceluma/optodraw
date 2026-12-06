@@ -121,7 +121,17 @@ class CameraSensor(Component):
     # that height. The pic od sensor draws a bare sensor: 0.34 cm from its face to the end of the lead in 0.68 cm.
     sync_depth = 0.5
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD camera the 3D view draws on a post: a compact camera, its image plane at the input port. None on
+        a stage: the drawn housing stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "camera_compact", "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         return _camera_housing(self.sensor_height * 2.83 * self.housing_scale, self.sensor_width, self.sensor_height,
                                self.ports()["in"].center.x, self.color, fan=self.cooled)
 
@@ -182,6 +192,11 @@ class EMCCD(CameraSensor):
         super().__init__(center=center, angle=angle, **kwargs)
         self.em_gain = kwargs.get("em_gain", 300.0)
 
+    def hardware(self) -> None:
+        """A cooled camera keeps its drawn housing: the CAD camera is a compact one."""
+
+        return None
+
     def physics_metadata(self) -> dict[str, Any]:
         metadata = super().physics_metadata()
         metadata["component"] = "emccd_camera"
@@ -204,6 +219,11 @@ class SPADArray(CameraSensor):
         super().__init__(center=center, angle=angle, **kwargs)
         self.dead_time_ns = kwargs.get("dead_time_ns", 35.0)
         self.max_count_rate_mhz = kwargs.get("max_count_rate_mhz", 28.0)
+
+    def hardware(self) -> None:
+        """A SPAD array keeps its drawn housing: the CAD camera is a compact one."""
+
+        return None
 
     def physics_metadata(self) -> dict[str, Any]:
         metadata = super().physics_metadata()
@@ -248,7 +268,17 @@ class PowerMeter(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD power head the 3D view draws on a post: a round photodiode head, its detector surface at the input
+        port. None on a stage: the drawn head stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "power_head_round", "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         # A photodiode power head (Thorlabs S120C): a black puck 30.5 mm across and 12.7 mm thick, the light from
         # -x. The face carries a salmon annular viewing target round the 9.5 mm aperture with its grey
         # diffuser, on a boss with an outer SM1 thread; the cable leaves the back; the post screws in below.

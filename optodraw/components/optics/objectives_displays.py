@@ -15,6 +15,7 @@ from ._shared import (
     _knurl_teeth,
     _optical_metadata,
     _post_boss,
+    _replica_mount,
     _ring_along_x,
     _set_common_free_space_fields,
     _through_ports,
@@ -173,7 +174,23 @@ class Objective(Component):
 
         return {"type": "group", "children": children}
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD objective the 3D view draws on a post: an RMS objective in an LMR1-class mount with its RMS adapter,
+        its nose at the output port, so the focus stays one working distance beyond it. None on a stage or past the
+        1 in class: the drawn objective stays."""
+
+        mount = _replica_mount(self, "objective")
+        if mount is None:
+            return None
+        from optodraw.hardware import MM_PER_UNIT, catalog
+
+        anchors = catalog.models()["objective_rms"].anchors
+        reach = (anchors["nose"].origin[0] - anchors["optic"].origin[0]) / MM_PER_UNIT
+        return {"mount": mount, "optic": [self.ports()["out"].center.x - reach, 0.0, 0.0], "glass": "objective_rms"}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         ln = self.length
         w = self.aperture
         

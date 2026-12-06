@@ -33,6 +33,13 @@ All notable changes to Optodraw are documented here.
   the drawn barrel stays.
 - `Filter` and `NDFilter` up to 1 in draw in 3D in an FMP1-class filter plate on a post: a filter as a coated glass
   in its black ring, an ND filter as a disc of dark glass.
+- `Camera`, `CameraSensor` and `CMOSCamera` draw in 3D as a compact camera (CS165MU class) on a post: the SM1 front,
+  the sensor under its cover glass at the input port, the USB 3.0 socket on its side. `EMCCD` and `SPADArray` keep
+  their drawn housings.
+- `PowerMeter` draws in 3D as a round power head (S120C class) on a post: the red viewing target, the ND filter, the
+  detector surface at the input port, the cable leaving its side.
+- `Objective` up to 1 in draws in 3D as an RMS objective (RMS10X class) on an RMS adapter in a 1 in lens mount, its
+  nose at the output port, so the focus stays one working distance beyond it. On a stage the drawn objective stays.
 - The packaged CAD models keep their normals in one byte each (the glTF extension `KHR_mesh_quantization`, which
   three.js and Blender read as they are): 8.3 MB in place of 11.0 MB, with the same shapes.
 

@@ -19,6 +19,8 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("iris", 9.0) == "iris_post"           # a 22.9 mm opening: the 25 mm iris
     assert mount_for("iris", 10.5) is None                 # 26.7 mm: past its widest opening
     assert mount_for("filter", 8.0) == "filter_mount_1in"  # 20.3 mm: the 1 in filter plate
+    assert mount_for("objective", 10.0) == "mount_lmr1_rms"     # 25.4 mm: an RMS objective, Ø24 mm
+    assert mount_for("objective", 10.5) is None                 # 26.7 mm: past the RMS class
 
 
 def _part_alone(part):
@@ -41,8 +43,12 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")],
             ("Laser", {}, "laser_module", None), ("Photodiode", {}, "photodiode_housing", None),
             ("Iris", {}, "iris_post", None), ("FiberCollimator", {}, "mount_km100", "fiber_collimator"),
-            ("Filter", {}, "filter_mount_1in", "glass_filter_1in"), ("NDFilter", {}, "filter_mount_1in", "glass_nd_1in")]
-WINDOW = {"Laser": "out", "Photodiode": "in", "FiberCollimator": "out"}   # the port a window or a lens sits on
+            ("Filter", {}, "filter_mount_1in", "glass_filter_1in"), ("NDFilter", {}, "filter_mount_1in", "glass_nd_1in"),
+            *[(name, {}, "camera_compact", None) for name in ("Camera", "CameraSensor", "CMOSCamera")],
+            ("PowerMeter", {}, "power_head_round", None), ("Objective", {}, "mount_lmr1_rms", "objective_rms")]
+# The port a window, a lens, a sensor or an objective's nose sits on.
+WINDOW = {"Laser": "out", "Photodiode": "in", "FiberCollimator": "out", "Camera": "in", "CameraSensor": "in",
+          "CMOSCamera": "in", "PowerMeter": "in", "Objective": "out"}
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
@@ -58,11 +64,16 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
     assert any(m.startswith("post_tr_") for m in models), models
     mount_geo = item["stack"][0]
     placed = Placement(mount_geo["model"], tuple(mount_geo["position"]), tuple(mount_geo["rotation"]))
-    assert world_anchor(placed, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)        # on the beam point
+    front = placed
     if glass:
         seated = item["stack"][1]
         held = Placement(seated["model"], tuple(seated["position"]), tuple(seated["rotation"]))
-        assert world_anchor(held, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)
+        assert world_anchor(held, "optic") == pytest.approx(world_anchor(placed, "optic"), abs=1e-6)   # seated
+        front = held
+    # on the beam point: the optic, or an objective's nose (its focus is one working distance beyond it)
+    face = "nose" if glass and "nose" in catalog.models()[glass].anchors else "optic"
+    assert world_anchor(front, face) == pytest.approx((at, beam, 0.0), abs=1e-6)
+    if glass:
         if "fiber" in catalog.models()[glass].anchors:      # the fibre comes in behind the lens: the beam leaves +x
             assert world_anchor(held, "fiber")[0] < at - 5.0
     drawn = item["geometry"].get("children") or []                  # no drawn look left but an iris's own blades
@@ -393,11 +404,14 @@ def test_every_rise_in_the_catalogue_range_stands_in_a_holder(standard):
         assert all(p.scale == (1.0, 1.0, 1.0) for p in parts), (rise, parts)
 
 
-def test_a_pinhole_and_an_aperture_stop_keep_their_drawn_holders():
+def test_kin_of_a_replica_part_keeps_its_drawn_look():
     import optodraw
 
     for name in ("Pinhole", "ApertureStop"):                # kin of the iris, but a plate in a holder, not an iris
         assert getattr(optodraw, name)(center=(0, 0)).hardware() is None, name
+    for name in ("EMCCD", "SPADArray"):                     # cameras, but a cooled one and an array, not compact ones
+        part = getattr(optodraw, name)(center=(0, 0))
+        assert part.hardware() is None and part.geometry_3d()["children"], name
 
 
 def test_an_iris_on_its_cad_ring_closes_its_blades_to_its_opening():

@@ -390,10 +390,20 @@ class Camera(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD camera the 3D view draws on a post: a compact camera, its image plane at the input port. None on
+        a stage: the drawn housing stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "camera_compact", "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
         """A compact scientific camera: the CS-series housing the camera sensors use, its C-mount front at the
         in port (-x)."""
 
+        if self.hardware():
+            return {"shape": "group", "children": []}
         H = self.box_size * 3.74
         return _camera_housing(H, H * 0.18, H * 0.135, self.ports()["in"].center.x, "#5b626b")
 

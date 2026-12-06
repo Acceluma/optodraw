@@ -1,8 +1,10 @@
 """Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, a
-DET-class photodiode housing, and an FC-class fibre collimator in its adapter for a KM100-class mount.
+DET-class photodiode housing, an FC-class fibre collimator in its adapter for a KM100-class mount, a compact camera,
+a round power head, and an RMS objective for an LMR1-class mount with an RMS adapter.
 
 The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``optic`` is the centre of the laser's
-output window or of the detector's active area; ``post_top`` is the tapped hole a post screws into.
+output window or of the detector's active area (a camera's image plane, a power head's detector surface); ``post_top``
+is the tapped hole a post screws into. The collimator and the objective sit in a mount's frame instead (see each).
 """
 
 import math
@@ -11,11 +13,11 @@ import build123d as bd
 from cad import model
 
 from _common import Frame, Spec
-from _details import _rod as _prism, along_x as _along_x, socket_screw
+from _details import _revolved_z, _rod as _prism, along_x as _along_x, socket_screw
 from _looks import look
 from glass import _optic as glass_optic
-from mounts import BORE_CLEARANCE, KM100_BORE_DEPTH, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, M4_MINOR, \
-    SM05_MINOR, SM1_MAJOR, SM1_MINOR, _hole, lens_ring
+from mounts import BORE_CLEARANCE, CAGE_HOLE_DEPTH, KM100_BORE_DEPTH, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, \
+    LMR1_T, LMR1_TAP, M4_MINOR, N4_40_MINOR, RMS_THREAD, SM05_MINOR, SM1_MAJOR, SM1_MINOR, TAP_DEPTH, _hole, lens_ring
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
@@ -36,6 +38,21 @@ FC_THREAD, FC_MOUTH, FC_MOUTH_DEPTH, FC_FERRULE, FC_FERRULE_DEPTH = 8.0, 6.0, 3.
 FC_KEY, FC_KEY_DEPTH = 2.0, 2.8                                                    # src: fc-receptacle
 AD11NT_OD, AD11NT_LENGTH, AD11NT_BORE, AD11NT_SCREW_AT = 25.4, 12.2, 11.1, (3.5, 8.7)   # src: ad11nt
 AD11NT_SCREW = 3.51                                                                # src: ad11nt
+CS_D, CS_W, CS_H, CS_C, CS_IMAGE, CS_CAGE = 15.0, 43.7, 47.2, 23.6, 9.0, 30.0       # src: cs165mu
+CS_TAP_X, CS_USB_X, CS_USB_Z = 6.0, 8.7, 10.0                                        # src: cs165mu
+CS_SENSOR = (4.97, 3.73)                                                             # src: cs165mu-sensor
+CS_CORNER, CS_RECESS, CS_RECESS_D, CS_THREAD_DEPTH, CS_WINDOW = 2.0, 31.4, 1.0, 7.0, 23.2   # src: cs165mu-details
+CS_FLOOR, CS_COVER, CS_COVER_T, CS_COVER_AT, CS_DIE_T, CS_TAP_DEPTH = 0.6, 9.0, 0.5, 1.0, 0.1, 6.0   # src: cs165mu-details
+USB_SHELL, USB_SHELL_T, USB_DEPTH, USB_WALL = 12.4, 2.0, 2.0, 0.2                    # src: usb3-micro-b
+QUARTER_20_MINOR = 4.975                                                             # src: quarter-20-minor
+S120_OD, S120_T, S120_THREAD_T, S120_CA = 30.5, 12.7, 2.5, 9.5                       # src: s120c
+S120_FRONT, S120_ND, S120_TAP_X = 5.9, 3.3, 5.1                                      # src: s120c
+S120_TARGET, S120_TARGET_T, S120_TARGET_SET, S120_RECESS, S120_ND_T = 21.8, 0.3, 0.08, 0.4, 0.8   # src: s120c-details
+S120_BOOT, S120_BOOT_LEN, S120_CABLE, S120_CABLE_RUN, S120_CABLE_DROP = 6.0, 9.0, 3.5, 20.0, 2.0   # src: s120c-details
+OBJ_LENGTH, OBJ_OD, OBJ_SHOULDER, OBJ_NOSE, OBJ_THREAD_L = 34.3, 24.0, 23.0, 10.5, 4.5     # src: rms10x
+OBJ_STEPS = (1.4, 5.4, 13.1, 14.3, 34.0)                                             # src: rms10x-details
+OBJ_GROOVE, OBJ_CONE_TIP, OBJ_BACK_BORE, OBJ_BACK_DEPTH = 22.0, 12.2, 16.0, 3.5     # src: rms10x-details
+OBJ_FRONT_BORE, OBJ_FRONT_DEPTH, OBJ_LENS_T = 7.0, 1.2, 0.8                          # src: rms10x-details
 
 
 def _rod(dia: float, x0: float, x1: float):
@@ -182,6 +199,102 @@ def collimator(light=False):
                        label="collimator")
 
 
+def camera(light=False):
+    """A compact machine-vision camera (CS165MU-class), its image plane on x = 0 and the light from -x: the body with
+    rounded corners; in its front the counterbore, the SM1 internal thread and the bore to the sensor; the sensor under
+    its cover glass; the four 4-40 cage taps round the front; the USB 3.0 Micro-B socket on its side (-y); a 1/4-20
+    tap underneath and one on top. The light twin leaves out the taps and the rounded corners."""
+
+    front = -CS_IMAGE
+    body = bd.Pos(front, 0, 0) * bd.Box(CS_D, CS_W, CS_H, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN))
+    if not light:
+        body = bd.fillet(body.edges().filter_by(bd.Axis.X), CS_CORNER)
+    body -= _along_x(_hole(CS_RECESS, CS_RECESS_D, light), front, 0.0, CS_C)
+    body -= _along_x(_hole(SM1_MINOR, CS_THREAD_DEPTH, light), front, 0.0, CS_C)
+    body -= _along_x(_hole(CS_WINDOW, CS_FLOOR - front, light), front, 0.0, CS_C)
+    usb_x, usb_z, side = front + CS_USB_X, CS_C + CS_USB_Z, -CS_W / 2
+    # the socket's pocket: the shell set in by its wall, with that gap round it and behind it
+    body -= bd.Pos(usb_x, side + (USB_DEPTH + USB_WALL) / 2, usb_z) * bd.Box(
+        USB_SHELL_T + 2 * USB_WALL, USB_DEPTH + 3 * USB_WALL, USB_SHELL + 2 * USB_WALL)
+    if not light:
+        for dy in (-CS_CAGE / 2, CS_CAGE / 2):
+            for dz in (-CS_CAGE / 2, CS_CAGE / 2):
+                body -= _along_x(bd.Cylinder(N4_40_MINOR / 2, CAGE_HOLE_DEPTH, align=_BASE), front, dy, CS_C + dz)
+        for z in (0.0, CS_H - CS_TAP_DEPTH):
+            body -= bd.Pos(front + CS_TAP_X, 0, z) * bd.Cylinder(QUARTER_20_MINOR / 2, CS_TAP_DEPTH, align=_BASE)
+    body.label = "body"
+    cover = bd.Pos(-CS_COVER_AT - CS_COVER_T / 2, 0, CS_C) * bd.Box(CS_COVER_T, CS_COVER, CS_COVER)
+    cover.label = "cover_glass"
+    die = bd.Pos(CS_DIE_T / 2, 0, CS_C) * bd.Box(CS_DIE_T, *CS_SENSOR)
+    die.label = "sensor"
+    shell = bd.Box(USB_SHELL_T, USB_DEPTH, USB_SHELL) - bd.Pos(0, -USB_WALL, 0) * bd.Box(
+        USB_SHELL_T - 2 * USB_WALL, USB_DEPTH, USB_SHELL - 2 * USB_WALL)
+    shell = bd.Pos(usb_x, side + USB_WALL + USB_DEPTH / 2, usb_z) * shell
+    shell.label = "usb"
+    return bd.Compound(children=[look(body, "anodized_black"), look(cover, "glass"), look(die, "coating_dielectric"),
+                                 look(shell, "steel")], label="camera")
+
+
+def power_head(light=False):
+    """A round photodiode power head (S120C-class), its detector surface on x = 0 and the light from -x: the black head
+    with the SM1 thread on its front, the viewing target in the front recess round the aperture, the ND filter behind
+    the aperture, the cable leaving its side (-y) in a strain relief, the 8-32/M4 post tap underneath. The light twin
+    leaves out the tap; its filter and its cable are prisms."""
+
+    c, front = S120_OD / 2, -S120_FRONT
+    body_front, back = front + S120_THREAD_T, front + S120_T
+    head = _along_x(bd.Cylinder(c, back - body_front, align=_BASE), body_front, 0.0, c)
+    head += _along_x(bd.Cylinder(SM1_MAJOR / 2, S120_THREAD_T, align=_BASE), front, 0.0, c)
+    head -= _along_x(_hole(S120_TARGET + BORE_CLEARANCE, S120_RECESS, light), front, 0.0, c)
+    head -= _along_x(_hole(S120_CA, S120_FRONT - S120_ND + S120_ND_T + BORE_CLEARANCE, light), front, 0.0, c)
+    if not light:
+        head -= bd.Pos(back - S120_TAP_X, 0, 0) * bd.Cylinder(M4_MINOR / 2, TAP_DEPTH, align=_BASE)
+    head.label = "head"
+    target = bd.Cylinder(S120_TARGET / 2, S120_TARGET_T, align=_BASE) - _hole(S120_CA + BORE_CLEARANCE,
+                                                                              S120_TARGET_T, light)
+    target = _along_x(target, front + S120_TARGET_SET, 0.0, c)
+    target.label = "target"
+    nd_dia = S120_CA - BORE_CLEARANCE
+    nd = _prism(nd_dia, S120_ND_T, 12) if light else bd.Cylinder(nd_dia / 2, S120_ND_T, align=_BASE)
+    nd = _along_x(nd, -S120_ND, 0.0, c)
+    nd.label = "nd_filter"
+    mid, drop = (body_front + back) / 2, c - S120_CABLE_DROP
+    inset = (c * c - (S120_CABLE_DROP + S120_BOOT / 2) ** 2) ** 0.5     # the relief's root, inside the head all round
+
+    def rod(dia, length, y0):                            # along -y from y0
+        shape = _prism(dia, length, 8) if light else bd.Cylinder(dia / 2, length, align=_BASE)
+        return bd.Pos(mid, y0, drop) * bd.Rot(90, 0, 0) * shape
+
+    cable = rod(S120_BOOT, S120_BOOT_LEN, -inset) + rod(S120_CABLE, S120_CABLE_RUN, -inset - S120_BOOT_LEN)
+    cable.label = "cable"
+    return bd.Compound(children=[look(head, "anodized_black"), look(target, "viewing_target"), look(nd, "glass_dark"),
+                                 look(cable, "rubber")], label="power_head")
+
+
+def objective(light=False):
+    """An RMS-thread microscope objective (RMS10X-class) in the frame of the mount that holds it: its shoulder's face
+    on x = 0, where it seats on its adapter, the RMS thread behind it (-x), the nose ahead (+x). One solid of
+    revolution from the drawing's steps (the barrel, the groove, the front band, the cone, the nose) with the open back
+    and the bore round the front lens; the lens in that bore. Anchors: ``optic`` on the shoulder's face, ``nose`` at
+    the nose's tip, one working distance short of the focus. The light twin's lens is a prism."""
+
+    nose, cone, band, groove, body = (OBJ_LENGTH - step for step in OBJ_STEPS)
+    back, floor = -OBJ_THREAD_L, OBJ_LENGTH - OBJ_FRONT_DEPTH
+    profile = [(OBJ_BACK_BORE / 2, back), (RMS_THREAD / 2, back), (RMS_THREAD / 2, 0.0), (OBJ_SHOULDER / 2, 0.0),
+               (OBJ_SHOULDER / 2, body), (OBJ_OD / 2, body), (OBJ_OD / 2, groove), (OBJ_GROOVE / 2, groove),
+               (OBJ_GROOVE / 2, band), (OBJ_OD / 2, band), (OBJ_OD / 2, cone), (OBJ_CONE_TIP / 2, nose),
+               (OBJ_NOSE / 2, nose), (OBJ_NOSE / 2, OBJ_LENGTH), (OBJ_FRONT_BORE / 2, OBJ_LENGTH),
+               (OBJ_FRONT_BORE / 2, floor), (0.0, floor), (0.0, back + OBJ_BACK_DEPTH),
+               (OBJ_BACK_BORE / 2, back + OBJ_BACK_DEPTH)]
+    barrel = _along_x(_revolved_z(profile))
+    barrel.label = "barrel"
+    lens_dia = OBJ_FRONT_BORE - BORE_CLEARANCE
+    lens = _prism(lens_dia, OBJ_LENS_T, 12) if light else bd.Cylinder(lens_dia / 2, OBJ_LENS_T, align=_BASE)
+    lens = _along_x(lens, OBJ_LENGTH - BORE_CLEARANCE - OBJ_LENS_T)
+    lens.label = "front_lens"
+    return bd.Compound(children=[look(barrel, "steel"), look(lens, "glass_dark")], label="objective")
+
+
 @model
 def laser_module():
     return cps_module()
@@ -212,6 +325,36 @@ def fiber_collimator_light():
     return collimator(light=True)
 
 
+@model
+def camera_compact():
+    return camera()
+
+
+@model
+def camera_compact_light():
+    return camera(light=True)
+
+
+@model
+def power_head_round():
+    return power_head()
+
+
+@model
+def power_head_round_light():
+    return power_head(light=True)
+
+
+@model
+def objective_rms():
+    return objective()
+
+
+@model
+def objective_rms_light():
+    return objective(light=True)
+
+
 MODELS = {
     "laser_module": Spec(model=laser_module, title="Diode laser module, Ø11 mm, in a ring holder",
                          cls="CPS532-class", anchors={"optic": Frame((0.0, 0.0, LMR1_C)),
@@ -231,6 +374,19 @@ MODELS = {
                              sources=["f220fc", "f220fc-details", "fc-receptacle", "ad11nt", "km100-bore",
                                       "lens-chamfer", "bore-clearance"],
                              light=fiber_collimator_light, fine={"angle": 10}),
+    "camera_compact": Spec(model=camera_compact, title="Compact camera, USB 3.0, SM1 front", cls="CS165MU-class",
+                           anchors={"optic": Frame((0.0, 0.0, CS_C)),
+                                    "post_top": Frame((CS_TAP_X - CS_IMAGE, 0.0, 0.0))},
+                           sources=["cs165mu", "cs165mu-sensor", "cs165mu-details", "usb3-micro-b", "quarter-20-minor",
+                                    "sm1-minor", "n4-40-minor", "cage-hole-depth"], light=camera_compact_light),
+    "power_head_round": Spec(model=power_head_round, title="Photodiode power head, round, Ø9.5 mm aperture",
+                             cls="S120C-class", anchors={"optic": Frame((0.0, 0.0, S120_OD / 2)),
+                                                         "post_top": Frame((S120_T - S120_FRONT - S120_TAP_X, 0.0, 0.0))},
+                             sources=["s120c", "s120c-details", "sm1-thread", "m4-minor", "post-top-depth",
+                                      "bore-clearance"], light=power_head_round_light),
+    "objective_rms": Spec(model=objective_rms, title="Microscope objective, RMS thread, 10x", cls="RMS10X-class",
+                          anchors={"optic": Frame((0.0, 0.0, 0.0)), "nose": Frame((OBJ_LENGTH, 0.0, 0.0))},
+                          sources=["rms10x", "rms10x-details", "bore-clearance"], light=objective_rms_light),
 }
 
 

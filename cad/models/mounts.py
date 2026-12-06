@@ -91,6 +91,8 @@ FMP_SCREW_X, FMP_TAP_DEPTH = 2.8, 6.35                                          
 FMP_FLAT, FMP_CHAMFER, FMP_SETSCREW = 10.2, 0.3, 4.0                                # src: fmp1-details
 FELH_OD, FELH_CA, FELH_T = 25.0, 21.1, 3.5                                          # src: felh0500
 NE_DIA, NE_T = 25.0, 1.9                                                            # src: ne10b
+SM1A3_T = 5.1                                                                       # src: sm1a3
+RMS_THREAD = 20.3                                                                   # src: rms10x
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -255,12 +257,12 @@ def _teardrop(od: float, centre: float, flat: float, top: tuple[float, float] | 
     return sketch.sketch
 
 
-def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat, light=False):
+def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat, light=False, ring=True):
     """An LMR-class lens mount as its drawing shows it: the teardrop body (the ring and its sides down to the flat
     foot) with chamfered edges, the threaded bore (``bore``, the thread's minor diameter) behind a lip of ``clear``
     aperture at the front, the tapped hole in the foot, and the retaining ring in the thread at the back, with its
     two spanner slots. ``light``: the body's outline, lip and bores only, with flat faces, for the vector export's
-    light mesh."""
+    light mesh. ``ring``: False for a mount whose thread holds an adapter instead of the retaining ring."""
 
     body = bd.extrude(_teardrop(od, centre, flat), amount=thick)
     if not light:
@@ -273,6 +275,8 @@ def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat, light=False):
         return bd.Compound(children=[look(body, "anodized_black")], label="mount")
     body -= bd.Pos(tap_x, 0, 0) * bd.Cylinder(N8_32_MINOR / 2, TAP_DEPTH, align=_BASE)
     body.label = "body"
+    if not ring:
+        return bd.Compound(children=[look(body, "anodized_black")], label="mount")
     ring = bd.Cylinder(bore / 2 - RING_FIT, RING_T, align=_BASE) - bd.Cylinder((clear + RING_ID_OVER) / 2, RING_T,
                                                                              align=_BASE)
     for side in (1, -1):                                  # the spanner slots, top and bottom of the inner edge
@@ -606,6 +610,27 @@ def mount_lmr1():
     return lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT)
 
 
+def lmr1_rms():
+    """An LMR1-class lens mount with an SM1A3-class RMS adapter in its thread in place of the retaining ring: the
+    adapter's back face flush with the mount's back, where an RMS objective's shoulder seats; its two spanner slots
+    across that face, top and bottom."""
+
+    mount = lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT, ring=False)
+    outer, inner = SM1_MINOR / 2 - RING_FIT, (RMS_THREAD + BORE_CLEARANCE) / 2
+    adapter = bd.Cylinder(outer, SM1A3_T, align=_BASE) - bd.Cylinder(inner, SM1A3_T, align=_BASE)
+    for side in (1, -1):                                  # each slot a little past both walls: no sliver left
+        adapter -= bd.Pos(side * (outer + inner) / 2, 0, SM1A3_T - SPANNER_D / 2) * \
+            bd.Box(outer - inner + 1.0, SPANNER_W, SPANNER_D)
+    adapter = _along_x(adapter, LMR1_T - SM1A3_T, 0.0, LMR1_C)
+    adapter.label = "adapter"
+    return bd.Compound(children=[*mount.children, look(adapter, "anodized_black")], label="mount")
+
+
+@model
+def mount_lmr1_rms():
+    return lmr1_rms()
+
+
 @model
 def mount_lmr2():
     od, centre, thick, lip_bore, _, tap = LMR2
@@ -649,6 +674,10 @@ MODELS = {
                           ["lmr05", "lmr-flat", "n8-32-minor"], optic_x=LMR05[3] / 2),
     "mount_lmr1": _mount(mount_lmr1, "Lens mount, 1 in", "LMR1-class", LMR1_C, LMR1_TAP,
                          ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor"], optic_x=LMR1_T / 2),
+    "mount_lmr1_rms": _mount(mount_lmr1_rms, "Lens mount, 1 in, with an RMS objective adapter",
+                             "LMR1-class + SM1A3-class", LMR1_C, LMR1_TAP,
+                             ["lmr1-body", "lmr1-bore", "lmr1-tap", "lmr1-flat", "n8-32-minor", "sm1a3", "rms10x",
+                              "sm1-minor", "sm-retaining-ring", "bore-clearance"], optic_x=LMR1_T),
     "mount_lmr2": _mount(mount_lmr2, "Lens mount, 2 in", "LMR2-class", LMR2[1], LMR2[5],
                          ["lmr2", "lmr-flat", "n8-32-minor"], optic_x=LMR2[2] / 2),
     "tube_sm1l10": Spec(model=tube_sm1l10, title="SM1 lens tube, 1 in deep", cls="SM1L10-class",
