@@ -219,8 +219,11 @@ class PBS(Component):
         return {
             "shape": "group",
             "children": [
-                {"shape": "box", "width": edge, "height": edge, "depth": edge, "material": _transparent_material(self.color, self.opacity, self.material_preset)},
-                {"shape": "box", "width": edge * 1.36, "height": edge * 0.035, "depth": edge * 1.36, "rotation": [0.0, 0.0, math.radians(45.0)], "material": {"color": "#ffffff", "opacity": 0.32, "transparent": True}},
+                {"shape": "box", "width": edge, "height": edge, "depth": edge, "role": "glass",      # the coating shows through
+                 "material": {**_transparent_material(self.color, self.opacity, self.material_preset), "depthWrite": False}},
+                # the coated diagonal stands upright: in (travelling +x) folds to refl, up the plan (-z)
+                {"shape": "box", "width": edge * 0.035, "height": edge * 0.99, "depth": edge * 1.40, "rotation": [0.0, -math.pi / 4, 0.0],
+                 "material": {"color": "#ffffff", "opacity": 0.32, "transparent": True}, "role": "coating"},
                 # base platform (two stacked plates read as a machined bracket)
                 {"shape": "box", "width": edge * 1.3, "height": edge * 0.14, "depth": edge * 1.3, "position": [0.0, -edge * 0.58, 0.0], "material": _MOUNT_BLACK},
                 {"shape": "box", "width": edge * 1.06, "height": edge * 0.1, "depth": edge * 1.06, "position": [0.0, -edge * 0.47, 0.0], "material": _MOUNT_ALU},

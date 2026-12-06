@@ -188,10 +188,14 @@ def cage_cube(centre=(0.0, 0.0, 0.0), coating_rotation=(0.0, math.pi / 4, 0.0), 
                         "position": [cx, cy + sy * (h - t / 2), cz + sz * (h - t / 2)], "role": "edge"})
     if glass:
         out.append({"shape": "box", "width": 2 * g, "height": 2 * g, "depth": 2 * g,
-                    "position": [cx, cy, cz], "material": GLASS, "role": "glass"})
-        out.append({"shape": "box", "width": 2.8 * g, "height": 0.12, "depth": 2 * g * 0.98,
+                    "position": [cx, cy, cz], "material": {**GLASS, "depthWrite": False}, "role": "glass"})  # the coating shows through
+        out.append({"shape": "box", "width": 0.12, "height": 2 * g * 0.98, "depth": 2.8 * g,
                     "position": [cx, cy, cz], "rotation": list(coating_rotation),
                     "material": {"color": coating_color, "opacity": 0.6, "transparent": True}, "role": "coating"})
+        gap = h - t - g
+        if gap > 0.05:                                  # the optic's seat, from the bottom wall up to the optic
+            out.append({"shape": "box", "width": 1.6 * g, "height": gap, "depth": 1.6 * g,
+                        "position": [cx, cy - g - gap / 2.0, cz], "material": _MOUNT_BLACK, "role": "optic seat"})
     if tab:
         out.append({"shape": "box", "width": h, "height": t, "depth": h, "position": [cx, cy - h - t / 2.0, cz],
                     "material": _MOUNT_BLACK, "role": "tab"})

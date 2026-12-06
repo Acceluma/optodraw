@@ -225,3 +225,22 @@ def test_a_shape_measured_many_times_builds_its_faces_once_per_node(monkeypatch)
     assert len(built) <= sum(1 for _ in nodes(shape, np.eye(4)))
     faces = box_union(three_box(real(geo, "iris"), m) for geo, m in nodes(shape, trs((21.0, 0.0, 1.0), (0.0, 0.7, 0.0))))
     assert np.allclose(boxes[7][0], faces[0]) and np.allclose(boxes[7][1], faces[1])
+
+
+def test_a_plan_view_cuts_a_part_at_the_beam_over_its_view_from_above_and_keeps_a_hole_clear():
+    import re
+
+    from optodraw.renderers.vector3d_solids import plan_view
+
+    plate = {"shape": "group", "children": [{**GEOS["extruded_polygon"], "position": [0.0, -0.25, 0.0],
+                                             "material": {"color": "#336699"}}]}
+    seen, section = plan_view(plate)["children"]
+    assert seen["type"] == "polygon" and seen["fill"] == "#b1c5d8"               # the L from above, a light tint
+    assert section["type"] == "path" and section["fill"] == "#336699"            # cut at the beam, its own colour
+    rings = [np.array(re.findall(r"(-?[\d.]+),(-?[\d.]+)", ring), float) for ring in section["d"].split("M")[1:]]
+    assert [[*r.min(axis=0), *r.max(axis=0)] for r in rings] == [[0, 0, 6, 5], [3, 0.5, 5, 1.5]]   # the hole stays
+    assert plan_view(plate, cut=False)["children"] == [seen]                     # on the table: seen, not cut
+    upright = {"shape": "group", "children": [{**plate["children"][0], "position": [0.0, -1.0, 0.0],
+                                               "rotation": [math.pi / 2, 0.0, 0.0]}]}    # the beam crosses the hole
+    cut = [c["points"] for c in plan_view(upright)["children"] if c["fill"] == "#336699"]
+    assert sorted([*np.min(c, axis=0), *np.max(c, axis=0)] for c in cut) == [[0, -0.5, 3, 0], [5, -0.5, 6, 0]]

@@ -790,6 +790,98 @@ def lowest_point(tree: dict, matrix: np.ndarray, part: str = "") -> tuple[float,
     return None if best is None else (float(best[0]), float(best[1]), float(best[2]))
 
 
+def plan_view(tree: dict, cut: bool = True) -> dict:
+    """A part's 2D drawing from its 3D solids: each solid seen from above in a light tint of its colour, the higher
+    over the lower, and over them the section at the beam plane (3D y = 0) in each solid's own colour, clear solids
+    last at their own opacity. 2D (x, y) is 3D (x, -z). ``cut=False`` leaves out the section, for a part with no beam
+    in its frame (one that lies on the table)."""
+
+    key = json.dumps(tree, sort_keys=True, default=lambda v: v.tolist() if hasattr(v, "tolist") else repr(v))
+    return json.loads(_plan_view(key, cut))
+
+
+@lru_cache(maxsize=1024)
+def _plan_view(key: str, cut: bool) -> str:
+    import shapely
+
+    seen, sections = [], []
+    for geo, m in nodes(json.loads(key), np.eye(4)):
+        faces = [[_world(r, m) for r in (f.ring, *f.holes)] for f in local_faces(geo, "plan")]
+        if not faces:
+            continue
+        material = geo.get("material") or {}
+        color, opacity = _hex(material.get("color") or "#8a9099"), float(material.get("opacity", 1.0))
+        top = max(float(r[:, 1].max()) for face in faces for r in face)
+        seen.append((top, shapely.union_all([shapely.Polygon(face[0][:, [0, 2]] * (1, -1)).buffer(0) for face in faces]),
+                     color))
+        section = _section(faces) if cut else shapely.Polygon()
+        if not section.is_empty:
+            sections.append((opacity < 1.0, section, color, opacity))
+    shapes = [(outline, _tint(color), "#9aa3ad", 1.0) for _, outline, color in sorted(seen, key=lambda s: s[0])]
+    shapes += [(section, color, "#111827", opacity) for _, section, color, opacity in sorted(sections, key=lambda c: c[0])]
+    return json.dumps({"type": "group", "children": [piece for shape in shapes for piece in _pieces(*shape)]})
+
+
+def _section(faces: list[list[np.ndarray]], eps: float = 1e-7):
+    """The section of one closed solid by the beam plane, as 2D (x, -z) polygons: each face crosses the plane along
+    a line, its rings (holes too) cut that line into segments, and the segments close into rings, taken even-odd."""
+
+    import shapely
+
+    segments = set()
+    for face in faces:
+        hits = []
+        for ring in face:
+            y = ring[:, 1] - eps
+            for i in range(len(ring)):
+                j = (i + 1) % len(ring)
+                if (y[i] < 0) != (y[j] < 0):
+                    p = ring[i] + y[i] / (y[i] - y[j]) * (ring[j] - ring[i])
+                    hits.append((round(float(p[0]), 6), round(float(-p[2]), 6)))
+        if len(hits) < 2:
+            continue
+        pts = np.array(hits)
+        along = pts[np.argmax(((pts - pts[0]) ** 2).sum(axis=1))] - pts[0]
+        hits = [hits[k] for k in np.argsort(pts @ along, kind="stable")]
+        segments.update(tuple(sorted(hits[k:k + 2])) for k in range(0, len(hits) - 1, 2) if hits[k] != hits[k + 1])
+    out = shapely.Polygon()
+    for line in shapely.get_parts(shapely.line_merge(shapely.MultiLineString(sorted(segments)))):
+        if line.is_ring and len(line.coords) >= 4:
+            out = out.symmetric_difference(shapely.Polygon(line.coords).buffer(0))
+    return out
+
+
+def _tint(color: str, k: float = 0.62) -> str:
+    """``color`` blended toward white by ``k``: the plan's look for what lies under the section."""
+
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02x%02x%02x" % tuple(round(v + (255 - v) * k) for v in (r, g, b))
+
+
+def _pieces(shape, fill: str, stroke: str, opacity: float) -> list[dict]:
+    """The 2D shapes of a plan layer: a polygon for each part of ``shape``, a path where a part has a hole (wound the
+    other way, so it stays clear under the nonzero rule of SVG, TikZ and the canvas)."""
+
+    import shapely
+    from shapely.geometry.polygon import orient
+
+    out = []
+    for poly in shapely.get_parts(shape):
+        if poly.geom_type != "Polygon" or poly.area < 1e-4:
+            continue
+        poly = orient(shapely.Polygon(poly.exterior, [r for r in poly.interiors if shapely.area(shapely.Polygon(r)) >= 1e-4])
+                      .simplify(0.01))
+        style = {"fill": fill, "stroke": stroke, "stroke_width": 0.04, "opacity": opacity}
+        if poly.interiors:
+            rings = (poly.exterior, *poly.interiors)
+            d = " ".join("M " + " L ".join(f"{x:.4f},{y:.4f}" for x, y in r.coords[:-1]) + " Z" for r in rings)
+            out.append({"type": "path", "d": d, **style})
+        else:
+            out.append({"type": "polygon", "points": [[round(x, 4), round(y, 4)] for x, y in poly.exterior.coords[:-1]],
+                        **style})
+    return out
+
+
 def _move(face: Face, matrix: np.ndarray, solid: int) -> Face:
     turn, shift = matrix[:3, :3], matrix[:3, 3]
     mirror = np.linalg.det(turn) < 0                 # a mirror turns the winding round

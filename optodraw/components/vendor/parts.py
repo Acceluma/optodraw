@@ -307,31 +307,13 @@ def _plate_x(w: float, h: float, t: float, x: float, bore: float, mat=BLACK, y: 
             "height": t, "position": [x + t / 2, y, 0.0], "rotation": [0.0, 0.0, math.pi / 2], "material": mat, "role": "plate"}
 
 
-def _outline_2d(x0: float, x1: float, half: float, fill: str = "#2b3036") -> dict[str, Any]:
-    """A top view: the part's extent along the beam (x0 to x1) and across it (+-half), in scene units."""
+def _plan_2d(self) -> dict[str, Any]:
+    """A part's 2D: its 3D seen from above and cut at the beam (:func:`optodraw.renderers.vector3d_solids.plan_view`);
+    a part on the table, seen from above only."""
 
-    return {"type": "rect", "cx": (x0 + x1) / 2, "cy": 0.0, "w": max(x1 - x0, 0.05), "h": 2 * half, "fill": fill,
-            "stroke": "#111827", "stroke_width": 0.08}
+    from optodraw.renderers.vector3d_solids import plan_view
 
-
-def _extent_2d(geo: dict[str, Any]) -> dict[str, Any]:
-    """A top view from the 3D solids: the box they span along the beam (x) and across it (z)."""
-
-    xs, zs = [], []
-    for solid in geo.get("children", [geo]):
-        x, _, z = solid.get("position", [0.0, 0.0, 0.0])
-        size = max(float(solid.get(k, 0.0) or 0.0) for k in ("width", "depth", "height", "radius")) or 0.5
-        if solid.get("shape") == "cylinder" or solid.get("shape") == "lathe_profile":
-            pts = solid.get("points") or [[solid.get("radius", 0.5), 0]]
-            size = max(abs(p[0]) for p in pts) if solid.get("shape") == "lathe_profile" else solid.get("radius", 0.5)
-            xs += [x - (solid.get("height", 0.5) / 2 if solid.get("shape") == "cylinder" else 0.5), x + (solid.get("height", 0.5) / 2 if solid.get("shape") == "cylinder" else 0.5)]
-            zs += [z - size, z + size]
-        else:
-            w, d = float(solid.get("width", 0.5) or 0.5), float(solid.get("depth", 0.5) or 0.5)
-            xs += [x - w / 2, x + w / 2]
-            zs += [z - d / 2, z + d / 2]
-    half = max(abs(min(zs)), abs(max(zs))) if zs else 1.0
-    return _outline_2d(min(xs) if xs else -0.5, max(xs) if xs else 0.5, half)
+    return plan_view(self.geometry_3d(), cut=not getattr(self, "lies_on_table", False))
 
 
 def _rod_holes(rod: float, t: float, x: float, y: float = 0.0) -> list[dict[str, Any]]:
@@ -412,9 +394,7 @@ class CatalogLensTube(_Vendor, Component):
         return {"in": Port("in", Vec3(-h, 0, 0), orientation_deg=180.0, width=w, kind="free_space"),
                 "out": Port("out", Vec3(h, 0, 0), orientation_deg=0.0, width=w, kind="free_space")}
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        return {"type": "rect", "cx": 0, "cy": 0, "w": self.length, "h": s["od"] * MM, "fill": "#2b3036", "stroke": "#111827", "stroke_width": 0.1}
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -465,8 +445,7 @@ class CatalogAdapter(_Vendor, Component):
         return {"in": Port("in", Vec3(-h, 0, 0), orientation_deg=180.0, width=self.outer, kind="free_space"),
                 "out": Port("out", Vec3(h, 0, 0), orientation_deg=0.0, width=self.outer, kind="free_space")}
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return {"type": "rect", "cx": 0, "cy": 0, "w": self.length, "h": self.outer, "fill": "#2b3036", "stroke": "#111827", "stroke_width": 0.08}
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         mat = STEEL if self.spec["stack"][0][1] < 8 else BLACK
@@ -491,10 +470,7 @@ class CatalogFilter(_Vendor, Filter):
         super().__init__(center=center, angle=angle, aperture=s["od"] * MM, thickness=s["thickness"] * MM,
                          cutoff_wavelength=s["edge"], pass_band=s["band"], **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        half, length = s["od"] * MM / 2, s["thickness"] * MM
-        return _outline_2d(-length / 2, length / 2, half)
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -526,10 +502,7 @@ class CatalogNDFilter(_Vendor, NDFilter):
             ap, t = 25.0 * MM, s["length"] * MM
         super().__init__(center=center, angle=angle, aperture=ap, thickness=t, optical_density=s["od_value"], **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        half, length = s["od"] * MM / 2 if not s.get("wheel") else s["od"] * MM / 2, s["length"] * MM if not s.get("wheel") else s["ring_t"] * MM
-        return _outline_2d(-length / 2, length / 2, half)
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -571,10 +544,7 @@ class CatalogWavePlate(_Vendor, WavePlate):
                          retardance=math.pi if s["plate"] == "half" else math.pi / 2, fast_axis_angle=fast_axis_angle,
                          design_wavelength_nm=s["wavelength"], **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        half, length = s["od"] * MM / 2, s["length"] * MM
-        return _outline_2d(-length / 2, length / 2, half)
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -606,8 +576,7 @@ class CatalogGlanPolarizer(_Vendor, GlanLaserPolarizer):
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, length=s["length"] * MM, aperture=s["clear"] * MM, **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -636,10 +605,7 @@ class CatalogPolarizer(_Vendor, Polarizer):
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, aperture=s["od"] * MM, thickness=s["length"] * MM, **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        half, length = s["od"] * MM / 2, s["length"] * MM
-        return _outline_2d(-length / 2, length / 2, half)
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -678,15 +644,14 @@ class CatalogCubeSplitter(_Vendor, NonPolarizingBeamSplitter):
             meta["polarization_selective"] = True
         return meta
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         e = self.spec["edge"] * MM
         coat = {"color": "#ffffff" if not self.spec["pol"] else "#d8e6ff", "opacity": 0.55, "transparent": True}
         return {"shape": "group", "children": [
-            _box(e, e, e, (0, 0, 0), GLASS, "glass"),
-            _box(e * 1.40, 0.04, e * 0.99, (0, 0, 0), coat, "coating", [0.0, -math.pi / 4, 0.0])], "post_at": [0.0, -e / 2, 0.0]}
+            _box(e, e, e, (0, 0, 0), {**GLASS, "depthWrite": False}, "glass"),      # the coating shows through
+            _box(0.04, e * 0.99, e * 1.40, (0, 0, 0), coat, "coating", [0.0, -math.pi / 4, 0.0])], "post_at": [0.0, -e / 2, 0.0]}
 
     def to_dict(self) -> dict[str, Any]:
         return self._vendor_dict(super().to_dict())
@@ -885,9 +850,7 @@ class CatalogCageMount(_Vendor, Component):
         return {"in": Port("in", Vec3(-h, 0, 0), orientation_deg=180.0, width=w, kind="free_space"),
                 "out": Port("out", Vec3(h, 0, 0), orientation_deg=0.0, width=w, kind="free_space")}
 
-    def geometry_2d(self) -> dict[str, Any]:
-        s = self.spec
-        return {"type": "rect", "cx": 0, "cy": 0, "w": self.depth, "h": s["w"] * MM, "fill": "#2b3036", "stroke": "#111827", "stroke_width": 0.1}
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -1045,16 +1008,11 @@ class CatalogCageCube(_Vendor, CageCube):
         return CageSize(30, s["rod"] * MM / 2, base.rod_r, s["side"] * MM / 2, base.wall, s["bore"] * MM / 2 * 0.97,
                         10.0 * MM if s["insert"] == "cube20" else base.glass_half)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         geo = super().geometry_3d()
         s = self.spec
-        z = self.size
-        gap = z.cube_half - z.wall - z.glass_half
-        if gap > 0.05:                                  # the optic's seat, from the bottom wall up to the optic
-            geo["children"].append(_box(z.glass_half * 1.6, gap, z.glass_half * 1.6, (0, -z.glass_half - gap / 2, 0), BLACK, "optic seat"))
         if s.get("cap"):                                # DFM1BS: the kinematic cap on top
             h = s["side"] * MM / 2
             geo["children"].append(_box(s["side"] * MM, s["cap"] * MM, s["side"] * MM, (0, h + s["cap"] * MM / 2, 0), BLACK, "kinematic cap"))
@@ -1108,8 +1066,7 @@ class CatalogPhotodiode(_Vendor, Photodiode):
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -1164,8 +1121,7 @@ class CatalogLED(_Vendor, Lamp):
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, **kwargs)
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -1224,8 +1180,7 @@ class CatalogCollimator(_Vendor, FiberCollimator):
         return {"in": Port("in", Vec3(-h, 0, 0), orientation_deg=180.0, width=s["conn_d"] * MM, kind="fiber"),
                 "out": Port("out", Vec3(h, 0, 0), orientation_deg=0.0, width=s["d"] * MM, kind="free_space")}
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -1260,8 +1215,7 @@ class CatalogCamera(_Vendor, Camera):
         ln, w, h = (v * MM for v in self.spec["body"])
         return {"in": Port("in", Vec3(-ln / 2 - 1.0, 0, 0), orientation_deg=180.0, width=min(w, h) * 0.6, kind="free_space")}
 
-    def geometry_2d(self) -> dict[str, Any]:
-        return _extent_2d(self.geometry_3d())
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec
@@ -1376,13 +1330,7 @@ class CatalogHardware(_Vendor, Component):
     def ports(self) -> dict[str, Port]:
         return {}
 
-    def _footprint(self) -> tuple[float, float]:
-        s = self.spec
-        return (s.get("l") or s.get("w")) * MM, (s.get("w") if s.get("l") else s.get("d", s.get("t", 10))) * MM
-
-    def geometry_2d(self) -> dict[str, Any]:
-        lx, wy = self._footprint()
-        return {"type": "rect", "cx": 0, "cy": 0, "w": lx, "h": wy, "fill": "#3a3f45", "stroke": "#111827", "stroke_width": 0.1, "opacity": 0.9}
+    geometry_2d = _plan_2d
 
     def geometry_3d(self) -> dict[str, Any]:
         s = self.spec

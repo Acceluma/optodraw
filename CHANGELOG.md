@@ -49,6 +49,17 @@ All notable changes to Optodraw are documented here.
   it lay flat on the table with its axis below the beam.
 - The packaged CAD models keep their normals in one byte each (the glTF extension `KHR_mesh_quantization`, which
   three.js and Blender read as they are): 8.3 MB in place of 11.0 MB, with the same shapes.
+- The `Catalog*` lens tubes, adapters, filters, ND filters, wave plates, polarizers, beamsplitter cubes, cage
+  mounts, cage cubes, photodiodes, LEDs, collimators, cameras, hardware and table clamps draw in 2D what their 3D
+  shows: the part seen from above in light tints, and over it the cut at the beam in each part's own colour (the
+  walls of a tube, the glass in its ring, a cube's coated diagonal). A part that lies on the table is seen from
+  above only. Before, most drew as a dark box.
+
+### Fixed
+
+- The coated diagonal of `CatalogCubeSplitter`, `CatalogCageCube`, `CageCube` and a `PBS` drawn on a stage stood
+  flat in 3D; it now stands upright and folds the input to the reflected port, as in 2D. The coating shows through
+  the glass. `CageCube` sets its glass on a seat, as `CatalogCageCube` does.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

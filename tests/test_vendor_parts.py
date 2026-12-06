@@ -7,9 +7,10 @@ import math
 
 import pytest
 
-from optodraw import Scene, check_part_3d
+from optodraw import PBS, Scene, check_part_3d
 from optodraw.components.vendor import (
     FAMILIES,
+    CatalogCageCube,
     CatalogCageMount,
     CatalogCubeSplitter,
     CatalogLens,
@@ -31,6 +32,35 @@ def test_every_vendor_part_builds_whole_with_its_symbol(cls, part):
     assert check_part_3d(item) == []
     symbol = lookup(item)
     assert symbol.exact and symbol.source == "prebuilt"
+
+
+OWN_2D = {"CatalogLens", "CatalogMirror", "CatalogMirrorMount", "CatalogDichroic", "CatalogPlateSplitter",
+          "CatalogRightAngleMount", "CatalogSleeve"}                     # their 2D draws the optic, as a plain part does
+PLANS = [(c, p) for c in FAMILIES if c.__name__ not in OWN_2D for p in c.TABLE
+         if c.TABLE[p].get("kind") != "fork"]                            # a clamping fork keeps its drawn outline
+
+
+@pytest.mark.parametrize(("cls", "part"), PLANS, ids=[f"{c.__name__}-{p}" for c, p in PLANS])
+def test_a_part_draws_in_2d_its_3d_seen_from_above_and_cut_at_the_beam(cls, part):
+    import numpy as np
+
+    from optodraw.layout import _bounds_from_geometry
+    from optodraw.renderers.vector3d_solids import local_faces, nodes, three_box, tree_box
+
+    item = cls(part=part)
+    tree, drawn = item.geometry_3d(), item.geometry_2d()
+    lo, hi = tree_box(tree, np.eye(4))
+    assert _bounds_from_geometry(drawn) == pytest.approx((lo[0], -hi[2], hi[0], -lo[2]), abs=0.03)   # 2D (x, y) = 3D (x, -z)
+    fills = {shape["fill"].lower() for shape in drawn.get("children", [drawn])}
+    if getattr(item, "lies_on_table", False):                            # no beam in its frame: seen whole, none cut dark
+        assert min(sum(int(f[i:i + 2], 16) for i in (1, 3, 5)) for f in fills) > 3 * 128
+        return
+    at_beam = set()
+    for geo, m in nodes(tree, np.eye(4)):
+        box = three_box(local_faces(geo, part), m)
+        if box is not None and box[0][1] < -0.05 < 0.05 < box[1][1] and "color" in (geo.get("material") or {}):
+            at_beam.add(geo["material"]["color"].lower())
+    assert at_beam <= fills                                              # each solid at the beam, cut, in its own colour
 
 
 def test_a_vendor_part_draws_itself_and_takes_no_second_mount_or_glass():
@@ -95,6 +125,23 @@ def test_optics_keep_their_physics():
     assert pbs.physics_metadata()["polarization_selective"] is True
     npbs = CatalogCubeSplitter(part="BS030")
     assert npbs.split_ratio == (0.9, 0.1)
+
+
+@pytest.mark.parametrize("make", [CatalogCubeSplitter, CatalogCageCube, lambda: PBS(base_mount="stage")],
+                         ids=["CatalogCubeSplitter", "CatalogCageCube", "PBS-drawn"])
+def test_a_cube_coating_stands_upright_and_folds_in_to_refl(make):
+    import numpy as np
+
+    from optodraw.renderers.vector3d_solids import nodes
+
+    part = make()
+    coat, matrix = next((n, m) for n, m in nodes(part.geometry_3d(), np.eye(4)) if n.get("role") == "coating")
+    thin = int(np.argmin([coat["width"], coat["height"], coat["depth"]]))
+    normal = matrix[:3, thin] / np.linalg.norm(matrix[:3, thin])
+    travel = np.array([1.0, 0.0, 0.0])                                    # in at -x, travelling +x
+    out = travel - 2 * travel.dot(normal) * normal
+    a = math.radians(part.ports()["refl"].orientation_deg)
+    assert out == pytest.approx([math.cos(a), 0.0, -math.sin(a)], abs=1e-9)   # 2D (x, y) is 3D (x, -z)
 
 
 def test_a_part_added_from_the_palette_lands_where_you_look_and_clear_of_others():
