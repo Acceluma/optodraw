@@ -809,7 +809,7 @@ class LensTube(Component):
             return None
         from optodraw.hardware.stack import tube_for
 
-        return {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": tube_for(self.length)}
+        return {"mount": mount, "optic": [0.0, 0.0, 0.0], "body": tube_for(self.length)}
 
     def geometry_3d(self) -> dict[str, Any]:
         if self.hardware():

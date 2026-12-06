@@ -149,7 +149,7 @@ class FiberCollimator(Component):
         mount = _replica_mount(self, "mirror", 25.4 / MM_PER_UNIT)        # the adapter is a 1 in optic
         if mount is None:
             return None
-        return {"mount": mount, "optic": [self.ports()["out"].center.x, 0.0, 0.0], "glass": "fiber_collimator",
+        return {"mount": mount, "optic": [self.ports()["out"].center.x, 0.0, 0.0], "body": "fiber_collimator",
                 "turn": math.pi}
 
     def geometry_3d(self) -> dict[str, Any]:

@@ -885,9 +885,10 @@ class ThreeJsRenderer:
                     own = [look.node(optic, rotation)]
                     parts = [glass_at(glass, optic, yaw, turned)] if glass else []
                     parts += post_stack(look.post_at(optic, rotation), yaw, k.board_top, standard) if on_post else []
-                else:
-                    parts = stack(hardware["mount"], optic, yaw, k.board_top, standard, glass=glass, rotation=turned)
-                    parts = parts if on_post else parts[:2 if glass else 1]     # no post: the mount and its glass
+                else:                                    # a whole device (an objective) sits as the glass does
+                    seated = glass or hardware.get("body")   # the user's file above takes the device's place
+                    parts = stack(hardware["mount"], optic, yaw, k.board_top, standard, glass=seated, rotation=turned)
+                    parts = parts if on_post else parts[:2 if seated else 1]    # no post: the mount and its glass
             elif not on_post:                            # the user's file holds its own post
                 continue
             else:

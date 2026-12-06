@@ -186,7 +186,7 @@ class Objective(Component):
 
         anchors = catalog.models()["objective_rms"].anchors
         reach = (anchors["nose"].origin[0] - anchors["optic"].origin[0]) / MM_PER_UNIT
-        return {"mount": mount, "optic": [self.ports()["out"].center.x - reach, 0.0, 0.0], "glass": "objective_rms"}
+        return {"mount": mount, "optic": [self.ports()["out"].center.x - reach, 0.0, 0.0], "body": "objective_rms"}
 
     def geometry_3d(self) -> dict[str, Any]:
         if self.hardware():

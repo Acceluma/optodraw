@@ -42,6 +42,18 @@ def test_a_vendor_glb_replaces_the_mount_and_keeps_the_glass(tmp_path):
     assert glass == ["glass_mirror_flat_1in"]                        # the mirror keeps its glass in the user's mount
 
 
+@pytest.mark.parametrize("name, device", [("Objective", "objective_rms"), ("FiberCollimator", "fiber_collimator"),
+                                          ("LensTube", "tube_sm1l10")])
+def test_a_vendor_file_takes_the_place_of_a_whole_catalogue_device(tmp_path, name, device):
+    """An objective, a collimator or a lens tube is one device: the user's file replaces it, not only its mount."""
+    import optodraw
+
+    box = _box(tmp_path / "device.glb", (0.02, 0.02, 0.02))
+    item = _item(getattr(optodraw, name)(center=(0, 0), look=VendorModel(box, units="m", up="+z")), name.lower() + "1")
+    models = [geo.get("model") for geo in item["stack"]]
+    assert device not in models and sum("source" in geo for geo in item["stack"]) == 1
+
+
 def test_a_step_without_the_extra_names_the_install_line(tmp_path, monkeypatch):
     step = tmp_path / "mount.step"
     step.write_text("ISO-10303-21;\nEND-ISO-10303-21;\n")
