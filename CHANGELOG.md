@@ -10,6 +10,8 @@ All notable changes to Optodraw are documented here.
   redraws that layer. "Download stack" saves the stack as a YAML file that `--stack` reads back. `element.stack` is
   the stack the view draws, and a `stack-change` event carries it after each edit. The `lyp` attribute puts a
   `.lyp` file's names and colours on the stack, as `--lyp` does.
+- The guide "Lab hardware" lists the catalogue mount of each part in 3D, and shows a table with holes and your own
+  CAD files.
 
 ### Changed
 

@@ -124,6 +124,13 @@
   "description": "Build a lab setup from your list of real items, and read its items and links back as data."
  },
  {
+  "route": "guides/lab-hardware",
+  "source": "guides/lab-hardware.mdx",
+  "group": "Guides",
+  "title": "Lab hardware",
+  "description": "Parts in real catalogue mounts on posts in 3D, a table with holes, and your own CAD files."
+ },
+ {
   "route": "guides/cross-sections",
   "source": "guides/cross-sections.mdx",
   "group": "Guides",

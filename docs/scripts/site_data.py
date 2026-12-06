@@ -16,6 +16,25 @@ DOCS = Path(__file__).resolve().parents[1]
 PLATFORMS = {"free_space": "Free space", "on_chip": "On chip", "mixed": "Both"}
 
 
+def replicas(registry: dict) -> str:
+    """The parts that stand in a catalogue CAD model in 3D at their default size, grouped by that model."""
+
+    from optodraw.hardware import catalog
+    from optodraw.registry import build_component
+
+    held: dict[str, list[str]] = {}
+    for name, spec in sorted(registry.items()):
+        if not spec.creatable or spec.platform != "free_space":
+            continue
+        hardware = getattr(build_component(name), "hardware", lambda: None)()
+        if hardware:
+            held.setdefault(hardware["mount"], []).append(name)
+    models = catalog.models()
+    rows = sorted((f"| {', '.join(f'`{n}`' for n in names)} | {models[m].title} ({models[m].cls.replace('-class', ' class')}) |"
+                   for m, names in held.items()), key=lambda row: row.lower())
+    return "| Parts | In 3D, at the default size |\n|---|---|\n" + "\n".join(rows)
+
+
 def collect() -> dict:
     warnings.simplefilter("ignore")
     import optodraw
@@ -41,7 +60,7 @@ def collect() -> dict:
         "example-count": str(len(cells)),
     }
     rows = "\n".join(f"| {cat.replace('_', ' ').capitalize()} | {n} |" for cat, n in by_category.most_common())
-    blocks = {"part-categories": "| Kind of part | Parts |\n|---|---:|\n" + rows}
+    blocks = {"part-categories": "| Kind of part | Parts |\n|---|---:|\n" + rows, "replicas": replicas(registry)}
     return {"values": values, "blocks": blocks, "parts": parts}
 
 

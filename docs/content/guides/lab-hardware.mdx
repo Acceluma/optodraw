@@ -1,0 +1,30 @@
+In 3D, free-space parts stand in replicas of catalogue hardware: the mount, the optic in it, the post and the
+post holder, at the beam height. The sizes come from the vendors' public drawings. A part on a stage, or larger
+than the largest mount of its kind, keeps its drawn look.
+
+## The bench
+
+<!-- cell: lab-hardware/01-bench 3d -->
+
+## The parts
+
+<!-- data: replicas -->
+
+A part takes the smallest mount that holds its optic, such as a 1/2, 1 or 2 in mirror mount. The optic in the
+mount is the catalogue optic nearest to the part's own. `Lens(form="bi")` or `form="plano"` sets the lens shape,
+at the nearest catalogue focal length. A `LensTube` takes the nearest catalogue length. The nose of an
+`Objective` is at its output port, so its focus stays one working distance beyond it.
+
+## A table with holes
+
+`OpticalTable(holes="metric")` has M6 holes on a 25 mm pitch. `holes="imperial"` has 1/4-20 holes on a 1 in
+pitch. `table.hole(col, row)` gives the scene point of a hole: column 0 is at the left edge, row 0 at the bottom
+edge. `table.nearest_hole(point)` gives the column and the row of the hole nearest to a point.
+`scene.add(part, on=(table, col, row))` puts the part's post on that hole. The editor snaps posts to holes.
+
+## Your own CAD file
+
+`look="mount.step"` on a part puts your CAD file in place of its catalogue mount, or of its whole drawn look. It
+reads GLB and STL files, and STEP files with the `cad` extra. `optodraw.hardware.vendor.VendorModel` sets the
+file's `units`, the `optic` centre, the optical `axis`, the `up` direction and the `post_top` point.
+`stack=False` draws no post, for a file that holds its own. In the editor, "Import 3D look" does the same.
