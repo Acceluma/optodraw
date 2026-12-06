@@ -18,6 +18,7 @@ from ._shared import (
     _cylinder_along_x,
     _frame_holder,
     _optical_metadata,
+    _replica_mount,
     _ring_along_x,
     _round_optic_2d,
     _round_optic_3d,
@@ -97,7 +98,18 @@ class Filter(Component):
             ],
         }
 
+    _replica = "glass_filter_1in"            # the catalogue filter the 3D view seats in the mount
+
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD filter plate the 3D view puts round this filter, the filter in its seat. None on a stage, or past
+        a 1 in filter: the drawn look stays."""
+
+        mount = _replica_mount(self, "filter")
+        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0], "glass": self._replica}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         return {
             "shape": "group",
             "children": [
@@ -114,6 +126,7 @@ class NDFilter(Filter):
 
     component_type = "NDFilter"
     optical_density: float = 1.0
+    _replica = "glass_nd_1in"
 
     def __init__(self, center=(0, 0), angle=0, aperture=8.0, thickness=0.9, optical_density=1.0, **kwargs):
         if float(optical_density) < 0.0:

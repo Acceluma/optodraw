@@ -850,7 +850,8 @@ class ThreeJsRenderer:
 
         import numpy as np
 
-        from optodraw.hardware.stack import _euler, _turn, glass_at, post_stack, stack
+        from optodraw.hardware import catalog
+        from optodraw.hardware.stack import Placement, _euler, _turn, glass_at, post_stack, stack, world_anchor
         from optodraw.renderers.vector3d_scene import post_point
 
         posted = [i for i in items if i.get("type") == "mesh" and i.get("beamPlane") and i.get("geometry")
@@ -894,6 +895,20 @@ class ThreeJsRenderer:
                 parts = post_stack(top, yaw, k.board_top, standard)
             item["stack"] = own + [{"shape": "model", "model": part.model, "position": list(part.position),
                                     "rotation": list(part.rotation), "scale": list(part.scale)} for part in parts]
+        plugs = {}                                       # where a fibre plugs into a part's CAD model
+        for item in posted:
+            for part in item.get("stack", []):
+                model = catalog.models().get(part.get("model"))
+                if model is not None and "fiber" in model.anchors:
+                    placed = Placement(part["model"], tuple(part["position"]), tuple(part["rotation"]),
+                                       tuple(part["scale"]))
+                    plugs[item.get("sid")] = world_anchor(placed, "fiber")
+        for item in items:                               # a fibre ends in the CAD part's receptacle, not at its port
+            if item.get("cable") and item.get("kind") == "fiber" and plugs:
+                for index, end in zip((0, -1), item.get("ends") or ()):
+                    at = plugs.get(end[len("port:"):].rsplit(":", 1)[0])
+                    if at is not None:
+                        item["points"][index] = [at[0], item["points"][index][1], at[2]]
 
     def _cladding_entry(self, items: list[dict]) -> dict[str, Any] | None:
         """The foundry stack's upper cladding over the chip parts, one clear entry that the page and the vector view

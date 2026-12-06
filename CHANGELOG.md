@@ -28,6 +28,11 @@ All notable changes to Optodraw are documented here.
   behind its window at the input port, the BNC and the battery cap on top. On a stage the drawn head stays.
 - `Iris` up to 25 mm draws in 3D as an ID25-class iris on its post, with its lever; the drawn blades close to the
   part's aperture. `Pinhole` and `ApertureStop` keep their drawn holders.
+- `FiberCollimator` draws in 3D as an FC collimator (F220FC class) in its adapter in a 1 in kinematic mount on a
+  post, the beam leaving its lens toward the output port. A fibre routed to it ends in its FC receptacle. On a stage
+  the drawn barrel stays.
+- `Filter` and `NDFilter` up to 1 in draw in 3D in an FMP1-class filter plate on a post: a filter as a coated glass
+  in its black ring, an ND filter as a disc of dark glass.
 - The packaged CAD models keep their normals in one byte each (the glTF extension `KHR_mesh_quantization`, which
   three.js and Blender read as they are): 8.3 MB in place of 11.0 MB, with the same shapes.
 

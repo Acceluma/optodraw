@@ -13,6 +13,8 @@ LOOKS = {                       # src: looks
     "glass": {"color": [0.97, 0.99, 0.99], "metalness": 0.0, "roughness": 0.02, "transmission": 1.0, "ior": N_BK7},
     "ground_glass": {"color": [0.92, 0.94, 0.94], "metalness": 0.0, "roughness": 0.55, "transmission": 0.6,
                      "ior": N_BK7},
+    "glass_dark": {"color": [0.2, 0.2, 0.21], "metalness": 0.0, "roughness": 0.03, "transmission": 0.5,
+                   "ior": N_BK7},
     "coating_silver": {"color": [0.97, 0.96, 0.94], "metalness": 1.0, "roughness": 0.04},
     "coating_gold": {"color": [1.0, 0.78, 0.34], "metalness": 1.0, "roughness": 0.08},
     "coating_aluminum": {"color": [0.91, 0.92, 0.92], "metalness": 1.0, "roughness": 0.06},
@@ -25,6 +27,7 @@ LOOKS = {                       # src: looks
 }
 _PHYSICS = {
     "glass": lambda: glass.borosilicate().material, "ground_glass": lambda: glass.borosilicate().material,
+    "glass_dark": lambda: glass.borosilicate().material,
     "coating_silver": lambda: metals.silver().material, "coating_gold": lambda: metals.gold().material,
     "coating_aluminum": lambda: metals.aluminum().material,
     "coating_dielectric": lambda: glass.borosilicate().material,

@@ -8,6 +8,7 @@
   "coating_gold",
   "coating_silver",
   "glass",
+  "glass_dark",
   "ground_glass",
   "plastic_black",
   "rubber",
@@ -351,6 +352,140 @@
     "lod": 468
    }
   },
+  "fiber_collimator": {
+   "anchors": {
+    "fiber": {
+     "origin": [
+      15.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -5.2,
+    -12.7,
+    -12.7,
+    15.0,
+    12.7,
+    12.7
+   ],
+   "bytes": 145988,
+   "cls": "F220FC-class",
+   "glb": "fiber_collimator.glb",
+   "lod": "fiber_collimator.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass",
+    "steel"
+   ],
+   "sources": [
+    "f220fc",
+    "f220fc-details",
+    "fc-receptacle",
+    "ad11nt",
+    "km100-bore",
+    "lens-chamfer",
+    "bore-clearance"
+   ],
+   "title": "Fibre collimator, FC, \u00d811 mm, in its adapter",
+   "triangles": {
+    "glb": 5305,
+    "lod": 1342
+   }
+  },
+  "filter_mount_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      3.2,
+      0.0,
+      22.1
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      3.2,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -15.75,
+    -0.0,
+    6.4,
+    15.75,
+    39.9
+   ],
+   "bytes": 84876,
+   "cls": "FMP1-class",
+   "glb": "filter_mount_1in.glb",
+   "lod": "filter_mount_1in.lod.glb",
+   "looks": [
+    "anodized_black",
+    "steel"
+   ],
+   "sources": [
+    "fmp1",
+    "fmp1-details",
+    "m4-minor",
+    "bore-clearance"
+   ],
+   "title": "Fixed mount for 1 in filters",
+   "triangles": {
+    "glb": 2920,
+    "lod": 488
+   }
+  },
   "fork_cf125": {
    "anchors": {
     "bottom": {
@@ -539,6 +674,53 @@
    "triangles": {
     "glb": 24,
     "lod": 24
+   }
+  },
+  "glass_filter_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      1.75,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -12.5,
+    -12.5,
+    3.5,
+    12.5,
+    12.5
+   ],
+   "bytes": 56772,
+   "cls": "FELH0500-class",
+   "glb": "glass_filter_1in.glb",
+   "lod": "glass_filter_1in.lod.glb",
+   "looks": [
+    "anodized_black",
+    "coating_dielectric",
+    "glass"
+   ],
+   "sources": [
+    "felh0500",
+    "bore-clearance"
+   ],
+   "title": "Filter, mounted, \u00d825 mm",
+   "triangles": {
+    "glb": 1724,
+    "lod": 516
    }
   },
   "glass_lens_bcv_0p5in_f50": {
@@ -2591,6 +2773,50 @@
    "triangles": {
     "glb": 572,
     "lod": 412
+   }
+  },
+  "glass_nd_1in": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.95,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -12.5,
+    -12.5,
+    1.9,
+    12.5,
+    12.5
+   ],
+   "bytes": 20916,
+   "cls": "NE10B-class",
+   "glb": "glass_nd_1in.glb",
+   "lod": "glass_nd_1in.lod.glb",
+   "looks": [
+    "glass_dark"
+   ],
+   "sources": [
+    "ne10b"
+   ],
+   "title": "Absorptive ND filter, \u00d825 mm",
+   "triangles": {
+    "glb": 572,
+    "lod": 212
    }
   },
   "glass_plate_1in": {

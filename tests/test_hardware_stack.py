@@ -18,6 +18,7 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("rotation", 12.0) is None             # 30.5 mm: past the 1 in rotation mount
     assert mount_for("iris", 9.0) == "iris_post"           # a 22.9 mm opening: the 25 mm iris
     assert mount_for("iris", 10.5) is None                 # 26.7 mm: past its widest opening
+    assert mount_for("filter", 8.0) == "filter_mount_1in"  # 20.3 mm: the 1 in filter plate
 
 
 def _part_alone(part):
@@ -39,8 +40,9 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
               for name in ("WavePlate", "HalfWavePlate", "QuarterWavePlate")],
             *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")],
             ("Laser", {}, "laser_module", None), ("Photodiode", {}, "photodiode_housing", None),
-            ("Iris", {}, "iris_post", None)]
-WINDOW = {"Laser": "out", "Photodiode": "in"}          # the port a source's or a detector's window sits on
+            ("Iris", {}, "iris_post", None), ("FiberCollimator", {}, "mount_km100", "fiber_collimator"),
+            ("Filter", {}, "filter_mount_1in", "glass_filter_1in"), ("NDFilter", {}, "filter_mount_1in", "glass_nd_1in")]
+WINDOW = {"Laser": "out", "Photodiode": "in", "FiberCollimator": "out"}   # the port a window or a lens sits on
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
@@ -61,6 +63,8 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
         seated = item["stack"][1]
         held = Placement(seated["model"], tuple(seated["position"]), tuple(seated["rotation"]))
         assert world_anchor(held, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)
+        if "fiber" in catalog.models()[glass].anchors:      # the fibre comes in behind the lens: the beam leaves +x
+            assert world_anchor(held, "fiber")[0] < at - 5.0
     drawn = item["geometry"].get("children") or []                  # no drawn look left but an iris's own blades
     assert all(child.get("role") == "blades" for child in drawn), item["geometry"]
     if glass and glass.startswith("glass_cube_"):     # the coating on the diagonal x = y (CAD) that turns +x to +y
@@ -401,3 +405,21 @@ def test_an_iris_on_its_cad_ring_closes_its_blades_to_its_opening():
 
     blades = Iris(center=(0, 0), aperture_diameter=3.0).geometry_3d()["children"][0]
     assert blades["role"] == "blades" and min(p[0] for p in blades["points"]) == pytest.approx(1.5)
+
+
+def test_a_fibre_into_a_cad_collimator_ends_at_its_receptacle():
+    """The fibre meets the FC receptacle of the CAD collimator, not the part's port in the air behind it."""
+
+    import optodraw
+    from optodraw.hardware.stack import Placement, world_anchor
+    from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+
+    scene = optodraw.Scene(title="t", width=120, height=40, platform="free_space")
+    collimator = scene.add(optodraw.FiberCollimator(center=(0, 0)))
+    spool = scene.add(optodraw.FiberSpool(center=(-40, 10)))
+    scene.route((spool, "in"), (collimator, "in"), kind="fiber")
+    data = ThreeJsRenderer(scene)._collect_scene_data()
+    fibre = next(i for i in data if i.get("cable"))
+    geo = next(g for i in data for g in i.get("stack", []) if g.get("model") == "fiber_collimator")
+    plug = world_anchor(Placement(geo["model"], tuple(geo["position"]), tuple(geo["rotation"])), "fiber")
+    assert (fibre["points"][-1][0], fibre["points"][-1][2]) == pytest.approx((plug[0], plug[2]), abs=1e-6)

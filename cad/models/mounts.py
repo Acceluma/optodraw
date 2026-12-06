@@ -14,7 +14,7 @@ from cad import model
 
 from _common import CUBE_1IN, CUBE_20MM, Frame, Spec
 from _details import along_x as _along_x, ball, collared_screw, knurled_knob, socket_screw, spring
-from _looks import look
+from _looks import look, paint_look
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
@@ -86,6 +86,11 @@ POL_DIA, POL_T, FILM_T, FILM_INSET = 25.4, 3.3, 0.1, 0.3            # src: lpvis
 ID25_OD, ID25_T, ID25_OPEN, ID25_C, ID25_LEVER_TOP = 43.7, 6.6, 25.0, 21.5, 30.2   # src: id25
 ID25_PLATE, ID25_STEP, ID25_HOLE_R, ID25_HOLES = 35.0, 0.5, 14.4, 12             # src: id25-details
 ID25_HOLE, ID25_HOLE_DEPTH, ID25_PIN = 1.5, 0.8, 2.3                              # src: id25-details
+FMP_W, FMP_HEIGHT, FMP_C, FMP_T, FMP_SEAT, FMP_DEPTH, FMP_CA = 31.5, 39.9, 22.1, 6.4, 25.4, 5.3, 23.9   # src: fmp1
+FMP_SCREW_X, FMP_TAP_DEPTH = 2.8, 6.35                                              # src: fmp1
+FMP_FLAT, FMP_CHAMFER, FMP_SETSCREW = 10.2, 0.3, 4.0                                # src: fmp1-details
+FELH_OD, FELH_CA, FELH_T = 25.0, 21.1, 3.5                                          # src: felh0500
+NE_DIA, NE_T = 25.0, 1.9                                                            # src: ne10b
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -224,18 +229,29 @@ def kinematic(width, centre, body, inset, front_t, gap, stack, depth, reach, bor
     return bd.Compound(children=pieces, label="mount")
 
 
-def _teardrop(od: float, centre: float, flat: float):
+def _teardrop(od: float, centre: float, flat: float, top: tuple[float, float] | None = None):
     """An LMR-class outline in the y-z plane: the ring of ``od`` round the optic at ``centre`` and its straight sides
-    down to the flat foot of width ``flat`` on z = 0 (the hull of the two)."""
+    down to the flat foot of width ``flat`` on z = 0 (the hull of the two). ``top``: the height and width of a flat
+    top that the ring's sides also run up to (an FMP-class plate)."""
 
-    r, half = od / 2, flat / 2
-    reach = math.hypot(half, centre)
-    turn = math.atan2(-centre, half) + math.acos(r / reach)          # the right side's tangent point on the ring
-    ty, tz = r * math.cos(turn), centre + r * math.sin(turn)
+    r = od / 2
+
+    def tangent(y: float, z: float, side: int) -> tuple[float, float]:
+        """The right side's tangent point on the ring seen from the corner (y, z): below it, or above (side -1)."""
+
+        turn = math.atan2(z - centre, y) + side * math.acos(r / math.hypot(y, z - centre))
+        return r * math.cos(turn), centre + r * math.sin(turn)
+
+    (ty, tz), half = tangent(flat / 2, 0.0, 1), flat / 2
+    if top is None:
+        upper = [(0.0, centre)]
+    else:
+        (uy, uz), height, width = tangent(top[1] / 2, top[0], -1), *top
+        upper = [(uy, uz), (width / 2, height), (-width / 2, height), (-uy, uz)]
     with bd.BuildSketch(bd.Plane.YZ) as sketch:
         with bd.Locations((0.0, centre)):
             bd.Circle(r)
-        bd.Polygon((-half, 0.0), (half, 0.0), (ty, tz), (0.0, centre), (-ty, tz), align=None)
+        bd.Polygon((-half, 0.0), (half, 0.0), (ty, tz), *upper, (-ty, tz), align=None)
     return sketch.sketch
 
 
@@ -395,6 +411,52 @@ def polarizer():
                        label="polarizer")
 
 
+def filter_plate(light=False):
+    """An FMP-class fixed mount for a 1 in optic as its drawing shows it, its front face on x = 0: the plate (the ring
+    round the optic, its sides up to a flat top and down to a flat foot, the edges chamfered), the seat behind the
+    front and the lip of the clear aperture behind it, the nylon-tipped setscrew in the top, the tapped hole in the
+    foot. ``light``: the outline, the seat, the lip and the setscrew's hole with flat faces, no chamfer and no tap,
+    for the vector export's light mesh."""
+
+    body = bd.extrude(_teardrop(FMP_W, FMP_C, FMP_FLAT, (FMP_HEIGHT, FMP_FLAT)), amount=FMP_T)
+    if not light:
+        outer = [e for e in body.edges() if abs(e.center().X - FMP_T / 2) > FMP_T / 2 - 1e-6]
+        body = bd.chamfer(outer, FMP_CHAMFER)
+    body -= _along_x(_hole(FMP_SEAT + BORE_CLEARANCE, FMP_DEPTH, light), 0.0, 0.0, FMP_C)
+    body -= _along_x(_hole(FMP_CA, FMP_T, light), 0.0, 0.0, FMP_C)
+    seat_top = FMP_C + (FMP_SEAT + BORE_CLEARANCE) / 2
+    body -= bd.Pos(FMP_SCREW_X, 0, seat_top) * _hole(FMP_SETSCREW + BORE_CLEARANCE, FMP_HEIGHT - seat_top, light)
+    if not light:
+        body -= bd.Pos(FMP_T / 2, 0, 0) * bd.Cylinder(M4_MINOR / 2, FMP_TAP_DEPTH, align=_BASE)
+    body.label = "body"
+    screw = bd.Pos(FMP_SCREW_X, 0, FMP_HEIGHT - 0.3) * bd.Rot(180, 0, 0) * socket_screw(
+        FMP_SETSCREW, FMP_HEIGHT - seat_top - 0.3, name="setscrew", finish="steel")
+    return bd.Compound(children=[look(body, "anodized_black"), screw], label="mount")
+
+
+def filter_glass(light=False):
+    """An FELH-class mounted filter, its front face on x = 0: the black ring and the glass in its clear aperture, the
+    glass's front coated, so it reads tinted. The drawing gives the ring only: the glass fills its depth. Anchor
+    ``optic``: the ring's middle. ``light``: the ring's bore with flat faces, round the glass."""
+
+    ring = _along_x(bd.Cylinder(FELH_OD / 2, FELH_T, align=_BASE) - _hole(FELH_CA, FELH_T, light), 0.0)
+    ring.label = "ring"
+    glass = _along_x(bd.Cylinder((FELH_CA - BORE_CLEARANCE) / 2, FELH_T, align=_BASE), 0.0)
+    glass.label = "glass"
+    look(glass, "glass")
+    paint_look(glass, [f for f in glass.faces() if f.bounding_box().max.X <= 1e-6], "coating_dielectric")
+    return bd.Compound(children=[look(ring, "anodized_black"), glass], label="filter")
+
+
+def nd_glass():
+    """An NE-class absorptive ND filter, its front face on x = 0: a plain disc of dark glass. Anchor ``optic``: its
+    middle."""
+
+    disc = _along_x(bd.Cylinder(NE_DIA / 2, NE_T, align=_BASE), 0.0)
+    disc.label = "glass"
+    return bd.Compound(children=[look(disc, "glass_dark")], label="nd_filter")
+
+
 def iris_on_post(light=False):
     """An ID25-class iris on its own post, its front face on x = 0: the ring round the widest opening, its front plate
     stepped in with the heads of its screws on a circle, flat at the bottom where the post screws in; the lever pin
@@ -426,6 +488,31 @@ def iris_post():
 @model
 def iris_post_light():
     return iris_on_post(light=True)
+
+
+@model
+def filter_mount_1in():
+    return filter_plate()
+
+
+@model
+def filter_mount_1in_light():
+    return filter_plate(light=True)
+
+
+@model
+def glass_filter_1in():
+    return filter_glass()
+
+
+@model
+def glass_filter_1in_light():
+    return filter_glass(light=True)
+
+
+@model
+def glass_nd_1in():
+    return nd_glass()
 
 
 @model
@@ -586,6 +673,14 @@ MODELS = {
     "iris_post": _mount(iris_post, "Iris on its post, 25 mm widest opening", "ID25-class", ID25_C, ID25_T / 2,
                         ["id25", "id25-details", "m4-minor", "post-top-depth"], optic_x=ID25_T / 2,
                         light=iris_post_light),
+    "filter_mount_1in": _mount(filter_mount_1in, "Fixed mount for 1 in filters", "FMP1-class", FMP_C, FMP_T / 2,
+                               ["fmp1", "fmp1-details", "m4-minor", "bore-clearance"],
+                               optic_x=FMP_T / 2, light=filter_mount_1in_light),
+    "glass_filter_1in": Spec(model=glass_filter_1in, title="Filter, mounted, Ø25 mm", cls="FELH0500-class",
+                             anchors={"optic": Frame((FELH_T / 2, 0.0, 0.0))},
+                             sources=["felh0500", "bore-clearance"], light=glass_filter_1in_light),
+    "glass_nd_1in": Spec(model=glass_nd_1in, title="Absorptive ND filter, Ø25 mm", cls="NE10B-class",
+                         anchors={"optic": Frame((NE_T / 2, 0.0, 0.0))}, sources=["ne10b"]),
     "cage_cube_16mm": _mount(cage_cube_16mm, "Cage cube for a 20 mm beam splitter cube, 16 mm cage", "CCM5-class",
                              CCM5_C, 0.0, ["ccm5", "cube-20mm", "sm05-minor", *CAGE_CUBE],
                              light=cage_cube_16mm_light, fine=cage_mesh),

@@ -1,5 +1,5 @@
-"""Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, and
-a DET-class photodiode housing.
+"""Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, a
+DET-class photodiode housing, and an FC-class fibre collimator in its adapter for a KM100-class mount.
 
 The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``optic`` is the centre of the laser's
 output window or of the detector's active area; ``post_top`` is the tapped hole a post screws into.
@@ -11,9 +11,10 @@ import build123d as bd
 from cad import model
 
 from _common import Frame, Spec
-from _details import along_x as _along_x, socket_screw
+from _details import _rod as _prism, along_x as _along_x, socket_screw
 from _looks import look
-from mounts import BORE_CLEARANCE, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, M4_MINOR, \
+from glass import _optic as glass_optic
+from mounts import BORE_CLEARANCE, KM100_BORE_DEPTH, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, M4_MINOR, \
     SM05_MINOR, SM1_MAJOR, SM1_MINOR, _hole, lens_ring
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
@@ -29,6 +30,12 @@ DET_ACTIVE, DET_BNC_TOP = 1.0, 70.9                                             
 DET_CORNER, DET_BNC_Y, DET_CAP_Y, DET_CAP, DET_CAP_TOP = 4.0, 7.3, -8.4, 14.0, 67.0     # src: det10a2-details
 DET_CAN, DET_CAN_T, DET_WINDOW = 8.1, 0.5, 3.0                                    # src: to5-can
 BNC_BARREL, BNC_BORE, BNC_NUT, BNC_NUT_T, BNC_STUD = 9.6, 6.0, 12.0, 2.0, 1.5      # src: bnc-jack
+FC_OD, FC_HOUSING, FC_LENGTH, FC_LENS = 11.0, 15.6, 20.2, 7.2                     # src: f220fc
+FC_LENS_SET, FC_LENS_T, FC_LENS_R, FC_GROOVE_AT, FC_GROOVE_W, FC_GROOVE_D = 0.1, 5.0, 8.2, 2.75, 0.6, 0.5  # src: f220fc-details
+FC_THREAD, FC_MOUTH, FC_MOUTH_DEPTH, FC_FERRULE, FC_FERRULE_DEPTH = 8.0, 6.0, 3.4, 2.5, 7.0   # src: fc-receptacle
+FC_KEY, FC_KEY_DEPTH = 2.0, 2.8                                                    # src: fc-receptacle
+AD11NT_OD, AD11NT_LENGTH, AD11NT_BORE, AD11NT_SCREW_AT = 25.4, 12.2, 11.1, (3.5, 8.7)   # src: ad11nt
+AD11NT_SCREW = 3.51                                                                # src: ad11nt
 
 
 def _rod(dia: float, x0: float, x1: float):
@@ -134,6 +141,47 @@ def det_housing(light=False):
                        label="detector")
 
 
+def collimator(light=False):
+    """An FC-class fibre collimator in its AD11NT-class adapter, in the frame of the KM100-class mount that holds it
+    (its front face on x = 0, the beam leaving toward -x): the adapter in the mount's bore against its lip, its two
+    set screws on top; the collimator's front flush with the adapter's, the lens just inside it, the groove round the
+    steel housing, the FC receptacle at the back with its key slot and the ferrule's bore. Anchors: ``optic`` on the
+    mount's front face, ``fiber`` at the receptacle's end, where the fibre's plug meets it. The light twin leaves out
+    the set screws' holes and the ferrule's bore; its lens, inside the bore, is a prism with flat faces."""
+
+    front = KM100_BORE_DEPTH - AD11NT_LENGTH
+    top = AD11NT_OD / 2
+    adapter = _along_x(bd.Cylinder(top, AD11NT_LENGTH, align=_BASE) - _hole(AD11NT_BORE, AD11NT_LENGTH, light),
+                       front)
+    if not light:
+        for at in AD11NT_SCREW_AT:
+            adapter -= bd.Pos(front + at, 0, top - AD11NT_SCREW) * bd.Cylinder(
+                (AD11NT_SCREW + BORE_CLEARANCE) / 2, AD11NT_SCREW, align=_BASE)
+    adapter.label = "adapter"
+    screws = [bd.Pos(front + at, 0, top) * bd.Rot(180, 0, 0) * socket_screw(AD11NT_SCREW, AD11NT_SCREW, name="screw")
+              for at in AD11NT_SCREW_AT]
+
+    housing = _along_x(bd.Cylinder(FC_OD / 2, FC_HOUSING, align=_BASE), front)
+    housing -= _along_x(_hole(FC_LENS + BORE_CLEARANCE / 2, FC_LENS_SET + FC_LENS_T, light), front)
+    housing -= _along_x(bd.Cylinder(FC_OD / 2, FC_GROOVE_W, align=_BASE)
+                        - bd.Cylinder(FC_OD / 2 - FC_GROOVE_D, FC_GROOVE_W, align=_BASE), front + FC_GROOVE_AT)
+    back = front + FC_LENGTH
+    receptacle = _along_x(bd.Cylinder(FC_THREAD / 2, FC_LENGTH - FC_HOUSING, align=_BASE), front + FC_HOUSING)
+    receptacle -= _along_x(bd.Cylinder(FC_MOUTH / 2, FC_MOUTH_DEPTH, align=_BASE), back - FC_MOUTH_DEPTH)
+    receptacle -= bd.Pos(back - FC_KEY_DEPTH / 2, 0, FC_THREAD / 2) * bd.Box(FC_KEY_DEPTH, FC_KEY, FC_THREAD - FC_MOUTH)
+    if not light:
+        receptacle -= _along_x(bd.Cylinder(FC_FERRULE / 2, FC_FERRULE_DEPTH, align=_BASE), back - FC_FERRULE_DEPTH)
+    body = housing + receptacle
+    body.label = "body"
+    if light:                                            # flat faces: the exporter meshes a small curve finely
+        lens = _along_x(_prism(FC_LENS, FC_LENS_T, 12), front + FC_LENS_SET)
+    else:                                                # its rim is hidden in the bore: one look, the glass
+        lens = bd.Pos(front + FC_LENS_SET, 0, 0) * glass_optic(FC_LENS_R, True, None, True, FC_LENS_T, FC_LENS / 2, 0)
+    lens.label = "lens"
+    return bd.Compound(children=[look(adapter, "anodized_black"), *screws, look(body, "steel"), look(lens, "glass")],
+                       label="collimator")
+
+
 @model
 def laser_module():
     return cps_module()
@@ -154,6 +202,16 @@ def photodiode_housing_light():
     return det_housing(light=True)
 
 
+@model
+def fiber_collimator():
+    return collimator()
+
+
+@model
+def fiber_collimator_light():
+    return collimator(light=True)
+
+
 MODELS = {
     "laser_module": Spec(model=laser_module, title="Diode laser module, Ø11 mm, in a ring holder",
                          cls="CPS532-class", anchors={"optic": Frame((0.0, 0.0, LMR1_C)),
@@ -166,6 +224,13 @@ MODELS = {
                                sources=["det10a2", "det10a2-details", "to5-can", "bnc-jack", "sm1-thread", "sm05-minor",
                                         "m4-minor", "bore-clearance"],
                                light=photodiode_housing_light),
+    "fiber_collimator": Spec(model=fiber_collimator, title="Fibre collimator, FC, Ø11 mm, in its adapter",
+                             cls="F220FC-class", anchors={"optic": Frame((0.0, 0.0, 0.0)),
+                                                          "fiber": Frame((KM100_BORE_DEPTH - AD11NT_LENGTH + FC_LENGTH,
+                                                                          0.0, 0.0))},
+                             sources=["f220fc", "f220fc-details", "fc-receptacle", "ad11nt", "km100-bore",
+                                      "lens-chamfer", "bore-clearance"],
+                             light=fiber_collimator_light, fine={"angle": 10}),
 }
 
 

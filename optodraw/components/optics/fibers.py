@@ -18,6 +18,7 @@ from ._shared import (
     _knurl_teeth,
     _optical_metadata,
     _post_boss,
+    _replica_mount,
     _ring_along_x,
     _set_common_free_space_fields,
     _rim_along_x,
@@ -138,7 +139,22 @@ class FiberCollimator(Component):
             ],
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD collimator the 3D view draws on a post: an FC collimator in its adapter in a 1 in kinematic mount,
+        the mount's front face at the output port, turned so the beam leaves along +x. None on a stage: the drawn
+        barrel stays."""
+
+        from optodraw.hardware import MM_PER_UNIT
+
+        mount = _replica_mount(self, "mirror", 25.4 / MM_PER_UNIT)        # the adapter is a 1 in optic
+        if mount is None:
+            return None
+        return {"mount": mount, "optic": [self.ports()["out"].center.x, 0.0, 0.0], "glass": "fiber_collimator",
+                "turn": math.pi}
+
     def geometry_3d(self) -> dict[str, Any]:
+        if self.hardware():
+            return {"shape": "group", "children": []}
         L, a = self.length, self.aperture
         return {
             "shape": "group",
