@@ -4187,7 +4187,7 @@
     15.25,
     37.35
    ],
-   "bytes": 291908,
+   "bytes": 297024,
    "cls": "CPS532-class",
    "glb": "laser_module.glb",
    "lod": "laser_module.lod.glb",
@@ -4214,7 +4214,7 @@
    "title": "Diode laser module, \u00d811 mm, in a ring holder",
    "triangles": {
     "glb": 8528,
-    "lod": 1712
+    "lod": 1808
    }
   },
   "mount_km05": {
@@ -4681,7 +4681,7 @@
     24.9,
     70.9
    ],
-   "bytes": 287884,
+   "bytes": 287972,
    "cls": "DET10A2-class",
    "glb": "photodiode_housing.glb",
    "lod": "photodiode_housing.lod.glb",

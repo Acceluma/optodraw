@@ -239,17 +239,22 @@ def _teardrop(od: float, centre: float, flat: float):
     return sketch.sketch
 
 
-def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat):
+def lens_ring(od, centre, thick, bore, clear, lip, tap_x, flat, light=False):
     """An LMR-class lens mount as its drawing shows it: the teardrop body (the ring and its sides down to the flat
     foot) with chamfered edges, the threaded bore (``bore``, the thread's minor diameter) behind a lip of ``clear``
     aperture at the front, the tapped hole in the foot, and the retaining ring in the thread at the back, with its
-    two spanner slots."""
+    two spanner slots. ``light``: the body's outline, lip and bores only, with flat faces, for the vector export's
+    light mesh."""
 
     body = bd.extrude(_teardrop(od, centre, flat), amount=thick)
-    outer = [e for e in body.edges() if abs(e.center().X - thick / 2) > thick / 2 - 1e-6]
-    body = bd.chamfer(outer, LMR_CHAMFER)
-    body -= _along_x(bd.Cylinder(bore / 2, thick - lip, align=_BASE), lip, 0.0, centre)
-    body -= _along_x(bd.Cylinder(clear / 2, lip, align=_BASE), 0.0, 0.0, centre)
+    if not light:
+        outer = [e for e in body.edges() if abs(e.center().X - thick / 2) > thick / 2 - 1e-6]
+        body = bd.chamfer(outer, LMR_CHAMFER)
+    body -= _along_x(_hole(bore, thick - lip, light), lip, 0.0, centre)
+    body -= _along_x(_hole(clear, lip, light), 0.0, 0.0, centre)
+    if light:
+        body.label = "body"
+        return bd.Compound(children=[look(body, "anodized_black")], label="mount")
     body -= bd.Pos(tap_x, 0, 0) * bd.Cylinder(N8_32_MINOR / 2, TAP_DEPTH, align=_BASE)
     body.label = "body"
     ring = bd.Cylinder(bore / 2 - RING_FIT, RING_T, align=_BASE) - bd.Cylinder((clear + RING_ID_OVER) / 2, RING_T,

@@ -5,6 +5,8 @@ The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``opt
 output window or of the detector's active area; ``post_top`` is the tapped hole a post screws into.
 """
 
+import math
+
 import build123d as bd
 from cad import model
 
@@ -12,7 +14,7 @@ from _common import Frame, Spec
 from _details import along_x as _along_x, socket_screw
 from _looks import look
 from mounts import BORE_CLEARANCE, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, M4_MINOR, \
-    SM05_MINOR, SM1_MAJOR, SM1_MINOR, _hole, _teardrop, lens_ring
+    SM05_MINOR, SM1_MAJOR, SM1_MINOR, _hole, lens_ring
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
@@ -39,8 +41,8 @@ def cps_module(light=False):
     """A CPS-class diode laser module, its window's face at x = 0: the front cap with the window in its clear
     aperture, the laser housing and the PCB cover (a seam between them), the strain relief and the cable that bends
     down behind it; the SM1 adapter round its front, threaded into the ring holder whose lip faces the beam. The light
-    twin leaves out the seam, the adapter's spanner bores, the holes of its set screws, the cable's bend and the
-    holder's chamfers, lip and tap."""
+    twin leaves out the seam, the adapter's spanner bores, the holes of its set screws and the holder's chamfers and
+    tap; it keeps every outline, as the vector export draws it."""
 
     back = -CPS_LENGTH
     body = _rod(CPS_CAP_OD, -CPS_CAP_T, CPS_WINDOW) + _rod(CPS_OD, -CPS_HOUSING, -CPS_CAP_T)
@@ -56,19 +58,18 @@ def cps_module(light=False):
     relief = _rod(CPS_RELIEF_OD, back - CPS_RELIEF_LEN, back)
     start = back - CPS_RELIEF_LEN
     drop = start - CPS_CABLE_RUN - CPS_BEND              # where the cable runs down to the foot
-    if light:                                           # straight back, then straight down
-        cable = _rod(CPS_CABLE_OD, drop - CPS_CABLE_OD / 2, start) + bd.Pos(drop, 0, 0) * bd.Cylinder(
-            CPS_CABLE_OD / 2, LMR1_C, align=_BASE)
-    else:                                               # straight back, a quarter bend, then down to the foot
-        with bd.BuildPart() as swept:
-            with bd.BuildLine() as path:
-                run = bd.Line((start, 0, LMR1_C), (start - CPS_CABLE_RUN, 0, LMR1_C))
-                bend = bd.TangentArc(run @ 1, (drop, 0, LMR1_C - CPS_BEND), tangent=run % 1)
-                bd.Line(bend @ 1, (drop, 0, 0.0))
-            with bd.BuildSketch(bd.Plane(origin=(start, 0, LMR1_C), z_dir=(-1, 0, 0))):
+    with bd.BuildPart() as swept:                        # straight back, a quarter bend, then down to the foot
+        with bd.BuildLine() as path:
+            run = bd.Line((start, 0, LMR1_C), (start - CPS_CABLE_RUN, 0, LMR1_C))
+            bend = bd.TangentArc(run @ 1, (drop, 0, LMR1_C - CPS_BEND), tangent=run % 1)
+            bd.Line(bend @ 1, (drop, 0, 0.0))
+        with bd.BuildSketch(bd.Plane(origin=(start, 0, LMR1_C), z_dir=(-1, 0, 0))):
+            if light:                                    # eight flats on the circle: the outline, light
+                bd.RegularPolygon(CPS_CABLE_OD / 2 / math.cos(math.pi / 8), 8)
+            else:
                 bd.Circle(CPS_CABLE_OD / 2)
-            bd.sweep(path=path.wire())
-        cable = swept.part
+        bd.sweep(path=path.wire())
+    cable = swept.part
     cable += relief
     cable.label = "cable"
 
@@ -88,11 +89,7 @@ def cps_module(light=False):
                                                                                      name="screw")
               for at in AD11F_SCREW_AT]
 
-    if light:
-        ring = bd.extrude(_teardrop(LMR1_OD, LMR1_C, LMR1_FLAT), amount=LMR1_T) - _along_x(
-            _hole(SM1_MINOR, LMR1_T, light), 0.0, 0.0, LMR1_C)
-    else:
-        ring = lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT).children[0]
+    ring = lens_ring(LMR1_OD, LMR1_C, LMR1_T, SM1_MINOR, LMR1_CA, LMR1_LIP, LMR1_TAP, LMR1_FLAT, light).children[0]
     holder = bd.Pos(LMR1_LIP, 0, 0) * bd.Rot(0, 0, 180) * ring      # its lip toward the beam, the adapter behind
     holder.label = "holder"
     return bd.Compound(children=[look(body, "anodized_black"), look(window, "glass"), look(cable, "rubber"),
@@ -117,7 +114,7 @@ def det_housing(light=False):
     can = _along_x(bd.Cylinder(DET_CAN / 2, DET_CAN_T, align=_BASE) - bd.Cylinder(DET_WINDOW / 2, DET_CAN_T,
                                                                                align=_BASE), 0.0, 0.0, DET_C)
     can.label = "can"
-    window = _along_x(bd.Cylinder(DET_WINDOW / 2, DET_CAN_T / 2, align=_BASE), 0.0, 0.0, DET_C)
+    window = _along_x(bd.Cylinder((DET_WINDOW - BORE_CLEARANCE) / 2, DET_CAN_T / 2, align=_BASE), 0.0, 0.0, DET_C)
     window.label = "window"
     active = bd.Pos(DET_CAN_T * 0.75, 0, DET_C) * bd.Box(DET_CAN_T / 5, DET_ACTIVE, DET_ACTIVE)
     active.label = "active_area"
