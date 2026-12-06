@@ -192,6 +192,45 @@ def write_glb(mesh: Mesh, path: str | Path) -> Path:
     return Path(path)
 
 
+def quantize_normals(path: str | Path) -> None:
+    """Store each float normal of a GLB file as three signed bytes (KHR_mesh_quantization), in place: a third of the
+    bytes, and three.js and Blender read it with no decoder. Positions and indices stay as they are."""
+
+    data = Path(path).read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + length])
+    binary = data[28 + length:28 + length + struct.unpack_from("<I", data, 20 + length)[0]]
+    chunks = [binary[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]] for v in gltf["bufferViews"]]
+    users = [a.get("bufferView") for a in gltf["accessors"]]
+    normals = {p["attributes"]["NORMAL"] for m in gltf["meshes"] for p in m["primitives"] if "NORMAL" in p["attributes"]}
+    for index in normals:
+        accessor = gltf["accessors"][index]
+        if accessor["componentType"] != 5126:
+            continue
+        view = accessor["bufferView"]
+        if users.count(view) > 1:
+            raise ValueError(f"{path}: a normal shares its buffer view, which this step does not rewrite")
+        packed = np.zeros((accessor["count"], 4), np.int8)          # 4 bytes a row: vertex data stays aligned
+        packed[:, :3] = np.clip(np.round(_accessor(gltf, binary, index) * 127), -127, 127)
+        chunks[view] = packed.tobytes()
+        gltf["bufferViews"][view]["byteStride"] = 4
+        accessor.update(componentType=5120, normalized=True, byteOffset=0)
+        accessor.pop("min", None), accessor.pop("max", None)
+    out = b""
+    for view, chunk in zip(gltf["bufferViews"], chunks):
+        out += b"\0" * (-len(out) % 4)
+        view.update(byteOffset=len(out), byteLength=len(chunk))
+        out += chunk
+    out += b"\0" * (-len(out) % 4)
+    gltf["buffers"][0]["byteLength"] = len(out)
+    for key in ("extensionsUsed", "extensionsRequired"):
+        gltf[key] = sorted({*gltf.get(key, []), "KHR_mesh_quantization"})
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    Path(path).write_bytes(b"glTF" + struct.pack("<II", 2, 28 + len(text) + len(out)) + struct.pack("<I", len(text))
+                           + b"JSON" + text + struct.pack("<I", len(out)) + b"BIN\0" + out)
+
+
 def fill_materials(path: str | Path, color: str = "#999999") -> None:
     """Give each primitive of a GLB file that names no material one matte ``color``, in place, as an STL file draws.
     glTF's default material is a white metal, which shows no shape under a light. The mesh is kept as it is."""

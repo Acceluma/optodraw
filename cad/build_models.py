@@ -30,18 +30,18 @@ LIGHT = {"tolerance": 1.0, "angle": 28.5}         # the vector export's mesh: co
 sys.path.insert(0, str(SOURCE))
 
 
-def _reader():
-    """optodraw's own GLB reader, loaded by its path: it imports only numpy."""
+def _glb():
+    """optodraw's own GLB module (the reader, the normals step), loaded by its path: it imports only numpy."""
 
     spec = importlib.util.spec_from_file_location("od_glb", ROOT / "optodraw" / "hardware" / "glb.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module             # @dataclass looks its module up there
     spec.loader.exec_module(module)
-    return module.read_glb
+    return module
 
 
 def _triangles_and_extent(path: Path) -> tuple[int, np.ndarray, list[str]]:
-    mesh = _reader()(path)
+    mesh = _glb().read_glb(path)
     return len(mesh.faces), np.ptp(mesh.vertices, axis=0), sorted(set(mesh.face_looks) - {""})
 
 
@@ -76,6 +76,8 @@ def build(words: list[str]) -> None:
         if spec.lod:
             model.export(spec.light() if spec.light else handle, light, **LIGHT)
             files["lod"] = light.name
+        for f in files.values():
+            _glb().quantize_normals(OUT / f)
         triangles, extent, looks = _triangles_and_extent(fine)
         size = np.array([box.max.X - box.min.X, box.max.Y - box.min.Y, box.max.Z - box.min.Z])
         frame = None

@@ -93,7 +93,7 @@
     12.7,
     15.65
    ],
-   "bytes": 40604,
+   "bytes": 30856,
    "cls": "BA1S-class",
    "glb": "base_ba1s.glb",
    "lod": "base_ba1s.lod.glb",
@@ -192,7 +192,7 @@
     12.5,
     15.8
    ],
-   "bytes": 40540,
+   "bytes": 30792,
    "cls": "BA1S/M-class",
    "glb": "base_ba1s_m.glb",
    "lod": "base_ba1s_m.lod.glb",
@@ -257,7 +257,7 @@
     15.0,
     30.0
    ],
-   "bytes": 206156,
+   "bytes": 151672,
    "cls": "CCM5-class",
    "glb": "cage_cube_16mm.glb",
    "lod": "cage_cube_16mm.lod.glb",
@@ -326,7 +326,7 @@
     19.05,
     38.1
    ],
-   "bytes": 330736,
+   "bytes": 242620,
    "cls": "CCM1-class",
    "glb": "cage_cube_30mm.glb",
    "lod": "cage_cube_30mm.lod.glb",
@@ -413,7 +413,7 @@
     18.15,
     13.0
    ],
-   "bytes": 92924,
+   "bytes": 69012,
    "cls": "CF125-class",
    "glb": "fork_cf125.glb",
    "lod": "fork_cf125.lod.glb",
@@ -463,7 +463,7 @@
     12.7,
     12.7
    ],
-   "bytes": 7960,
+   "bytes": 7344,
    "cls": "BS013-class",
    "glb": "glass_cube_1in.glb",
    "lod": "glass_cube_1in.lod.glb",
@@ -516,7 +516,7 @@
     10.0,
     10.0
    ],
-   "bytes": 7760,
+   "bytes": 7144,
    "cls": "BS016-class",
    "glb": "glass_cube_20mm.glb",
    "lod": "glass_cube_20mm.lod.glb",
@@ -569,7 +569,7 @@
     6.35,
     6.35
    ],
-   "bytes": 153228,
+   "bytes": 118264,
    "cls": "LD1357-class",
    "glb": "glass_lens_bcv_0p5in_f50.glb",
    "lod": "glass_lens_bcv_0p5in_f50.lod.glb",
@@ -623,7 +623,7 @@
     12.7,
     12.7
    ],
-   "bytes": 161916,
+   "bytes": 125020,
    "cls": "LD1613-class",
    "glb": "glass_lens_bcv_1in_f100.glb",
    "lod": "glass_lens_bcv_1in_f100.lod.glb",
@@ -677,7 +677,7 @@
     12.7,
     12.7
    ],
-   "bytes": 151788,
+   "bytes": 117132,
    "cls": "LD1464-class",
    "glb": "glass_lens_bcv_1in_f50.glb",
    "lod": "glass_lens_bcv_1in_f50.lod.glb",
@@ -731,7 +731,7 @@
     6.35,
     6.35
    ],
-   "bytes": 190356,
+   "bytes": 147096,
    "cls": "LB1187-class",
    "glb": "glass_lens_bcx_0p5in_f100.glb",
    "lod": "glass_lens_bcx_0p5in_f100.lod.glb",
@@ -785,7 +785,7 @@
     6.35,
     6.35
    ],
-   "bytes": 124204,
+   "bytes": 95688,
    "cls": "LB1092-class",
    "glb": "glass_lens_bcx_0p5in_f15.glb",
    "lod": "glass_lens_bcx_0p5in_f15.lod.glb",
@@ -839,7 +839,7 @@
     6.35,
     6.35
    ],
-   "bytes": 148068,
+   "bytes": 114256,
    "cls": "LB1014-class",
    "glb": "glass_lens_bcx_0p5in_f25.glb",
    "lod": "glass_lens_bcx_0p5in_f25.lod.glb",
@@ -893,7 +893,7 @@
     6.35,
     6.35
    ],
-   "bytes": 159924,
+   "bytes": 123472,
    "cls": "LB1844-class",
    "glb": "glass_lens_bcx_0p5in_f50.glb",
    "lod": "glass_lens_bcx_0p5in_f50.lod.glb",
@@ -947,7 +947,7 @@
     12.7,
     12.7
    ],
-   "bytes": 166304,
+   "bytes": 128372,
    "cls": "LB1676-class",
    "glb": "glass_lens_bcx_1in_f100.glb",
    "lod": "glass_lens_bcx_1in_f100.lod.glb",
@@ -1001,7 +1001,7 @@
     12.7,
     12.7
    ],
-   "bytes": 197952,
+   "bytes": 152980,
    "cls": "LB1945-class",
    "glb": "glass_lens_bcx_1in_f200.glb",
    "lod": "glass_lens_bcx_1in_f200.lod.glb",
@@ -1055,7 +1055,7 @@
     12.7,
     12.7
    ],
-   "bytes": 128132,
+   "bytes": 98688,
    "cls": "LB1761-class",
    "glb": "glass_lens_bcx_1in_f25.glb",
    "lod": "glass_lens_bcx_1in_f25.lod.glb",
@@ -1109,7 +1109,7 @@
     12.7,
     12.7
    ],
-   "bytes": 151376,
+   "bytes": 116812,
    "cls": "LB1471-class",
    "glb": "glass_lens_bcx_1in_f50.glb",
    "lod": "glass_lens_bcx_1in_f50.lod.glb",
@@ -1163,7 +1163,7 @@
     25.4,
     25.4
    ],
-   "bytes": 153808,
+   "bytes": 118636,
    "cls": "LB1630-class",
    "glb": "glass_lens_bcx_2in_f100.glb",
    "lod": "glass_lens_bcx_2in_f100.lod.glb",
@@ -1217,7 +1217,7 @@
     25.4,
     25.4
    ],
-   "bytes": 168432,
+   "bytes": 130020,
    "cls": "LB1199-class",
    "glb": "glass_lens_bcx_2in_f200.glb",
    "lod": "glass_lens_bcx_2in_f200.lod.glb",
@@ -1271,7 +1271,7 @@
     25.4,
     25.4
    ],
-   "bytes": 199564,
+   "bytes": 154240,
    "cls": "LB1862-class",
    "glb": "glass_lens_bcx_2in_f400.glb",
    "lod": "glass_lens_bcx_2in_f400.lod.glb",
@@ -1325,7 +1325,7 @@
     25.4,
     25.4
    ],
-   "bytes": 130172,
+   "bytes": 100288,
    "cls": "LB1723-class",
    "glb": "glass_lens_bcx_2in_f60.glb",
    "lod": "glass_lens_bcx_2in_f60.lod.glb",
@@ -1379,7 +1379,7 @@
     6.35,
     6.35
    ],
-   "bytes": 78500,
+   "bytes": 60464,
    "cls": "LC1054-class",
    "glb": "glass_lens_pcv_0p5in_f25.glb",
    "lod": "glass_lens_pcv_0p5in_f25.lod.glb",
@@ -1433,7 +1433,7 @@
     6.35,
     6.35
    ],
-   "bytes": 84984,
+   "bytes": 65512,
    "cls": "LC1439-class",
    "glb": "glass_lens_pcv_0p5in_f50.glb",
    "lod": "glass_lens_pcv_0p5in_f50.lod.glb",
@@ -1487,7 +1487,7 @@
     12.7,
     12.7
    ],
-   "bytes": 94728,
+   "bytes": 73100,
    "cls": "LC1120-class",
    "glb": "glass_lens_pcv_1in_f100.glb",
    "lod": "glass_lens_pcv_1in_f100.lod.glb",
@@ -1541,7 +1541,7 @@
     12.7,
     12.7
    ],
-   "bytes": 83288,
+   "bytes": 64208,
    "cls": "LC1715-class",
    "glb": "glass_lens_pcv_1in_f50.glb",
    "lod": "glass_lens_pcv_1in_f50.lod.glb",
@@ -1595,7 +1595,7 @@
     25.4,
     25.4
    ],
-   "bytes": 83916,
+   "bytes": 64684,
    "cls": "LC1093-class",
    "glb": "glass_lens_pcv_2in_f100.glb",
    "lod": "glass_lens_pcv_2in_f100.lod.glb",
@@ -1649,7 +1649,7 @@
     6.35,
     6.35
    ],
-   "bytes": 98276,
+   "bytes": 75824,
    "cls": "LA1207-class",
    "glb": "glass_lens_pcx_0p5in_f100.glb",
    "lod": "glass_lens_pcx_0p5in_f100.lod.glb",
@@ -1703,7 +1703,7 @@
     6.35,
     6.35
    ],
-   "bytes": 77624,
+   "bytes": 59776,
    "cls": "LA1540-class",
    "glb": "glass_lens_pcx_0p5in_f15.glb",
    "lod": "glass_lens_pcx_0p5in_f15.lod.glb",
@@ -1757,7 +1757,7 @@
     6.35,
     6.35
    ],
-   "bytes": 82688,
+   "bytes": 63720,
    "cls": "LA1560-class",
    "glb": "glass_lens_pcx_0p5in_f25.glb",
    "lod": "glass_lens_pcx_0p5in_f25.lod.glb",
@@ -1811,7 +1811,7 @@
     6.35,
     6.35
    ],
-   "bytes": 93580,
+   "bytes": 72212,
    "cls": "LA1213-class",
    "glb": "glass_lens_pcx_0p5in_f50.glb",
    "lod": "glass_lens_pcx_0p5in_f50.lod.glb",
@@ -1865,7 +1865,7 @@
     12.7,
     12.7
    ],
-   "bytes": 93960,
+   "bytes": 72448,
    "cls": "LA1509-class",
    "glb": "glass_lens_pcx_1in_f100.glb",
    "lod": "glass_lens_pcx_1in_f100.lod.glb",
@@ -1919,7 +1919,7 @@
     12.7,
     12.7
    ],
-   "bytes": 100204,
+   "bytes": 77312,
    "cls": "LA1708-class",
    "glb": "glass_lens_pcx_1in_f200.glb",
    "lod": "glass_lens_pcx_1in_f200.lod.glb",
@@ -1973,7 +1973,7 @@
     12.7,
     12.7
    ],
-   "bytes": 81056,
+   "bytes": 62432,
    "cls": "LA1951-class",
    "glb": "glass_lens_pcx_1in_f25.glb",
    "lod": "glass_lens_pcx_1in_f25.lod.glb",
@@ -2027,7 +2027,7 @@
     12.7,
     12.7
    ],
-   "bytes": 83168,
+   "bytes": 64104,
    "cls": "LA1131-class",
    "glb": "glass_lens_pcx_1in_f50.glb",
    "lod": "glass_lens_pcx_1in_f50.lod.glb",
@@ -2081,7 +2081,7 @@
     25.4,
     25.4
    ],
-   "bytes": 83168,
+   "bytes": 64096,
    "cls": "LA1050-class",
    "glb": "glass_lens_pcx_2in_f100.glb",
    "lod": "glass_lens_pcx_2in_f100.lod.glb",
@@ -2135,7 +2135,7 @@
     25.4,
     25.4
    ],
-   "bytes": 89920,
+   "bytes": 69308,
    "cls": "LA1979-class",
    "glb": "glass_lens_pcx_2in_f200.glb",
    "lod": "glass_lens_pcx_2in_f200.lod.glb",
@@ -2189,7 +2189,7 @@
     25.4,
     25.4
    ],
-   "bytes": 103472,
+   "bytes": 79848,
    "cls": "LA1725-class",
    "glb": "glass_lens_pcx_2in_f400.glb",
    "lod": "glass_lens_pcx_2in_f400.lod.glb",
@@ -2243,7 +2243,7 @@
     25.4,
     25.4
    ],
-   "bytes": 79656,
+   "bytes": 61324,
    "cls": "LA1401-class",
    "glb": "glass_lens_pcx_2in_f60.glb",
    "lod": "glass_lens_pcx_2in_f60.lod.glb",
@@ -2297,7 +2297,7 @@
     12.7,
     12.7
    ],
-   "bytes": 111468,
+   "bytes": 86340,
    "cls": "CM254-100-P01-class",
    "glb": "glass_mirror_concave_1in_f100.glb",
    "lod": "glass_mirror_concave_1in_f100.lod.glb",
@@ -2351,7 +2351,7 @@
     12.7,
     12.7
    ],
-   "bytes": 157324,
+   "bytes": 122000,
    "cls": "CM254-250-P01-class",
    "glb": "glass_mirror_concave_1in_f250.glb",
    "lod": "glass_mirror_concave_1in_f250.lod.glb",
@@ -2405,7 +2405,7 @@
     12.7,
     12.7
    ],
-   "bytes": 95748,
+   "bytes": 74116,
    "cls": "CM254-050-P01-class",
    "glb": "glass_mirror_concave_1in_f50.glb",
    "lod": "glass_mirror_concave_1in_f50.lod.glb",
@@ -2459,7 +2459,7 @@
     6.35,
     6.35
    ],
-   "bytes": 34560,
+   "bytes": 26820,
    "cls": "PF05-03-P01-class",
    "glb": "glass_mirror_flat_0p5in.glb",
    "lod": "glass_mirror_flat_0p5in.lod.glb",
@@ -2513,7 +2513,7 @@
     12.7,
     12.7
    ],
-   "bytes": 35240,
+   "bytes": 27352,
    "cls": "PF10-03-P01-class",
    "glb": "glass_mirror_flat_1in.glb",
    "lod": "glass_mirror_flat_1in.lod.glb",
@@ -2567,7 +2567,7 @@
     25.4,
     25.4
    ],
-   "bytes": 35244,
+   "bytes": 27360,
    "cls": "PF20-03-P01-class",
    "glb": "glass_mirror_flat_2in.glb",
    "lod": "glass_mirror_flat_2in.lod.glb",
@@ -2621,7 +2621,7 @@
     12.7,
     12.7
    ],
-   "bytes": 28356,
+   "bytes": 22328,
    "cls": "BSW10-class",
    "glb": "glass_plate_1in.glb",
    "lod": "glass_plate_1in.lod.glb",
@@ -2675,7 +2675,7 @@
     12.75,
     12.75
    ],
-   "bytes": 102644,
+   "bytes": 77312,
    "cls": "LPVISE100-class",
    "glb": "glass_polarizer_1in.glb",
    "lod": "glass_polarizer_1in.lod.glb",
@@ -2724,7 +2724,7 @@
     15.25,
     15.25
    ],
-   "bytes": 169720,
+   "bytes": 126304,
    "cls": "WPH10M-class",
    "glb": "glass_waveplate_1in.glb",
    "lod": "glass_waveplate_1in.lod.glb",
@@ -2841,7 +2841,7 @@
     12.5,
     25.4
    ],
-   "bytes": 122036,
+   "bytes": 90512,
    "cls": "PH1-class",
    "glb": "holder_ph_1in.glb",
    "lod": "holder_ph_1in.lod.glb",
@@ -2958,7 +2958,7 @@
     12.5,
     38.1
    ],
-   "bytes": 120816,
+   "bytes": 89580,
    "cls": "PH1.5-class",
    "glb": "holder_ph_1p5in.glb",
    "lod": "holder_ph_1p5in.lod.glb",
@@ -3075,7 +3075,7 @@
     12.5,
     50.8
    ],
-   "bytes": 119936,
+   "bytes": 88968,
    "cls": "PH2-class",
    "glb": "holder_ph_2in.glb",
    "lod": "holder_ph_2in.lod.glb",
@@ -3192,7 +3192,7 @@
     12.5,
     76.2
    ],
-   "bytes": 118528,
+   "bytes": 87904,
    "cls": "PH3-class",
    "glb": "holder_ph_3in.glb",
    "lod": "holder_ph_3in.lod.glb",
@@ -3309,7 +3309,7 @@
     12.5,
     101.6
    ],
-   "bytes": 117784,
+   "bytes": 87376,
    "cls": "PH4-class",
    "glb": "holder_ph_4in.glb",
    "lod": "holder_ph_4in.lod.glb",
@@ -3426,7 +3426,7 @@
     12.5,
     100.0
    ],
-   "bytes": 117764,
+   "bytes": 87360,
    "cls": "PH100/M-class",
    "glb": "holder_ph_m_100.glb",
    "lod": "holder_ph_m_100.lod.glb",
@@ -3543,7 +3543,7 @@
     12.5,
     20.0
    ],
-   "bytes": 122620,
+   "bytes": 90908,
    "cls": "PH20/M-class",
    "glb": "holder_ph_m_20.glb",
    "lod": "holder_ph_m_20.lod.glb",
@@ -3660,7 +3660,7 @@
     12.5,
     30.0
    ],
-   "bytes": 121548,
+   "bytes": 90132,
    "cls": "PH30/M-class",
    "glb": "holder_ph_m_30.glb",
    "lod": "holder_ph_m_30.lod.glb",
@@ -3777,7 +3777,7 @@
     12.5,
     40.0
    ],
-   "bytes": 120780,
+   "bytes": 89560,
    "cls": "PH40/M-class",
    "glb": "holder_ph_m_40.glb",
    "lod": "holder_ph_m_40.lod.glb",
@@ -3894,7 +3894,7 @@
     12.5,
     50.0
    ],
-   "bytes": 119904,
+   "bytes": 88944,
    "cls": "PH50/M-class",
    "glb": "holder_ph_m_50.glb",
    "lod": "holder_ph_m_50.lod.glb",
@@ -4011,7 +4011,7 @@
     12.5,
     75.0
    ],
-   "bytes": 118552,
+   "bytes": 87928,
    "cls": "PH75/M-class",
    "glb": "holder_ph_m_75.glb",
    "lod": "holder_ph_m_75.lod.glb",
@@ -4077,7 +4077,7 @@
     21.85,
     51.7
    ],
-   "bytes": 312400,
+   "bytes": 230344,
    "cls": "ID25-class",
    "glb": "iris_post.glb",
    "lod": "iris_post.lod.glb",
@@ -4125,7 +4125,7 @@
     17.9,
     17.9
    ],
-   "bytes": 69484,
+   "bytes": 51816,
    "cls": "SM1D12D-class",
    "glb": "iris_sm1d12d.glb",
    "lod": "iris_sm1d12d.lod.glb",
@@ -4187,7 +4187,7 @@
     15.25,
     37.35
    ],
-   "bytes": 297024,
+   "bytes": 222516,
    "cls": "CPS532-class",
    "glb": "laser_module.glb",
    "lod": "laser_module.lod.glb",
@@ -4262,7 +4262,7 @@
     14.8,
     29.5
    ],
-   "bytes": 256060,
+   "bytes": 189200,
    "cls": "KM05-class",
    "glb": "mount_km05.glb",
    "lod": "mount_km05.lod.glb",
@@ -4337,7 +4337,7 @@
     24.5,
     49.9
    ],
-   "bytes": 272880,
+   "bytes": 201704,
    "cls": "KM100-class",
    "glb": "mount_km100.glb",
    "lod": "mount_km100.lod.glb",
@@ -4413,7 +4413,7 @@
     36.9,
     76.5
    ],
-   "bytes": 282552,
+   "bytes": 208736,
    "cls": "KM200-class",
    "glb": "mount_km200.glb",
    "lod": "mount_km200.lod.glb",
@@ -4490,7 +4490,7 @@
     8.9,
     24.9
    ],
-   "bytes": 143604,
+   "bytes": 106432,
    "cls": "LMR05-class",
    "glb": "mount_lmr05.glb",
    "lod": "mount_lmr05.lod.glb",
@@ -4553,7 +4553,7 @@
     15.25,
     37.35
    ],
-   "bytes": 148664,
+   "bytes": 110112,
    "cls": "LMR1-class",
    "glb": "mount_lmr1.glb",
    "lod": "mount_lmr1.lod.glb",
@@ -4618,7 +4618,7 @@
     27.95,
     62.35
    ],
-   "bytes": 153392,
+   "bytes": 113600,
    "cls": "LMR2-class",
    "glb": "mount_lmr2.glb",
    "lod": "mount_lmr2.lod.glb",
@@ -4681,7 +4681,7 @@
     24.9,
     70.9
    ],
-   "bytes": 287972,
+   "bytes": 214200,
    "cls": "DET10A2-class",
    "glb": "photodiode_housing.glb",
    "lod": "photodiode_housing.lod.glb",
@@ -4752,7 +4752,7 @@
     6.35,
     12.7
    ],
-   "bytes": 145036,
+   "bytes": 107416,
    "cls": "TR0.5-class",
    "glb": "post_tr_0p5in.glb",
    "lod": "post_tr_0p5in.lod.glb",
@@ -4818,7 +4818,7 @@
     6.35,
     19.05
    ],
-   "bytes": 108704,
+   "bytes": 80784,
    "cls": "TR0.75-class",
    "glb": "post_tr_0p75in.glb",
    "lod": "post_tr_0p75in.lod.glb",
@@ -4884,7 +4884,7 @@
     6.35,
     25.4
    ],
-   "bytes": 110400,
+   "bytes": 82016,
    "cls": "TR1-class",
    "glb": "post_tr_1in.glb",
    "lod": "post_tr_1in.lod.glb",
@@ -4950,7 +4950,7 @@
     6.35,
     38.1
    ],
-   "bytes": 106316,
+   "bytes": 79024,
    "cls": "TR1.5-class",
    "glb": "post_tr_1p5in.glb",
    "lod": "post_tr_1p5in.lod.glb",
@@ -5016,7 +5016,7 @@
     6.35,
     50.8
    ],
-   "bytes": 105552,
+   "bytes": 78496,
    "cls": "TR2-class",
    "glb": "post_tr_2in.glb",
    "lod": "post_tr_2in.lod.glb",
@@ -5082,7 +5082,7 @@
     6.35,
     76.2
    ],
-   "bytes": 104592,
+   "bytes": 77788,
    "cls": "TR3-class",
    "glb": "post_tr_3in.glb",
    "lod": "post_tr_3in.lod.glb",
@@ -5148,7 +5148,7 @@
     6.35,
     101.6
    ],
-   "bytes": 104260,
+   "bytes": 77524,
    "cls": "TR4-class",
    "glb": "post_tr_4in.glb",
    "lod": "post_tr_4in.lod.glb",
@@ -5214,7 +5214,7 @@
     6.35,
     152.4
    ],
-   "bytes": 104264,
+   "bytes": 77528,
    "cls": "TR6-class",
    "glb": "post_tr_6in.glb",
    "lod": "post_tr_6in.lod.glb",
@@ -5280,7 +5280,7 @@
     6.35,
     100.0
    ],
-   "bytes": 104236,
+   "bytes": 77500,
    "cls": "TR100/M-class",
    "glb": "post_tr_m_100.glb",
    "lod": "post_tr_m_100.lod.glb",
@@ -5346,7 +5346,7 @@
     6.35,
     150.0
    ],
-   "bytes": 104236,
+   "bytes": 77500,
    "cls": "TR150/M-class",
    "glb": "post_tr_m_150.glb",
    "lod": "post_tr_m_150.lod.glb",
@@ -5412,7 +5412,7 @@
     6.35,
     20.0
    ],
-   "bytes": 108332,
+   "bytes": 80496,
    "cls": "TR20/M-class",
    "glb": "post_tr_m_20.glb",
    "lod": "post_tr_m_20.lod.glb",
@@ -5478,7 +5478,7 @@
     6.35,
     30.0
    ],
-   "bytes": 109292,
+   "bytes": 81196,
    "cls": "TR30/M-class",
    "glb": "post_tr_m_30.glb",
    "lod": "post_tr_m_30.lod.glb",
@@ -5544,7 +5544,7 @@
     6.35,
     40.0
    ],
-   "bytes": 106036,
+   "bytes": 78820,
    "cls": "TR40/M-class",
    "glb": "post_tr_m_40.glb",
    "lod": "post_tr_m_40.lod.glb",
@@ -5610,7 +5610,7 @@
     6.35,
     50.0
    ],
-   "bytes": 105528,
+   "bytes": 78468,
    "cls": "TR50/M-class",
    "glb": "post_tr_m_50.glb",
    "lod": "post_tr_m_50.lod.glb",
@@ -5676,7 +5676,7 @@
     6.35,
     75.0
    ],
-   "bytes": 104568,
+   "bytes": 77764,
    "cls": "TR75/M-class",
    "glb": "post_tr_m_75.glb",
    "lod": "post_tr_m_75.lod.glb",
@@ -5742,7 +5742,7 @@
     28.2,
     55.9
    ],
-   "bytes": 357804,
+   "bytes": 260316,
    "cls": "RSP1-class",
    "glb": "rotation_mount_1in.glb",
    "lod": "rotation_mount_1in.lod.glb",
@@ -5811,7 +5811,7 @@
     12.5,
     0.0
    ],
-   "bytes": 20444,
+   "bytes": 15808,
    "cls": "metric optical table",
    "glb": "table_cell_m6_25.glb",
    "lod": "table_cell_m6_25.lod.glb",
@@ -5873,7 +5873,7 @@
     12.7,
     0.0
    ],
-   "bytes": 20556,
+   "bytes": 15920,
    "cls": "imperial optical table",
    "glb": "table_cell_q20_1in.glb",
    "lod": "table_cell_q20_1in.lod.glb",
@@ -5918,7 +5918,7 @@
     15.25,
     15.25
    ],
-   "bytes": 70264,
+   "bytes": 52372,
    "cls": "SM1L10-class",
    "glb": "tube_sm1l10.glb",
    "lod": "tube_sm1l10.lod.glb",

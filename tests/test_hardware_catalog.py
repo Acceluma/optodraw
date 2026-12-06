@@ -29,6 +29,27 @@ def test_models_stay_within_their_triangle_budgets():
     assert sum(p.stat().st_size for p in catalog.folder().iterdir()) <= 12 * 1024 * 1024
 
 
+def test_every_model_keeps_its_normals_in_a_byte_each():
+    """The package keeps room for more models: a normal is three signed bytes (KHR_mesh_quantization, which three.js
+    and Blender read with no decoder) within 1 % of unit length; the positions stay floats."""
+
+    import json
+    import struct
+
+    for path in sorted(catalog.folder().glob("*.glb")):
+        data = path.read_bytes()
+        length = struct.unpack_from("<I", data, 12)[0]
+        gltf, binary = json.loads(data[20:20 + length]), data[28 + length:]
+        assert "KHR_mesh_quantization" in gltf.get("extensionsRequired", []), path.name
+        for primitive in (p for mesh in gltf["meshes"] for p in mesh["primitives"]):
+            normal, position = (gltf["accessors"][primitive["attributes"][k]] for k in ("NORMAL", "POSITION"))
+            assert (normal["componentType"], normal.get("normalized"), position["componentType"]) == (5120, True, 5126)
+            view = gltf["bufferViews"][normal["bufferView"]]
+            start, stride = view.get("byteOffset", 0) + normal.get("byteOffset", 0), view.get("byteStride", 3)
+            rows = np.frombuffer(binary, np.int8, stride * normal["count"], start).reshape(-1, stride)[:, :3] / 127
+            assert np.allclose(np.linalg.norm(rows, axis=1), 1.0, atol=0.01), path.name
+
+
 def test_every_glass_model_has_its_catalogue_size():
     """Each optic is its catalogue item: its diameter across, its length along the beam (the coating is a painted
     face), and lenses of both signs in each of the three diameters (the catalogue has no Ø2 in N-BK7 bi-concave)."""
