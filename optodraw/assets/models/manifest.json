@@ -4606,14 +4606,14 @@
     }
    },
    "bounds": [
-    -96.3,
+    -94.8,
     -15.25,
     -0.0,
     1.0,
     15.25,
     37.35
    ],
-   "bytes": 222516,
+   "bytes": 177272,
    "cls": "CPS532-class",
    "glb": "laser_module.glb",
    "lod": "laser_module.lod.glb",
@@ -4639,8 +4639,8 @@
    ],
    "title": "Diode laser module, \u00d811 mm, in a ring holder",
    "triangles": {
-    "glb": 8528,
-    "lod": 1808
+    "glb": 5792,
+    "lod": 1636
    }
   },
   "mount_km05": {

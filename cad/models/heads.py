@@ -24,7 +24,7 @@ _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
 CPS_OD, CPS_LENGTH, CPS_HOUSING, CPS_CA, CPS_CAP_OD = 11.0, 72.8, 35.5, 4.8, 10.6     # src: cps532
 CPS_CAP_T, CPS_SEAM, CPS_WINDOW = 1.5, 0.3, 0.5                                    # src: cps532-details
-CPS_RELIEF_OD, CPS_RELIEF_LEN, CPS_CABLE_OD, CPS_CABLE_RUN, CPS_BEND = 5.0, 8.0, 3.0, 6.0, 8.0   # src: cps532-cable
+CPS_RELIEF_OD, CPS_RELIEF_LEN, CPS_CABLE_OD, CPS_CABLE_RUN = 5.0, 8.0, 3.0, 14.0   # src: cps532-cable
 AD11F_BODY_OD, AD11F_LENGTH, AD11F_BODY = 17.8, 15.0, 9.9                         # src: ad11f
 AD11F_SPANNER, AD11F_SPANNER_SPAN, AD11F_SCREW_AT = 1.2, 20.3, (2.8, 6.9)          # src: ad11f
 AD11F_SPANNER_DEPTH, AD11F_SCREW = 1.0, 3.0                                        # src: ad11f-details
@@ -67,8 +67,8 @@ def _rod(dia: float, x0: float, x1: float):
 
 def cps_module(light=False):
     """A CPS-class diode laser module, its window's face at x = 0: the front cap with the window in its clear
-    aperture, the laser housing and the PCB cover (a seam between them), the strain relief and the cable that bends
-    down behind it; the SM1 adapter round its front, threaded into the ring holder whose lip faces the beam. The light
+    aperture, the laser housing and the PCB cover (a seam between them), the strain relief and a short stub of its
+    cable straight behind it; the SM1 adapter round its front, threaded into the ring holder whose lip faces the beam. The light
     twin leaves out the seam, the adapter's spanner bores, the holes of its set screws and the holder's chamfers and
     tap; it keeps every outline, as the vector export draws it."""
 
@@ -85,12 +85,9 @@ def cps_module(light=False):
     window.label = "window"
     relief = _rod(CPS_RELIEF_OD, back - CPS_RELIEF_LEN, back)
     start = back - CPS_RELIEF_LEN
-    drop = start - CPS_CABLE_RUN - CPS_BEND              # where the cable runs down to the foot
-    with bd.BuildPart() as swept:                        # straight back, a quarter bend, then down to the foot
+    with bd.BuildPart() as swept:                        # straight back: a stub of the cable, cut short
         with bd.BuildLine() as path:
-            run = bd.Line((start, 0, LMR1_C), (start - CPS_CABLE_RUN, 0, LMR1_C))
-            bend = bd.TangentArc(run @ 1, (drop, 0, LMR1_C - CPS_BEND), tangent=run % 1)
-            bd.Line(bend @ 1, (drop, 0, 0.0))
+            bd.Line((start, 0, LMR1_C), (start - CPS_CABLE_RUN, 0, LMR1_C))
         with bd.BuildSketch(bd.Plane(origin=(start, 0, LMR1_C), z_dir=(-1, 0, 0))):
             if light:                                    # eight flats on the circle: the outline, light
                 bd.RegularPolygon(CPS_CABLE_OD / 2 / math.cos(math.pi / 8), 8)

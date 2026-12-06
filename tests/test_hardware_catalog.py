@@ -208,3 +208,17 @@ def test_a_hole_cell_is_round_and_light_enough_for_a_lab_table(cell):
     radius = np.hypot(x, z)
     bore = np.unique(np.round(np.degrees(np.arctan2(z, x))[radius < radius.min() + 1e-5], 3))
     assert len(bore) >= 24                                                # the hole still reads round up close
+
+
+@pytest.mark.parametrize("kind", ["glb", "lod"])
+def test_the_laser_cable_leaves_straight_back_at_the_module_height(kind):
+    """The cable stub runs straight back from the strain relief: it never drops below the module into the air."""
+
+    from optodraw.hardware.glb import read_glb
+
+    entry = catalog.models()["laser_module"]
+    mesh = read_glb(entry.path(kind))                                       # glTF: CAD z is y, in metres
+    rubber = sorted({v for face, look in zip(mesh.faces, mesh.face_looks) if look == "rubber" for v in face})
+    heights = mesh.vertices[rubber, 1] * 1000.0
+    axis = entry.anchors["optic"].origin[2]
+    assert rubber and np.abs(heights - axis).max() <= 2.5 + 1e-3              # inside the relief's radius
