@@ -14,6 +14,7 @@ from ._shared import (
     _KNOB_STEEL,
     _MOUNT_BLACK,
     _optical_metadata,
+    _replica_mount,
     _ring_along_x,
     _set_common_free_space_fields,
     _through_ports,
@@ -100,7 +101,22 @@ class Iris(Component):
         children.append({"type": "circle", "cx": math.cos(la) * R * 1.5, "cy": math.sin(la) * R * 1.5, "r": self.outer_diameter * 0.06, "fill": "#cbd5e1", "stroke": "#475569", "stroke_width": 0.04})
         return {"type": "group", "children": children}
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD iris the 3D view stands on a post round the part's opening; the part draws its own blades."""
+
+        mount = _replica_mount(self, "iris", self.aperture_diameter)
+        return None if mount is None else {"mount": mount, "optic": [0.0, 0.0, 0.0]}
+
     def geometry_3d(self) -> dict[str, Any]:
+        hardware = self.hardware()
+        if hardware:                     # the blade disc from the CAD ring's widest opening down to the part's
+            from optodraw.hardware import MM_PER_UNIT
+            from optodraw.hardware.stack import MOUNTS
+
+            widest = dict(MOUNTS["iris"])[hardware["mount"]] / MM_PER_UNIT
+            blades = _ring_along_x(min(self.aperture_diameter, widest) / 2.0, widest / 2.0 + 0.04, 0.2,
+                                   {"color": "#171b20", "metalness": 0.45, "roughness": 0.4, "preset": "steel"})
+            return {"shape": "group", "children": [{**blades, "role": "blades"}]}
         # Proper iris leaf mechanism: MANY thin flat leaves, each oriented tangentially
         # and rotated slightly off-radial (spiral), tightly overlapping in two stacked
         # layers — they close down to the real aperture like the mechanical original.
@@ -169,6 +185,11 @@ class Pinhole(Iris):
         kwargs.setdefault("label", "Pinhole")
         super().__init__(center=center, angle=angle, outer_diameter=outer_diameter, aperture_diameter=aperture_diameter, blade_count=0, **kwargs)
 
+
+    def hardware(self) -> None:
+        """A plate in its drawn holder, not an iris: no CAD iris round it."""
+
+        return None
     def ports(self) -> dict[str, Port]:
         # The faces of the foil the 2D art draws: 0.04 cm thick in the 0.68 cm of the pic od iris (kind=pinhole).
         return _through_ports(self.outer_diameter * 0.04 / 0.68, self.outer_diameter)
@@ -212,6 +233,11 @@ class ApertureStop(Iris):
         kwargs.setdefault("color", "#111827")
         super().__init__(center=center, angle=angle, outer_diameter=outer_diameter, aperture_diameter=aperture_diameter, blade_count=0, **kwargs)
 
+
+    def hardware(self) -> None:
+        """A plate in its drawn holder, not an iris: no CAD iris round it."""
+
+        return None
     def ports(self) -> dict[str, Port]:
         # The faces of the plate the 2D art draws: 0.07 cm thick in the 0.72 cm of the pic od iris (kind=stop).
         return _through_ports(self.outer_diameter * 0.07 / 0.72, self.outer_diameter)

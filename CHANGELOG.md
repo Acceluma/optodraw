@@ -24,6 +24,10 @@ All notable changes to Optodraw are documented here.
   ring, its dark film between two windows.
 - `Laser` draws in 3D as a Ø11 mm diode module (CPS532 class) in an SM1 adapter and a ring holder on a post, its
   window at the output port and its cable bending down behind it. On a stage the drawn head stays.
+- `Photodiode` draws in 3D as a biased detector housing (DET10A2 class) on a post: the SM1 boss, the detector can
+  behind its window at the input port, the BNC and the battery cap on top. On a stage the drawn head stays.
+- `Iris` up to 25 mm draws in 3D as an ID25-class iris on its post, with its lever; the drawn blades close to the
+  part's aperture. `Pinhole` and `ApertureStop` keep their drawn holders.
 
 ## [0.11.0b2] (2026-12-04, a beta: `pip install --pre optodraw`)
 

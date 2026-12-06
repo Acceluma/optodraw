@@ -222,6 +222,6 @@ def test_a_shape_measured_many_times_builds_its_faces_once_per_node(monkeypatch)
     monkeypatch.setattr(vector3d_solids, "local_faces", lambda geo, part="": built.append(1) or real(geo, part))
     shape = build_component("Iris").geometry_3d()
     boxes = [tree_box(shape, trs((3.0 * k, 0.0, 1.0), (0.0, 0.1 * k, 0.0)), "iris") for k in range(40)]
-    assert len(built) <= sum(1 for geo, _ in nodes(shape, np.eye(4)) if geo.get("shape") != "group")
+    assert len(built) <= sum(1 for _ in nodes(shape, np.eye(4)))
     faces = box_union(three_box(real(geo, "iris"), m) for geo, m in nodes(shape, trs((21.0, 0.0, 1.0), (0.0, 0.7, 0.0))))
     assert np.allclose(boxes[7][0], faces[0]) and np.allclose(boxes[7][1], faces[1])

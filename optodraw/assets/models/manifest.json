@@ -4032,6 +4032,71 @@
     "lod": 640
    }
   },
+  "iris_post": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      3.3,
+      0.0,
+      21.5
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      3.3,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -0.0,
+    -21.85,
+    0.0,
+    6.6,
+    21.85,
+    51.7
+   ],
+   "bytes": 312400,
+   "cls": "ID25-class",
+   "glb": "iris_post.glb",
+   "lod": "iris_post.lod.glb",
+   "looks": [
+    "anodized_black",
+    "steel"
+   ],
+   "sources": [
+    "id25",
+    "id25-details",
+    "m4-minor",
+    "post-top-depth"
+   ],
+   "title": "Iris on its post, 25 mm widest opening",
+   "triangles": {
+    "glb": 9760,
+    "lod": 416
+   }
+  },
   "iris_sm1d12d": {
    "anchors": {
     "optic": {
@@ -4569,6 +4634,77 @@
    "triangles": {
     "glb": 3664,
     "lod": 1216
+   }
+  },
+  "photodiode_housing": {
+   "anchors": {
+    "optic": {
+     "origin": [
+      0.0,
+      0.0,
+      25.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "post_top": {
+     "origin": [
+      10.7,
+      0.0,
+      0.0
+     ],
+     "x": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "z": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "bounds": [
+    -2.2,
+    -24.9,
+    -0.0,
+    20.3,
+    24.9,
+    70.9
+   ],
+   "bytes": 287884,
+   "cls": "DET10A2-class",
+   "glb": "photodiode_housing.glb",
+   "lod": "photodiode_housing.lod.glb",
+   "looks": [
+    "anodized_black",
+    "glass",
+    "plastic_black",
+    "steel"
+   ],
+   "sources": [
+    "det10a2",
+    "det10a2-details",
+    "to5-can",
+    "bnc-jack",
+    "sm1-thread",
+    "sm05-minor",
+    "m4-minor",
+    "bore-clearance"
+   ],
+   "title": "Photodiode housing, biased, Si",
+   "triangles": {
+    "glb": 7628,
+    "lod": 1404
    }
   },
   "post_tr_0p5in": {

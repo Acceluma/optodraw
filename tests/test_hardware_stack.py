@@ -16,6 +16,8 @@ def test_each_optic_takes_the_smallest_mount_that_holds_it():
     assert mount_for("cube", 5.0) == "cage_cube_16mm"      # 12.7 mm: the 20 mm cube of the 16 mm cage
     assert mount_for("rotation", 10.0) == "rotation_mount_1in"
     assert mount_for("rotation", 12.0) is None             # 30.5 mm: past the 1 in rotation mount
+    assert mount_for("iris", 9.0) == "iris_post"           # a 22.9 mm opening: the 25 mm iris
+    assert mount_for("iris", 10.5) is None                 # 26.7 mm: past its widest opening
 
 
 def _part_alone(part):
@@ -36,7 +38,9 @@ REPLICAS = [("PBS", {}, "cage_cube_30mm", "glass_cube_1in"),
             *[(name, {}, "rotation_mount_1in", "glass_waveplate_1in")
               for name in ("WavePlate", "HalfWavePlate", "QuarterWavePlate")],
             *[(name, {}, "rotation_mount_1in", "glass_polarizer_1in") for name in ("Polarizer", "Analyzer")],
-            ("Laser", {}, "laser_module", None)]
+            ("Laser", {}, "laser_module", None), ("Photodiode", {}, "photodiode_housing", None),
+            ("Iris", {}, "iris_post", None)]
+WINDOW = {"Laser": "out", "Photodiode": "in"}          # the port a source's or a detector's window sits on
 
 
 @pytest.mark.parametrize("name, kwargs, mount, glass", REPLICAS)
@@ -46,7 +50,7 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
 
     part = getattr(optodraw, name)(center=(0, 0), **kwargs)
     item, beam = _part_alone(part)
-    at = part.ports()["out"].center.x if name == "Laser" else 0.0         # a laser's window: its output port
+    at = part.ports()[WINDOW[name]].center.x if name in WINDOW else 0.0
     models = [geo["model"] for geo in item["stack"]]
     assert models[:2 if glass else 1] == [mount, glass][:2 if glass else 1], models
     assert any(m.startswith("post_tr_") for m in models), models
@@ -57,7 +61,8 @@ def test_every_replica_part_stands_in_its_catalogue_mount_at_the_beam(name, kwar
         seated = item["stack"][1]
         held = Placement(seated["model"], tuple(seated["position"]), tuple(seated["rotation"]))
         assert world_anchor(held, "optic") == pytest.approx((at, beam, 0.0), abs=1e-6)
-    assert not item["geometry"].get("children"), item["geometry"]                         # no drawn look left
+    drawn = item["geometry"].get("children") or []                  # no drawn look left but an iris's own blades
+    assert all(child.get("role") == "blades" for child in drawn), item["geometry"]
     if glass and glass.startswith("glass_cube_"):     # the coating on the diagonal x = y (CAD) that turns +x to +y
         import numpy as np
 
@@ -382,3 +387,17 @@ def test_every_rise_in_the_catalogue_range_stands_in_a_holder(standard):
         parts = post_stack((0.0, rise / 2.54, 0.0), 0.0, 0.0, standard)
         assert any(p.model.startswith("holder_ph_") for p in parts), (rise, [p.model for p in parts])
         assert all(p.scale == (1.0, 1.0, 1.0) for p in parts), (rise, parts)
+
+
+def test_a_pinhole_and_an_aperture_stop_keep_their_drawn_holders():
+    import optodraw
+
+    for name in ("Pinhole", "ApertureStop"):                # kin of the iris, but a plate in a holder, not an iris
+        assert getattr(optodraw, name)(center=(0, 0)).hardware() is None, name
+
+
+def test_an_iris_on_its_cad_ring_closes_its_blades_to_its_opening():
+    from optodraw import Iris
+
+    blades = Iris(center=(0, 0), aperture_diameter=3.0).geometry_3d()["children"][0]
+    assert blades["role"] == "blades" and min(p[0] for p in blades["points"]) == pytest.approx(1.5)

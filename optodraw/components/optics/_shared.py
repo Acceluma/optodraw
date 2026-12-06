@@ -138,15 +138,16 @@ def _rim_along_x(radius: float, tube: float, material: dict[str, Any], **extra: 
     return ring
 
 
-def _replica_mount(part: Any, kind: str) -> str | None:
+def _replica_mount(part: Any, kind: str, size: float | None = None) -> str | None:
     """The catalogue CAD mount the 3D view draws round this optic (``optodraw.hardware``), or None: on a stage, or
-    larger than every mount class, the optic keeps its drawn mount."""
+    larger than every mount class, the optic keeps its drawn mount. ``size``: the part's size in view units, if not
+    its aperture."""
 
     if getattr(part, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
         return None
     from optodraw.hardware.stack import mount_for
 
-    return mount_for(kind, float(part.aperture))
+    return mount_for(kind, float(part.aperture if size is None else size))
 
 
 def _replica_glass(part: Any, kind: str, form: str = "flat", focal: float | None = None) -> str | None:

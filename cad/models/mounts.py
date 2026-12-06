@@ -1,5 +1,6 @@
 """Optic mounts: KM-class kinematic mirror mounts, LMR-class lens mounts, CCM-class cage cubes for beam splitter
-cubes, an RSP1-class rotation mount with the wave plate and the polarizer it holds, an SM1 lens tube and an SM1 iris.
+cubes, an RSP1-class rotation mount with the wave plate and the polarizer it holds, an SM1 lens tube, an SM1 iris and
+an ID25-class iris on its own post.
 
 The frame of every mount: the beam runs along +x, z is up, the mount's bottom is on z = 0, and the optic sits on
 the x axis lifted to its centre height. Anchor ``optic`` is the optic's centre on the front face; ``post_top`` is
@@ -82,6 +83,9 @@ RSP1_LOCK, RSP1_LOCK_LEN, RSP1_LOCK_BACK = 4.0, 3.0, 2.0            # src: rsp1-
 WPH_OD, WPH_LENGTH, WPH_BODY, WPH_RING_ID, WPH_LIP = 30.5, 12.7, 9.7, 22.9, 23.2   # src: wph10m
 WPH_PLATE, WPH_PLATE_T, WPH_SEAT = 25.4, 2.5, 1.2                   # src: wph10m-plate
 POL_DIA, POL_T, FILM_T, FILM_INSET = 25.4, 3.3, 0.1, 0.3            # src: lpvise100
+ID25_OD, ID25_T, ID25_OPEN, ID25_C, ID25_LEVER_TOP = 43.7, 6.6, 25.0, 21.5, 30.2   # src: id25
+ID25_PLATE, ID25_STEP, ID25_HOLE_R, ID25_HOLES = 35.0, 0.5, 14.4, 12             # src: id25-details
+ID25_HOLE, ID25_HOLE_DEPTH, ID25_PIN = 1.5, 0.8, 2.3                              # src: id25-details
 
 def _outline(y0: float, y1: float, z1: float, ears, ear_r: float, arms: float = 0.0, light: bool = False):
     """A plate's outline in the y-z plane, to extrude along +x: the body (y0..y1, 0..z1) with rounded corners, or,
@@ -386,6 +390,39 @@ def polarizer():
                        label="polarizer")
 
 
+def iris_on_post(light=False):
+    """An ID25-class iris on its own post, its front face on x = 0: the ring round the widest opening, its front plate
+    stepped in with the heads of its screws on a circle, flat at the bottom where the post screws in; the lever pin
+    out of its top. The part draws its own blades, closed down to its opening. The light twin keeps the ring and the
+    pin."""
+
+    ring = _along_x(bd.Cylinder(ID25_OD / 2, ID25_T, align=_BASE), 0.0, 0.0, ID25_C)
+    cutters = [_along_x(_hole(ID25_OPEN, ID25_T, light), 0.0, 0.0, ID25_C),
+               bd.Box(2 * ID25_OD, 2 * ID25_OD, ID25_OD, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))]
+    if not light:
+        cutters.append(_along_x(bd.Cylinder(ID25_PLATE / 2, ID25_STEP, align=_BASE), 0.0, 0.0, ID25_C))
+        cutters += [_along_x(bd.Cylinder(ID25_HOLE / 2, ID25_HOLE_DEPTH, align=_BASE), ID25_STEP,
+                             ID25_HOLE_R * math.sin(2 * math.pi * k / ID25_HOLES),
+                             ID25_C + ID25_HOLE_R * math.cos(2 * math.pi * k / ID25_HOLES)) for k in range(ID25_HOLES)]
+        cutters.append(bd.Pos(ID25_T / 2, 0, 0) * bd.Cylinder(M4_MINOR / 2, TAP_DEPTH, align=_BASE))
+    ring = ring.cut(*cutters)
+    ring.label = "ring"
+    rim = ID25_C + ID25_OD / 2 - ID25_PIN                # the pin starts inside the rim
+    lever = bd.Pos(ID25_T / 2, 0, rim) * bd.Cylinder(ID25_PIN / 2, ID25_C + ID25_LEVER_TOP - rim, align=_BASE)
+    lever.label = "lever"
+    return bd.Compound(children=[look(ring, "anodized_black"), look(lever, "steel")], label="iris")
+
+
+@model
+def iris_post():
+    return iris_on_post()
+
+
+@model
+def iris_post_light():
+    return iris_on_post(light=True)
+
+
 @model
 def rotation_mount_1in():
     return rotation_mount()
@@ -541,6 +578,9 @@ MODELS = {
     "glass_polarizer_1in": Spec(model=glass_polarizer_1in, title="Linear polarizer, Ø25.4 mm", cls="LPVISE100-class",
                                 anchors={"optic": Frame((0.0, 0.0, 0.0))},
                                 sources=["lpvise100", "rsp1-bore", "sm1-minor", "sm-retaining-ring"]),
+    "iris_post": _mount(iris_post, "Iris on its post, 25 mm widest opening", "ID25-class", ID25_C, ID25_T / 2,
+                        ["id25", "id25-details", "m4-minor", "post-top-depth"], optic_x=ID25_T / 2,
+                        light=iris_post_light),
     "cage_cube_16mm": _mount(cage_cube_16mm, "Cage cube for a 20 mm beam splitter cube, 16 mm cage", "CCM5-class",
                              CCM5_C, 0.0, ["ccm5", "cube-20mm", "sm05-minor", *CAGE_CUBE],
                              light=cage_cube_16mm_light, fine=cage_mesh),

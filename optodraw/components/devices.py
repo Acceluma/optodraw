@@ -436,6 +436,14 @@ class Photodiode(Component):
                           width=self.box_size * 0.1, kind="electrical") for name in ("e1", "e2")},
         }
 
+    def hardware(self) -> dict[str, Any] | None:
+        """The CAD detector the 3D view draws on a post: a biased photodiode housing, its active area at the input
+        port. None on a stage: the drawn can stays."""
+
+        if getattr(self, "base_mount", "post") in ("stage", "xyz_stage", "rotation_stage"):
+            return None
+        return {"mount": "photodiode_housing", "optic": [self.ports()["in"].center.x, 0.0, 0.0]}
+
     def geometry_2d(self) -> dict[str, Any]:
         """TO-can photodiode: metal can + windowed active area (front −x) + leads (back)."""
 
@@ -458,6 +466,9 @@ class Photodiode(Component):
         """A mounted photodiode, as it stands on a bench: the TO-can's window and chip in the front of a black
         housing (axis along x, the light from -x), an SMA connector at the back, and a fixed lens mount with
         a boss for the post. A bare TO-can with its leads in the air is not how a bench holds one."""
+
+        if self.hardware():
+            return {"shape": "group", "children": []}
 
         b = self.box_size
         housing = {"color": "#23282e", "metalness": 0.42, "roughness": 0.55, "preset": "aluminum"}

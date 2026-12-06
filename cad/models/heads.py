@@ -1,7 +1,8 @@
-"""Light sources on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring.
+"""Sources and detectors on posts: a CPS-class diode laser module in its SM1 adapter, held in an LMR1-class ring, and
+a DET-class photodiode housing.
 
-The frame: the beam leaves along +x, z is up, the holder's bottom is on z = 0. Anchor ``optic`` is the centre of the
-output window; ``post_top`` is the tapped hole a post screws into.
+The frame: the beam runs along +x, z is up, the bottom is on z = 0. Anchor ``optic`` is the centre of the laser's
+output window or of the detector's active area; ``post_top`` is the tapped hole a post screws into.
 """
 
 import build123d as bd
@@ -10,8 +11,8 @@ from cad import model
 from _common import Frame, Spec
 from _details import along_x as _along_x, socket_screw
 from _looks import look
-from mounts import BORE_CLEARANCE, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, SM1_MAJOR, \
-    SM1_MINOR, _hole, _teardrop, lens_ring
+from mounts import BORE_CLEARANCE, LMR1_C, LMR1_CA, LMR1_FLAT, LMR1_LIP, LMR1_OD, LMR1_T, LMR1_TAP, M4_MINOR, \
+    SM05_MINOR, SM1_MAJOR, SM1_MINOR, _hole, _teardrop, lens_ring
 
 _BASE = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
 
@@ -21,6 +22,11 @@ CPS_RELIEF_OD, CPS_RELIEF_LEN, CPS_CABLE_OD, CPS_CABLE_RUN, CPS_BEND = 5.0, 8.0,
 AD11F_BODY_OD, AD11F_LENGTH, AD11F_BODY = 17.8, 15.0, 9.9                         # src: ad11f
 AD11F_SPANNER, AD11F_SPANNER_SPAN, AD11F_SCREW_AT = 1.2, 20.3, (2.8, 6.9)          # src: ad11f
 AD11F_SPANNER_DEPTH, AD11F_SCREW = 1.0, 3.0                                        # src: ad11f-details
+DET_W, DET_H, DET_D, DET_C, DET_BOSS, DET_TAP_X, DET_TAP_DEPTH = 49.8, 59.3, 20.3, 25.0, 2.2, 10.7, 6.0   # src: det10a2
+DET_ACTIVE, DET_BNC_TOP = 1.0, 70.9                                               # src: det10a2
+DET_CORNER, DET_BNC_Y, DET_CAP_Y, DET_CAP, DET_CAP_TOP = 4.0, 7.3, -8.4, 14.0, 67.0     # src: det10a2-details
+DET_CAN, DET_CAN_T, DET_WINDOW = 8.1, 0.5, 3.0                                    # src: to5-can
+BNC_BARREL, BNC_BORE, BNC_NUT, BNC_NUT_T, BNC_STUD = 9.6, 6.0, 12.0, 2.0, 1.5      # src: bnc-jack
 
 
 def _rod(dia: float, x0: float, x1: float):
@@ -94,6 +100,43 @@ def cps_module(light=False):
                        label="laser")
 
 
+def det_housing(light=False):
+    """A DET-class photodiode housing, its front face on x = 0: the box with rounded edges, the SM1 boss on its
+    front with the SM05 bore, the detector can at the bottom of the bore (its window, the active area flush with the
+    housing's front), the BNC output and the battery cap on top, the post tap underneath. The light twin leaves out
+    the tap and the BNC's bore and studs."""
+
+    body = bd.fillet(bd.Box(DET_D, DET_W, DET_H, align=(bd.Align.MIN, bd.Align.CENTER, bd.Align.MIN))
+                     .edges().filter_by(bd.Axis.X), DET_CORNER)
+    body += _along_x(bd.Cylinder(SM1_MAJOR / 2, DET_BOSS, align=_BASE), -DET_BOSS, 0.0, DET_C)
+    body -= _along_x(_hole(SM05_MINOR, DET_BOSS, light), -DET_BOSS, 0.0, DET_C)
+    body -= _along_x(bd.Cylinder((DET_CAN + BORE_CLEARANCE) / 2, DET_CAN_T, align=_BASE), 0.0, 0.0, DET_C)
+    if not light:
+        body -= bd.Pos(DET_TAP_X, 0, 0) * bd.Cylinder(M4_MINOR / 2, DET_TAP_DEPTH, align=_BASE)
+    body.label = "housing"
+    can = _along_x(bd.Cylinder(DET_CAN / 2, DET_CAN_T, align=_BASE) - bd.Cylinder(DET_WINDOW / 2, DET_CAN_T,
+                                                                               align=_BASE), 0.0, 0.0, DET_C)
+    can.label = "can"
+    window = _along_x(bd.Cylinder(DET_WINDOW / 2, DET_CAN_T / 2, align=_BASE), 0.0, 0.0, DET_C)
+    window.label = "window"
+    active = bd.Pos(DET_CAN_T * 0.75, 0, DET_C) * bd.Box(DET_CAN_T / 5, DET_ACTIVE, DET_ACTIVE)
+    active.label = "active_area"
+    mid = DET_D / 2
+    nut = bd.Pos(mid, DET_BNC_Y, DET_H) * bd.extrude(bd.RegularPolygon(BNC_NUT / 3 ** 0.5, 6), amount=BNC_NUT_T)
+    bnc = nut + bd.Pos(mid, DET_BNC_Y, DET_H) * bd.Cylinder(BNC_BARREL / 2, DET_BNC_TOP - DET_H, align=_BASE)
+    if not light:
+        bnc -= bd.Pos(mid, DET_BNC_Y, DET_BNC_TOP - BNC_BARREL) * bd.Cylinder(BNC_BORE / 2, BNC_BARREL, align=_BASE)
+        for side in (-1, 1):                            # the bayonet studs, one each side
+            bnc += bd.Pos(mid, DET_BNC_Y + side * BNC_BARREL / 2, DET_BNC_TOP - 2 * BNC_STUD) * bd.Rot(90, 0, 0) \
+                * bd.Cylinder(BNC_STUD / 2, BNC_STUD * 2)
+    bnc.label = "bnc"
+    cap = bd.Pos(mid, DET_CAP_Y, DET_H) * bd.Cylinder(DET_CAP / 2, DET_CAP_TOP - DET_H, align=_BASE)
+    cap.label = "battery_cap"
+    return bd.Compound(children=[look(body, "anodized_black"), look(can, "steel"), look(window, "glass"),
+                                 look(active, "plastic_black"), look(bnc, "steel"), look(cap, "steel")],
+                       label="detector")
+
+
 @model
 def laser_module():
     return cps_module()
@@ -104,6 +147,16 @@ def laser_module_light():
     return cps_module(light=True)
 
 
+@model
+def photodiode_housing():
+    return det_housing()
+
+
+@model
+def photodiode_housing_light():
+    return det_housing(light=True)
+
+
 MODELS = {
     "laser_module": Spec(model=laser_module, title="Diode laser module, Ø11 mm, in a ring holder",
                          cls="CPS532-class", anchors={"optic": Frame((0.0, 0.0, LMR1_C)),
@@ -111,6 +164,11 @@ MODELS = {
                          sources=["cps532", "cps532-details", "cps532-cable", "ad11f", "ad11f-details", "lmr1-body",
                                   "lmr1-bore", "lmr1-tap", "lmr1-flat", "sm1-thread", "sm1-minor", "bore-clearance"],
                          light=laser_module_light, fine={"angle": 10}),
+    "photodiode_housing": Spec(model=photodiode_housing, title="Photodiode housing, biased, Si", cls="DET10A2-class",
+                               anchors={"optic": Frame((0.0, 0.0, DET_C)), "post_top": Frame((DET_TAP_X, 0.0, 0.0))},
+                               sources=["det10a2", "det10a2-details", "to5-can", "bnc-jack", "sm1-thread", "sm05-minor",
+                                        "m4-minor", "bore-clearance"],
+                               light=photodiode_housing_light),
 }
 
 
