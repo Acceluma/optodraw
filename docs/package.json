@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare:fonts": "node scripts/prepare-fonts.mjs",
-    "prepare:data": "${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/run_examples.py && ${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/site_data.py && ${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/build_wheel.py",
+    "prepare:data": "${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/run_examples.py && ${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/site_data.py && ${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/part_views.py && ${OPTODRAW_PYTHON:-../.venv/bin/python} scripts/build_wheel.py",
     "prepare:content": "node scripts/prepare-content.mjs",
     "dev": "npm run prepare:data && npm run prepare:content && ASTRO_TELEMETRY_DISABLED=1 astro dev --host 127.0.0.1",
     "build": "npm run prepare:data && npm run prepare:content && ASTRO_TELEMETRY_DISABLED=1 astro build",

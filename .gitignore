@@ -50,6 +50,7 @@ docs/.astro/
 docs/public/fonts/
 docs/public/wheels/
 docs/public/examples/
+docs/public/parts/
 docs/public/py/
 docs/src/data/
 docs/src/content/docs/

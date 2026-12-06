@@ -1,10 +1,15 @@
 ---
 // Every part, from the registry (scripts/site_data.py). With scripts off, the whole table shows (rule D8);
-// with scripts on, a search box and platform buttons filter it.
+// with scripts on, a search box and platform buttons filter it. Each row shows the part in 1D, 2D and 3D
+// (scripts/part_views.py); a view the part does not have stays an empty box.
 import data from '../data/site-data.json';
+import shown from '../data/part-views.json';
 const parts = (data as any).parts as { name: string; platform: string; category: string; description: string }[];
 const platforms = [...new Set(parts.map((p) => p.platform))];
 const kind = (c: string) => c.replace(/_/g, ' ').replace(/^./, (m) => m.toUpperCase());
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const views = shown as Record<string, string[]>;
+const picture = (name: string, view: string) => base + (view === '3d' ? `/parts-3d/${name}.webp` : `/parts/${name}-${view}.svg`);
 ---
 <div class="od-parts">
   <div class="od-parts-tools" hidden>
@@ -12,11 +17,15 @@ const kind = (c: string) => c.replace(/_/g, ' ').replace(/^./, (m) => m.toUpperC
     {platforms.map((p) => <button type="button" data-platform={p} aria-pressed="false">{p}</button>)}
   </div>
   <table>
-    <thead><tr><th>Part</th><th>Platform</th><th>Kind</th><th>What it is</th></tr></thead>
+    <thead><tr><th>Part</th><th>1D, 2D and 3D</th><th>Platform</th><th>Kind</th></tr></thead>
     <tbody>
       {parts.map((p) => (
         <tr data-platform={p.platform} data-text={(p.name + ' ' + p.category + ' ' + p.description).toLowerCase()}>
-          <td><code>{p.name}</code></td><td>{p.platform}</td><td>{kind(p.category)}</td><td>{p.description}</td>
+          <td><code>{p.name}</code><br /><span class="od-what">{p.description}</span></td>
+          <td class="od-views">{['1d', '2d', '3d'].map((v) => (views[p.name] ?? []).includes(v)
+            ? <img src={picture(p.name, v)} alt={`${p.name} in ${v.toUpperCase()}`} width="64" height="48" loading="lazy" decoding="async" />
+            : <span aria-hidden="true"></span>)}</td>
+          <td>{p.platform}</td><td>{kind(p.category)}</td>
         </tr>
       ))}
     </tbody>
@@ -47,5 +56,15 @@ const kind = (c: string) => c.replace(/_/g, ' ').replace(/^./, (m) => m.toUpperC
   .od-parts-tools button{padding:.35rem .7rem;border:1px solid var(--sl-color-gray-5);border-radius:6px;background:transparent;color:var(--sl-color-gray-2);cursor:pointer}
   .od-parts-tools button[aria-pressed='true']{border-color:var(--sl-color-accent);color:var(--sl-color-accent)}
   .od-parts table{display:block;max-width:100%;overflow-x:auto;font-size:.85rem}
-  .od-parts td:nth-child(2),.od-parts td:nth-child(3){white-space:nowrap}
+  .od-views{white-space:nowrap}
+  .od-what{font-size:.8rem;color:var(--sl-color-gray-3)}
+  .od-views img,.od-views span{display:inline-block;width:64px;height:48px;margin:0 4px 0 0;padding:2px;box-sizing:border-box;
+    object-fit:contain;vertical-align:middle;background:#fff;border:1px solid var(--sl-color-gray-5);border-radius:4px}
+  @media (max-width: 40rem) {   /* a phone: each part as a block, its pictures under its name */
+    .od-parts thead{display:none}
+    .od-parts tr{display:block;padding:.6rem 0;border-bottom:1px solid var(--sl-color-gray-5)}
+    .od-parts tr[hidden]{display:none}
+    .od-parts td{display:block;padding:.15rem 0;border:0}
+    .od-parts td:nth-child(3),.od-parts td:nth-child(4){display:inline-block;margin-right:.75rem;font-size:.8rem;color:var(--sl-color-gray-3)}
+  }
 </style>

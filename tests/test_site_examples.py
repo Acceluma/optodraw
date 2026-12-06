@@ -54,3 +54,15 @@ def test_a_cell_that_ends_in_png_bytes_shows_a_picture(tmp_path):
     cells = _script("run_examples").run(tmp_path / "examples", tmp_path / "public", tmp_path / "cells.json")
     assert cells["demo/01-image"]["output"] == "/examples/demo/01-image.png"
     assert (tmp_path / "public" / "demo" / "01-image.png").read_bytes() == png
+
+
+def test_the_parts_page_shows_a_part_in_1d_2d_and_3d_and_a_note_in_2d_only(tmp_path):
+    views = _script("part_views")
+    assert views.draw("Mirror", tmp_path) == ["1d", "2d", "3d"]          # 3D: the picture git keeps
+    assert views.draw("Callout", tmp_path) == ["2d"]                     # a note has no symbol and no solid
+    assert (tmp_path / "Mirror-1d.svg").stat().st_size > 300 and (tmp_path / "Mirror-2d.svg").stat().st_size > 300
+    from optodraw.registry import component_registry
+
+    solid = {path.stem for path in (DOCS / "public" / "parts-3d").glob("*.webp")}
+    flat = {name for name, spec in component_registry().items() if spec.creatable and spec.category != "annotation"}
+    assert flat - solid == {"Beam", "Route", "Grid", "Ground", "SignalArrow", "GDSModel", "CustomModel"}   # a new part: --3d

@@ -46,7 +46,7 @@ def collect() -> dict:
         ({"name": name, "platform": PLATFORMS.get(spec.platform, spec.platform), "category": spec.category,
           "description": spec.description.strip().rstrip(".")}
          for name, spec in registry.items() if spec.creatable),
-        key=lambda p: (p["platform"], p["category"], p["name"]))
+        key=lambda p: (list(PLATFORMS.values()).index(p["platform"]), p["category"], p["name"]))   # bench, chip, both
     by_platform = Counter(p["platform"] for p in parts)
     by_category = Counter(p["category"] for p in parts)
     cells = json.loads((DOCS / "src" / "data" / "cells.json").read_text()) if (DOCS / "src" / "data" / "cells.json").exists() else {}
