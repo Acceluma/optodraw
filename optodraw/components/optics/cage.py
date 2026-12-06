@@ -457,6 +457,12 @@ class CageWavePlate(WavePlate):
         super().__init__(center=center, angle=angle, aperture=2 * size.glass_half, thickness=0.7,
                          retardance=WAVE_PLATES[plate], fast_axis_angle=fast_axis_angle, **kwargs)
 
+    def hardware(self) -> None:
+        """The plate sits in its own drawn cage plate, held by the cage rods: the 3D view puts no post mount round
+        it."""
+
+        return None
+
     def geometry_3d(self) -> dict[str, Any]:
         z = cage_size(self.cage)
         h, t = z.cube_half * 0.95, z.wall * 3.2               # the plate: a cube's face across, half an inch thick

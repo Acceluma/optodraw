@@ -416,7 +416,8 @@ def test_kin_of_a_replica_part_keeps_its_drawn_look():
 
     for name in ("Pinhole", "ApertureStop"):                # kin of the iris, but a plate in a holder, not an iris
         assert getattr(optodraw, name)(center=(0, 0)).hardware() is None, name
-    for name in ("EMCCD", "SPADArray"):                     # cameras, but a cooled one and an array, not compact ones
+    # cameras, but a cooled one and an array, not compact ones; a wave plate, but in a cage plate, not on a post
+    for name in ("EMCCD", "SPADArray", "CageWavePlate"):
         part = getattr(optodraw, name)(center=(0, 0))
         assert part.hardware() is None and part.geometry_3d()["children"], name
 
