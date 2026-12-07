@@ -633,7 +633,9 @@ function applyPayload(payload) {
   if (payload.svg !== undefined) canvas.setSvg(payload.svg);
   applySceneStyle(currentSpec);
   if (payload.workspace) {
+    const switched = els.wsName.textContent && els.wsName.textContent !== payload.workspace;
     setWorkspace(payload.workspace); els.wsName.textContent = payload.workspace;
+    if (switched) canvas.setAnimPayloads(null);
     const was = unsavedLine;
     unsavedLine = payload.unsaved ? `Not saved: ${payload.unsaved}` : "";   // it stays until an answer saves
     if (unsavedLine) setStatus(unsavedLine, true);
@@ -731,24 +733,41 @@ window.addEventListener("optodraw:query-wavelength", (event) => {
   if (event.detail) event.detail.wavelength = activeWavelength;
 });
 
+const MAX_HISTORY = 100;
+
 function pushHistory(spec) {
   history.splice(historyIndex + 1); // drop redo tail
   history.push(clone(spec));
+  if (history.length > MAX_HISTORY) history.shift();
   historyIndex = history.length - 1;
   updateButtons();
 }
 
 async function undo() {
   if (historyIndex <= 0) return;
+  const previous = historyIndex;
   historyIndex -= 1;
-  await withStatus("Undo", async () => applyPayload(await api.setScene(history[historyIndex])));
+  try {
+    await withStatus("Undo", async () => applyPayload(await api.setScene(history[historyIndex])));
+  } catch (err) {
+    historyIndex = previous;
+    updateButtons();
+    throw err;
+  }
   syncSelection();
 }
 
 async function redo() {
   if (historyIndex >= history.length - 1) return;
+  const previous = historyIndex;
   historyIndex += 1;
-  await withStatus("Redo", async () => applyPayload(await api.setScene(history[historyIndex])));
+  try {
+    await withStatus("Redo", async () => applyPayload(await api.setScene(history[historyIndex])));
+  } catch (err) {
+    historyIndex = previous;
+    updateButtons();
+    throw err;
+  }
   syncSelection();
 }
 
@@ -2035,7 +2054,7 @@ document.getElementById("route-ref-toggle").addEventListener("click", async () =
     const lines = [];
     for (const c of allEntries(currentSpec?.components)) {     // a text link can name a part inside a group
       const names = (ports[c.id] || []).map((p) => p.name);
-      if (names.length) lines.push(`<div class="rp-comp">${c.id}</div>${names.map((n) => `&nbsp;&nbsp;.${n}`).join("")}`);
+      if (names.length) lines.push(`<div class="rp-comp">${escHtml(c.id)}</div>${names.map((n) => `&nbsp;&nbsp;.${escHtml(n)}`).join("")}`);
     }
     routeRefEl.innerHTML = lines.join("") || "(no ports in scene)";
   } catch (_) { routeRefEl.innerHTML = "(failed to load ports)"; }

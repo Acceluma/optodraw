@@ -176,8 +176,11 @@ def export_part(name: str, definition_hash: str | None = None):
         with tempfile.TemporaryDirectory() as temporary:
             path = save_part(definition, Path(temporary) / "part.odpart")
             data = path.read_bytes()
-        filename = definition.name.split("/", 1)[1] + ".odpart"
+        raw_name = definition.name.split("/", 1)[1]
+        stem = re.sub(r"[^A-Za-z0-9 ._-]", "_", raw_name).strip() or "part"
+        disposition = (f'attachment; filename="{stem}.odpart"; '
+                       f"filename*=UTF-8''{quote(raw_name, safe='')}.odpart")
         return Response(data, media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+                        headers={"Content-Disposition": disposition})
     except (KeyError, ValueError, OSError) as error:
         raise _error(error) from error

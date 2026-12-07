@@ -549,18 +549,9 @@ class EdgeCoupler(ChipComponent):
         )
 
     def _draw_variant(self) -> EdgeCoupler:
-        if self.render_physical:
-            return self
-        return EdgeCoupler(
-            taper_length=self._draw("taper_length", self.taper_length),
-            cladding_length=self._draw("cladding_length", self.cladding_length),
-            tip_width=self.tip_width,
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            cladding_width=self._draw("cladding_width", self.cladding_width),
-            fiber_mode_diameter=self.fiber_mode_diameter,
-            with_fiber=self.with_fiber,
-            fiber_length=self.fiber_length,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("taper_length", "cladding_length", "waveguide_width", "cladding_width"),
+            kept=("tip_width", "fiber_mode_diameter", "with_fiber", "fiber_length"),
         )
 
     @property

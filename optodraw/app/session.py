@@ -506,18 +506,21 @@ class EditorSession:
     def bind_workspace(self, store: Any, name: str) -> None:
         """Bind this session to a named workspace; future edits autosave to it."""
 
-        self._ws_store = store
-        self._ws_name = name
+        with self._lock:
+            self._ws_store = store
+            self._ws_name = name
 
     @property
     def workspace(self) -> str | None:
-        return self._ws_name
+        with self._lock:
+            return self._ws_name
 
     @property
     def unsaved(self) -> str | None:
         """Why the last autosave did not save, or None: a page that loads again shows it before the next edit."""
 
-        return self._unsaved
+        with self._lock:
+            return self._unsaved
 
     def autosave(self) -> str | None:
         """Persist the current spec to the bound workspace (best-effort), and return why it did not: None when it saved
@@ -525,22 +528,22 @@ class EditorSession:
         again on the way back (:meth:`close_inset`). An open assembly whose edit is refused (:func:`_with_edit`), or
         leaves a page that does not load, writes nothing: the last good file stays (:meth:`_kept_page`)."""
 
-        if self._ws_store is not None and self._ws_name:
-            try:
-                with self._lock:
+        with self._lock:
+            if self._ws_store is not None and self._ws_name:
+                try:
                     page = self._kept_page("the page is not saved")     # with an open assembly, only a page that loads
-                self._ws_store.save(self._ws_name, page)
-            except Exception as error:
-                # Editing continues either way — but silence here means a full
-                # disk or a read-only home eats the whole session without a
-                # word, so it goes to the server log the user is looking at.
-                logging.getLogger("optodraw").warning(
-                    "could not autosave workspace %r: %s", self._ws_name, error
-                )
-                self._unsaved = str(error)
-                return self._unsaved
-        self._unsaved = None
-        return None
+                    self._ws_store.save(self._ws_name, page)
+                except Exception as error:
+                    # Editing continues either way — but silence here means a full
+                    # disk or a read-only home eats the whole session without a
+                    # word, so it goes to the server log the user is looking at.
+                    logging.getLogger("optodraw").warning(
+                        "could not autosave workspace %r: %s", self._ws_name, error
+                    )
+                    self._unsaved = str(error)
+                    return self._unsaved
+            self._unsaved = None
+            return None
 
     # -- spec access -------------------------------------------------------- #
 

@@ -21,6 +21,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
@@ -282,6 +283,34 @@ def _svg_payload(session, svg: str | None = None) -> dict[str, Any]:
 
 _BOARDS = ("Breadboard", "Baseplate", "OpticalTable")        # a board on a table comes first: its holes are on top
 _POST_OFFSETS: dict[str, list[float] | None] = {}            # a part's spec without its place -> its post offset
+_POST_OFFSETS_LOCK = threading.Lock()
+
+
+async def _read_upload(request: Request, *, empty_detail: str, too_large_label: str = "upload") -> bytes:
+    """Stream an uploaded request body up to ``_MAX_UPLOAD_BYTES`` without buffering unbounded payloads."""
+
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > _MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"{too_large_label} too large ({size} bytes > {_MAX_UPLOAD_BYTES})",
+            )
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data:
+        raise HTTPException(status_code=400, detail=empty_detail)
+    return data
+
+
+def _attachment_header(name: str, ext: str) -> str:
+    """Build an RFC 6266 Content-Disposition header safe for Unicode titles and quotes."""
+
+    raw = str(name or "scene").strip() or "scene"
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", raw.replace(" ", "_")).strip("._") or "scene"
+    return f'attachment; filename="{stem}.{ext}"; filename*=UTF-8\'\'{quote(raw, safe="")}.{ext}'
 
 
 def _post_offsets(session, scene) -> dict[str, list[float]]:
@@ -293,22 +322,27 @@ def _post_offsets(session, scene) -> dict[str, list[float]]:
     from optodraw.schema import component_from_spec
 
     renderer = ThreeJsRenderer(scene)
-    if len(_POST_OFFSETS) > 4096:
-        _POST_OFFSETS.clear()
+    with _POST_OFFSETS_LOCK:
+        if len(_POST_OFFSETS) > 4096:
+            _POST_OFFSETS.clear()
     offsets = {}
     for entry in session.spec.get("components", []):
         if entry.get("type") in _BOARDS:
             continue
         key = json.dumps({k: v for k, v in entry.items() if k not in ("id", "center")}, sort_keys=True, default=str)
-        if key not in _POST_OFFSETS:
+        with _POST_OFFSETS_LOCK:
+            cached = _POST_OFFSETS.get(key, ...)
+        if cached is ...:
             try:
                 part = component_from_spec(copy.deepcopy({**entry, "center": [0.0, 0.0]}))
                 found = post_offset(part) if renderer._is_beam_plane_optic(part) else None
             except Exception:                   # a part that does not stand alone (anchored to another): no snap
                 found = None
-            _POST_OFFSETS[key] = None if found is None else list(found)
-        if _POST_OFFSETS[key] is not None:
-            offsets[entry["id"]] = _POST_OFFSETS[key]
+            cached = None if found is None else list(found)
+            with _POST_OFFSETS_LOCK:
+                _POST_OFFSETS[key] = cached
+        if cached is not None:
+            offsets[entry["id"]] = cached
     return offsets
 
 
@@ -668,11 +702,7 @@ async def keep_file(request: Request, filename: str = "file") -> dict[str, Any]:
     """Keep a picked file (raw bytes) in the files folder of the open workspace. The answer's ``path`` is what an
     inset record names: relative to the workspace."""
 
-    data = await request.body()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty file")
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"file too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    data = await _read_upload(request, empty_detail="empty file", too_large_label="file")
     return {"path": _store.workspaces.keep_file(_store.current, filename, data)}
 
 
@@ -1183,11 +1213,7 @@ def render_tikz(view: str = "2d") -> str:
 async def import_gds(request: Request, filename: str = "import.gds") -> dict[str, Any]:
     """Import a GDS layout (raw bytes) as a GDSModel component in the scene."""
 
-    data = await request.body()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty GDS upload")
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    data = await _read_upload(request, empty_detail="empty GDS upload")
     _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "import.gds"
     path = _UPLOAD_DIR / f"{secrets.token_hex(8)}_{safe}"
@@ -1218,11 +1244,7 @@ async def import_gds(request: Request, filename: str = "import.gds") -> dict[str
 async def import_model(request: Request, filename: str = "model.glb") -> dict[str, Any]:
     """Import a 3D model (GLB/GLTF/OBJ/STL) as a CustomModel component."""
 
-    data = await request.body()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty model upload")
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    data = await _read_upload(request, empty_detail="empty model upload")
     _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "model.glb"
     path = _UPLOAD_DIR / f"{secrets.token_hex(8)}_{safe}"
@@ -1255,11 +1277,7 @@ async def import_look(component_id: str, request: Request, filename: str = "mode
     def model_number(entry: dict[str, Any]) -> str:
         return as_item(entry["item"]).model_number if entry.get("item") else ""
 
-    data = await request.body()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty model upload")
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    data = await _read_upload(request, empty_detail="empty model upload")
     session = _session()
     entry = next((entry for entry in session.spec["components"] if entry.get("id") == component_id), None)
     if entry is None:
@@ -1413,6 +1431,7 @@ def gds_layers(component_id: str) -> dict[str, Any]:
 
 _XS_LOOKS = ("schematic", "slab", "sem", "top")
 _TOP_VIEWS: dict[tuple, Any] = {}  # the last top views, so a tilt change reuses their cuts
+_TOP_VIEWS_LOCK = threading.Lock()
 
 
 def _gds_layout_and_stack(node: Any) -> tuple[Any, Any]:
@@ -1597,11 +1616,15 @@ def _top_view(component_id: str, layout: Any, stack: Any, cut: tuple[float, floa
            json.dumps({str(k): v for k, v in stack.styles.items()}, sort_keys=True, default=str),
            json.dumps(stack.oxide, sort_keys=True), stack.passivation_material,
            tuple((r.spec, len(r.polygons)) for r in layout.layer_records), tuple(layout.bounds))
-    if key not in _TOP_VIEWS:
-        while len(_TOP_VIEWS) >= 4:
-            _TOP_VIEWS.pop(next(iter(_TOP_VIEWS)))
-        _TOP_VIEWS[key] = top_view(layout, stack, region, stage=str(stage))
-    return _TOP_VIEWS[key], region
+    with _TOP_VIEWS_LOCK:
+        cached = _TOP_VIEWS.get(key)
+    if cached is None:
+        cached = top_view(layout, stack, region, stage=str(stage))
+        with _TOP_VIEWS_LOCK:
+            while len(_TOP_VIEWS) >= 4:
+                _TOP_VIEWS.pop(next(iter(_TOP_VIEWS)))
+            _TOP_VIEWS[key] = cached
+    return cached, region
 
 
 def _turned_square(region: tuple[float, float, float, float], rotation: float) -> list[tuple[float, float]]:
@@ -1631,11 +1654,7 @@ async def attach_technology(component_id: str, request: Request, filename: str =
         parse_xsection_thickness,
     )
 
-    data = await request.body()
-    if not data:
-        raise HTTPException(status_code=400, detail="empty technology upload")
-    if len(data) > _MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"upload too large ({len(data)} bytes > {_MAX_UPLOAD_BYTES})")
+    data = await _read_upload(request, empty_detail="empty technology upload")
     _find_gds_node(component_id)  # 404 if the target isn't a GDSModel
     _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "tech.lyp"
@@ -1877,11 +1896,11 @@ def export_glb() -> Response:
         data = scene_to_glb(_session().scene())
     except Exception as error:
         raise HTTPException(status_code=400, detail=f"GLB export failed: {error}") from error
-    title = str(_session().spec.get("title", "scene")).replace(" ", "_")
+    title = str(_session().spec.get("title", "scene"))
     return Response(
         content=data,
         media_type="model/gltf-binary",
-        headers={"Content-Disposition": f'attachment; filename="{title}.glb"'},
+        headers={"Content-Disposition": _attachment_header(title, "glb")},
     )
 
 
@@ -1895,9 +1914,10 @@ def export_blender(glb: str = "scene.glb") -> str:
 
     from optodraw.blender import export_blender_script
 
-    out = Path(tempfile.gettempdir()) / "optodraw_scene.blender.py"
-    export_blender_script(out, source_glb=glb, camera_preset="free_space_table")
-    script = out.read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out = Path(tmpdir) / "optodraw_scene.blender.py"
+        export_blender_script(out, source_glb=glb, camera_preset="free_space_table")
+        script = out.read_text(encoding="utf-8")
     # rewrite the resolved absolute GLB path back to the bare filename for portability
     abs_glb = Path(glb).expanduser().resolve(strict=False).as_posix()
     return script.replace(repr(abs_glb), repr(glb))
@@ -1909,10 +1929,10 @@ def download_scene() -> JSONResponse:
         spec = _session().whole_spec()
     except ValueError as error:                     # an open assembly's edit that breaks a link outside: say why
         raise HTTPException(status_code=400, detail=str(error)) from error
-    title = str(spec.get("title", "scene")).replace(" ", "_")
+    title = str(spec.get("title", "scene"))
     return JSONResponse(
         content=spec,
-        headers={"Content-Disposition": f'attachment; filename="{title}.json"'},
+        headers={"Content-Disposition": _attachment_header(title, "json")},
     )
 
 
@@ -2062,22 +2082,28 @@ def _run_video_job(job: dict[str, Any], spec: dict[str, Any], options: dict[str,
     """The worker thread: the scene's own tour and settings (``metadata.animation``) through ``render_tour_video``."""
 
     def progress(done: int, total: int) -> None:
-        job["done"], job["total"] = done, total
+        with _VIDEO_LOCK:
+            job["done"], job["total"] = done, total
 
+    folder = job["folder"]
+    job_id = job["id"]
     try:
         from optodraw.schema import scene_from_spec
 
-        out = scene_from_spec(spec).render_tour_video(str(Path(job["folder"]) / "tour.mp4"), progress=progress, **options)
-        job["path"] = str(out)
-        job["done"] = job["total"] or job["done"]
-        job["state"] = "done"
+        out = scene_from_spec(spec).render_tour_video(str(Path(folder) / "tour.mp4"), progress=progress, **options)
+        with _VIDEO_LOCK:
+            job["path"] = str(out)
+            job["done"] = job["total"] or job["done"]
+            job["state"] = "done"
     except Exception as error:                                   # the editor shows the text; the job ends as failed
-        job["error"] = str(error) or type(error).__name__
-        job["state"] = "failed"
-        shutil.rmtree(job["folder"], ignore_errors=True)          # a failed job keeps its error text, not its folder
+        with _VIDEO_LOCK:
+            job["error"] = str(error) or type(error).__name__
+            job["state"] = "failed"
+        shutil.rmtree(folder, ignore_errors=True)                # a failed job keeps its error text, not its folder
     finally:
-        job["finished"] = time.monotonic()
-        timer = threading.Timer(_VIDEO_KEEP_S, _drop_video_job, args=(job["id"],))
+        with _VIDEO_LOCK:
+            job["finished"] = time.monotonic()
+        timer = threading.Timer(_VIDEO_KEEP_S, _drop_video_job, args=(job_id,))
         timer.daemon = True
         timer.start()
 
@@ -2110,10 +2136,11 @@ def _video_job(job_id: str) -> dict[str, Any]:
 
 
 def _video_state(job: dict[str, Any]) -> dict[str, Any]:
-    out = {key: job[key] for key in ("id", "state", "done", "total", "error")}
-    if job["state"] == "done":
-        out["url"] = f"/api/render/video/{job['id']}/file"
-        out["filename"] = Path(job["path"]).name
+    with _VIDEO_LOCK:
+        out = {key: job[key] for key in ("id", "state", "done", "total", "error")}
+        if job["state"] == "done":
+            out["url"] = f"/api/render/video/{job['id']}/file"
+            out["filename"] = Path(job["path"]).name
     return out
 
 

@@ -133,9 +133,17 @@ class Scene:
             anchors += list((more() if callable(more) else more) or ())
             return [a[0] if isinstance(a, (tuple, list)) and a else a for a in anchors]
 
-        self.root.children = [node for node in self.root.children
-                              if id(getattr(node, "owner", None)) not in gone
-                              and not any(id(end) in gone for end in ends(node))]
+        def _prune(group: Group) -> None:
+            group.children = [
+                node for node in group.children
+                if id(getattr(node, "owner", None)) not in gone
+                and not any(id(end) in gone for end in ends(node))
+            ]
+            for child in group.children:
+                if isinstance(child, Group):
+                    _prune(child)
+
+        _prune(self.root)
 
     def as_part(self, name: str, ports: dict[str, tuple[str, str]] | None = None) -> Assembly:
         """This scene as one part to place in another scene: see :class:`~optodraw.assembly.Assembly`. ``ports`` maps
@@ -497,15 +505,17 @@ class Scene:
 
     def render_interactive_html(self, filename: str | None = None, **kwargs) -> str:
         """Render an authoring-oriented Three.js page with component sidebar."""
+        from optodraw.core.view_layout import display_scene
         from optodraw.renderers.interactive_scene import export_interactive_html
 
-        return export_interactive_html(self, filename, **kwargs)
+        return export_interactive_html(display_scene(self, "3d"), filename, **kwargs)
 
     def render_tikz(self, filename: str | None = None, **kwargs) -> str:
         """Render the scene to TikZ/PGF for LaTeX."""
+        from optodraw.core.view_layout import display_scene
         from optodraw.renderers.tikz_renderer import TikzRenderer
 
-        renderer = TikzRenderer(self, **kwargs)
+        renderer = TikzRenderer(display_scene(self, "2d"), **kwargs)
         return renderer.render(filename)
 
     def render_gif(
@@ -532,9 +542,10 @@ class Scene:
         dwell : float
             Extra hold time (seconds) on the final frame.
         """
+        from optodraw.core.view_layout import display_scene
         from optodraw.renderers.gif_renderer import GifRenderer
 
-        GifRenderer(self).render(filename, fps=fps, mode=mode, dwell=dwell)
+        GifRenderer(display_scene(self, "2d")).render(filename, fps=fps, mode=mode, dwell=dwell)
 
     def timeline(self) -> "AnimationTimeline":
         """Return an :class:`~optodraw.animation.AnimationTimeline` for this scene.

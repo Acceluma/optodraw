@@ -230,6 +230,9 @@ class _Vendor:
         data.update({f"{name}_mm": value for name, value in self.sizes_changed.items()})
         return data
 
+    def to_dict(self) -> dict[str, Any]:
+        return self._vendor_dict(super().to_dict())
+
 
 # --------------------------------------------------------------------------------------------- 3D helpers
 
@@ -362,9 +365,6 @@ class CatalogLens(_Vendor, Lens):
         geo["children"] = holder + glass
         return geo
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 # --------------------------------------------------------------------------------------------- lens tubes
 
@@ -410,9 +410,6 @@ class CatalogLensTube(_Vendor, Component):
         boss = _post_boss(r, min(self.length * 0.5, 4.0, (s.get("housing") or s["length"]) * MM * 0.8), x=bx)
         return {"shape": "group", "children": axial(stack, -self.length / 2) + [boss], "post_at": [bx, -r * 1.12, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogAdapter(_Vendor, Component):
     """A thread adapter, coupler or small spacer (SM1A.., SM1T.., AD.., ERSCB.., S1TM12...) as its stack of rings.
@@ -451,9 +448,6 @@ class CatalogAdapter(_Vendor, Component):
         mat = STEEL if self.spec["stack"][0][1] < 8 else BLACK
         return {"shape": "group", "children": axial(self.spec["stack"], -self.length / 2, mat)}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 # --------------------------------------------------------------------------------------------- filters and plates
 
@@ -480,9 +474,6 @@ class CatalogFilter(_Vendor, Filter):
             _ring_along_x(s["clear"] * MM / 2, r, t, BLACK),
             {**_cylinder_along_x(s["clear"] * MM / 2 * 0.99, t * 0.6, tint), "role": "filter glass"},
             _post_boss(r, t)], "post_at": [0.0, -r * 1.12, 0.0]}
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 class CatalogNDFilter(_Vendor, NDFilter):
@@ -525,9 +516,6 @@ class CatalogNDFilter(_Vendor, NDFilter):
                      _post_boss(r, min(ln * 0.5, 3.0))]
         return {"shape": "group", "children": children, "post_at": [0.0, -r * 1.12, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogWavePlate(_Vendor, WavePlate):
     """A Thorlabs zero-order half- or quarter-wave plate in its mount (WPH05M / WPQ05M: Ø1/2" plate in a Ø1"
@@ -559,9 +547,6 @@ class CatalogWavePlate(_Vendor, WavePlate):
                      _post_boss(r, min(body * MM, 3.0))]
         return {"shape": "group", "children": children, "post_at": [0.0, -r * 1.12, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogGlanPolarizer(_Vendor, GlanLaserPolarizer):
     """A Thorlabs Glan-Taylor polarizer (GT10, GT10-C): a square aluminium housing with the calcite pair, the
@@ -589,9 +574,6 @@ class CatalogGlanPolarizer(_Vendor, GlanLaserPolarizer):
         children.append(_box(ln * 0.6, 1.0, w * 0.5, (0.0, -h / 2 - 0.5, 0.0), BLACK, "boss"))
         return {"shape": "group", "children": children, "post_at": [0.0, -h / 2 - 1.0, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogPolarizer(_Vendor, Polarizer):
     """A Thorlabs SM05-mounted linear polarizer (LPNIR050-MP2): the film in its threaded housing."""
@@ -616,9 +598,6 @@ class CatalogPolarizer(_Vendor, Polarizer):
         children += [{**_cylinder_along_x(s["clear"] * MM / 2, 0.3 * MM, film, position=[-ln / 2 + body * MM * 0.5, 0, 0]), "role": "polarizer film"},
                      _post_boss(r, min(body * MM, 2.5))]
         return {"shape": "group", "children": children, "post_at": [0.0, -r * 1.12, 0.0]}
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 class CatalogCubeSplitter(_Vendor, NonPolarizingBeamSplitter):
@@ -652,9 +631,6 @@ class CatalogCubeSplitter(_Vendor, NonPolarizingBeamSplitter):
         return {"shape": "group", "children": [
             _box(e, e, e, (0, 0, 0), {**GLASS, "depthWrite": False}, "glass"),      # the coating shows through
             _box(0.04, e * 0.99, e * 1.40, (0, 0, 0), coat, "coating", [0.0, -math.pi / 4, 0.0])], "post_at": [0.0, -e / 2, 0.0]}
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 class CatalogPlateSplitter(_Vendor, BeamSplitter):
@@ -691,9 +667,6 @@ class CatalogPlateSplitter(_Vendor, BeamSplitter):
             geo["post_at"] = [0.0, -s["frame_d"] * MM / 2 * 1.12, 0.0]
         return geo
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogMirror(_Vendor, Mirror):
     """A Thorlabs protected-silver mirror (PF10-03-P01 Ø1", PF20-03-P01 Ø2", PFD10-03-P01 D-shaped) at its size,
@@ -707,9 +680,6 @@ class CatalogMirror(_Vendor, Mirror):
         self.part = part
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, aperture=s["d"] * MM, thickness=s["t"] * MM, **kwargs)
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 class CatalogMirrorMount(_Vendor, Mirror):
@@ -793,9 +763,6 @@ class CatalogMirrorMount(_Vendor, Mirror):
         return {"shape": "group", "children": children, "post_at": [back + t_b / 2, lo, 0.0],
                 "surface_profile": {"type": self.surface_type, "curvature_depth": self.curvature_depth}}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 from ..optics.mirrors import DichroicMirror  # noqa: E402
 
@@ -812,9 +779,6 @@ class CatalogDichroic(_Vendor, DichroicMirror):
         kwargs.setdefault("label", part)
         super().__init__(center=center, angle=angle, aperture=s["d"] * MM, thickness=s["t"] * MM,
                          cutoff_wavelength=s["edge"], pass_band=s["band"], **kwargs)
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 # --------------------------------------------------------------------------------------------- cage hardware
@@ -923,9 +887,6 @@ class CatalogCageMount(_Vendor, Component):
             out.append({**_ring_along_x(s["clear"] * MM / 2 * 1.02, s["dial_d"] * MM / 2, s["dial_l"] * MM, ALU, x=t / 2 + s["dial_l"] * MM / 2), "role": "zoom dial"})
         return {"shape": "group", "children": out, "post_at": [0.0, cy - h / 2, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 _ON_RODS = ("dropin_cell", "drop_adapter", "alignment", "rod", "rod_stop", "cover")
 
@@ -1018,9 +979,6 @@ class CatalogCageCube(_Vendor, CageCube):
             geo["children"].append(_box(s["side"] * MM, s["cap"] * MM, s["side"] * MM, (0, h + s["cap"] * MM / 2, 0), BLACK, "kinematic cap"))
         return geo
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogRightAngleMount(_Vendor, CageRightAngleMirror):
     """A Thorlabs right-angle kinematic cage mount at its size (KCB1C on a 30 mm cage, KCB2C on a 60 mm cage)."""
@@ -1040,9 +998,6 @@ class CatalogRightAngleMount(_Vendor, CageRightAngleMirror):
         s = self.spec
         base = cage_size(int(s["rod"]))
         return CageSize(int(s["rod"]), s["rod"] * MM / 2, base.rod_r, s["side"] * MM / 2, base.wall, s["bore"] * MM / 2, base.glass_half)
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 # --------------------------------------------------------------------------------------------- sources, detectors
@@ -1103,9 +1058,6 @@ class CatalogPhotodiode(_Vendor, Photodiode):
                {**_ring_along_x(3.0, 4.0, 1.0, BLACK, x=x0 + 0.5), "role": "sensor aperture"}]
         return {"shape": "group", "children": out, "post_at": [x0 + ln / 2, -h / 2, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogLED(_Vendor, Lamp):
     """A Thorlabs LED at its size: a mounted LED (M..L4, M..L5, MNWHL4) with its SM1 housing and finned heat sink,
@@ -1156,9 +1108,6 @@ class CatalogLED(_Vendor, Lamp):
         out.append(_box(fl, fh, fw, (fin_x0 - fl / 2, y0 + fh / 2, 0), DARK, "base flange"))
         return {"shape": "group", "children": out, "lies_flat": True, "post_at": [fin_x0 - fl / 2, y0, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogCollimator(_Vendor, FiberCollimator):
     """A Thorlabs fixed fiber collimator (F220.., F280..) at its size: the Ø11 barrel with its M11 front and the
@@ -1194,9 +1143,6 @@ class CatalogCollimator(_Vendor, FiberCollimator):
         out[-1]["position"][0] = mid
         return {"shape": "group", "children": out, "post_at": [mid, -r * 1.12, 0.0]}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogCamera(_Vendor, Camera):
     """A camera at its size: Thorlabs Zelux CS165MU (SM1 front, 30 mm cage taps) or an Allied Vision Alvium
@@ -1227,9 +1173,6 @@ class CatalogCamera(_Vendor, Camera):
         if s.get("cage"):
             out += _rod_holes(s["cage"] * MM, 0.2, -ln / 2 - 0.1)
         return {"shape": "group", "children": out, "post_at": [0.0, -h / 2, 0.0]}
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 # --------------------------------------------------------------------------------------------- bench hardware
@@ -1366,9 +1309,6 @@ class CatalogHardware(_Vendor, Component):
                 out.append({**_cylinder_along_x(4.2 * MM, 15.0 * MM, STEEL, position=[d / 2, s["axis"] * MM, z]), "role": "mating sleeve"})
         return {"shape": "group", "children": out}
 
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
-
 
 class CatalogTableClamp(CatalogHardware):
     """A table clamp or clamping fork at its size (CL4, CL5, CL5A, CL6, CL8, CF125): it holds a post's base or a
@@ -1418,9 +1358,6 @@ class CatalogSleeve(_Vendor, Component):
         return {"shape": "group", "children": [
             {**_cylinder_along_x(s["barrel_d"] * MM / 2, s["length"] * MM, STEEL), "role": "barrel"},
             _box(ft, f, f, (0, 0, 0), ALU, "flange")], "post_at": [0.0, -f / 2, 0.0]}
-
-    def to_dict(self) -> dict[str, Any]:
-        return self._vendor_dict(super().to_dict())
 
 
 FAMILIES = (CatalogLens, CatalogLensTube, CatalogAdapter, CatalogFilter, CatalogNDFilter, CatalogWavePlate,

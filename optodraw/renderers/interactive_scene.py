@@ -9,7 +9,6 @@ JSON download (via the existing Three.js export toolbar).
 from __future__ import annotations
 
 import html
-import json
 import math
 import re
 from pathlib import Path
@@ -19,7 +18,7 @@ from optodraw.core.beam import Beam, FocusingBeam
 from optodraw.core.component import Component, Group
 from optodraw.core.routing import Route
 from optodraw.renderers.dimension_overlay import markers_from_physical_spec
-from optodraw.renderers.threejs_renderer import ThreeJsRenderer
+from optodraw.renderers.threejs_renderer import ThreeJsRenderer, _json_script_safe
 from optodraw.schema import _assign_component_ids, _physical_spec_payload
 
 
@@ -50,17 +49,16 @@ def _threejs_visible_nodes(scene) -> list[Component]:
 
 
 def _annotate_scene_data_with_ids(scene, scene_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attach stable component ids to Three.js scene-data entries."""
+    """Attach stable component ids to Three.js scene-data entries via their scene ``sid``."""
+
+    from optodraw.animation_engine.ids import scene_ids
 
     refs = _assign_component_ids(scene)
-    nodes = _threejs_visible_nodes(scene)
-    if len(nodes) != len(scene_data):
-        return scene_data
-
+    sid_to_cid = {sid: refs[node_id] for node_id, sid in scene_ids(scene).items() if node_id in refs}
     annotated: list[dict[str, Any]] = []
-    for node, entry in zip(nodes, scene_data):
+    for entry in scene_data:
         item = dict(entry)
-        component_id = refs.get(id(node))
+        component_id = sid_to_cid.get(entry.get("sid"))
         if component_id:
             item["id"] = component_id
         annotated.append(item)
@@ -239,10 +237,6 @@ def _sidebar_css() -> str:
     #component-sidebar #btn-download-authoring-patch:hover { background: #eef2f6; }
       body[data-optodraw-interactive-scene="true"] #info { left: calc(min(280px, 32vw) + 24px); max-width: calc(100vw - min(280px, 32vw) - 40px); }
 """
-
-
-def _dimension_toggle_css() -> str:
-    return ""                                # the toggle is a button of the bar and takes the bar's look
 
 
 def _interactive_setup_js() -> str:
@@ -433,8 +427,8 @@ def _interactive_ui_js(
     dimension_markers_default: bool,
     show_authoring_panel: bool,
 ) -> str:
-    sidebar_json = json.dumps(sidebar_entries, indent=2)
-    markers_json = json.dumps(dimension_markers, indent=2)
+    sidebar_json = _json_script_safe(sidebar_entries, indent=2)
+    markers_json = _json_script_safe(dimension_markers, indent=2)
     default_visible = "true" if dimension_markers_default else "false"
     dim_button_block = ""
     dimension_block = ""
@@ -592,8 +586,6 @@ def _inject_interactive_layer(
 ) -> str:
     if show_sidebar:
         extra_css = _sidebar_css()
-        if show_dimension_markers:
-            extra_css += _dimension_toggle_css()
         html = html.replace("</style>", f"{extra_css}</style>", 1)
         html = html.replace(
             '<div id="info">',

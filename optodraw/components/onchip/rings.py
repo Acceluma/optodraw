@@ -569,7 +569,7 @@ class PNMicroringModulator(MicroringResonator):
     def _pad_positions(self) -> dict[str, tuple[float, float]]:
         pad, out = self.contact_pad_size, self.n_outer_radius + 1.2
         r_out = self._heater_radii[1]
-        h_x = -(max(r_out, self.n_outer_radius if not self.with_heater else r_out) + self.heater_pad_size * 1.6 + 1.5)
+        h_x = -((r_out if self.with_heater else max(r_out, self.n_outer_radius)) + self.heater_pad_size * 1.6 + 1.5)
         h_y = r_out * math.sin(math.radians(self._HEATER_SECTOR[0]))
         positions = {"h2": (h_x, h_y), "h1": (h_x, -h_y)}
         if self.add_drop:
@@ -775,19 +775,9 @@ class RacetrackResonator(ChipComponent):
         )
 
     def _draw_variant(self) -> RacetrackResonator:
-        if self.render_physical:
-            return self
-        return RacetrackResonator(
-            bend_radius=self._draw("bend_radius", self.bend_radius),
-            coupling_length=self._draw("coupling_length", self.coupling_length),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            gap=self._draw("gap", self.gap),
-            length_y=self._draw("length_y", self.length_y),
-            add_drop=self.add_drop,
-            with_heater=self.with_heater,
-            heater_width=self.heater_width,
-            heater_pad_size=self.heater_pad_size,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("bend_radius", "coupling_length", "waveguide_width", "gap", "length_y"),
+            kept=("add_drop", "with_heater", "heater_width", "heater_pad_size"),
         )
 
     @property
@@ -1074,21 +1064,10 @@ class RacetrackModulator(RacetrackResonator):
         return PhysicalSpec(device_family=self.schematic_family, values=values)
 
     def _draw_variant(self) -> RacetrackModulator:
-        if self.render_physical:
-            return self
-        return RacetrackModulator(
-            bend_radius=self._draw("bend_radius", self.bend_radius),
-            coupling_length=self._draw("coupling_length", self.coupling_length),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            gap=self._draw("gap", self.gap),
-            length_y=self._draw("length_y", self.length_y),
-            add_drop=self.add_drop,
-            with_heater=self.with_heater,
-            heater_width=self.heater_width,
-            heater_pad_size=self.heater_pad_size,
-            electrode_length=self._draw("active_length", self.active_length),
-            contact_pad_size=self.contact_pad_size,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("bend_radius", "coupling_length", "waveguide_width", "gap", "length_y"),
+            kept=("add_drop", "with_heater", "heater_width", "heater_pad_size", "contact_pad_size"),
+            extra={"electrode_length": self._draw("active_length", self.active_length)},
         )
 
     @property
@@ -1406,21 +1385,10 @@ class MicroringWeightBank(ChipComponent):
         )
 
     def _draw_variant(self) -> MicroringWeightBank:
-        if self.render_physical:
-            return self
-        return MicroringWeightBank(
-            ring_count=self.ring_count,
-            ring_pitch=self._draw("ring_pitch", self.ring_pitch),
-            ring_radius=self._draw("ring_radius", self.ring_radius),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            gap=self._draw("gap", self.gap),
-            drop_turn_radius=self.drop_turn_radius,
-            turn_radius_step=self.turn_radius_step,
-            with_heaters=self.with_heaters,
-            heater_width=self.heater_width,
-            heater_pad_size=self.heater_pad_size,
-            left_link_vertical_length=self.left_link_vertical_length,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("ring_pitch", "ring_radius", "waveguide_width", "gap"),
+            kept=("ring_count", "drop_turn_radius", "turn_radius_step", "with_heaters",
+                  "heater_width", "heater_pad_size", "left_link_vertical_length"),
         )
 
     @property
@@ -1931,22 +1899,15 @@ class CoupledRingFilter(ChipComponent):
     def _draw_variant(self) -> CoupledRingFilter:
         if self.render_physical:
             return self
-        base = self._draw("gap", min(self.gaps))
         smallest = min(self.gaps)
-        return CoupledRingFilter(
-            order=self.order,
-            ring_shape=self.ring_shape,
-            radius=self._draw("radius", self.radius),
-            coupling_length=self._draw("coupling_length", self.coupling_length),
-            gaps=tuple(base * gap / smallest for gap in self.gaps),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            with_heaters=self.with_heaters,
-            heater_width=self._draw("heater_width", self.heater_width),
-            heater_gap=self._draw("heater_gap", self.heater_gap),
-            heater_pad_size=self._draw("heater_pad_size", self.heater_pad_size),
-            power_couplings=self.effective_power_couplings,
-            round_trip_amplitude=self.round_trip_amplitude,
-            **self._draw_variant_kwargs(),
+        base = self._draw("gap", smallest)
+        return self._build_draw_variant(
+            drawn=("radius", "coupling_length", "waveguide_width", "heater_width", "heater_gap", "heater_pad_size"),
+            kept=("order", "ring_shape", "with_heaters", "round_trip_amplitude"),
+            extra={
+                "gaps": tuple(base * gap / smallest for gap in self.gaps),
+                "power_couplings": self.effective_power_couplings,
+            },
         )
 
     # ---- layout --------------------------------------------------------------------------------

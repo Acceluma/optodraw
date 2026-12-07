@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from optodraw.assembly import Assembly
@@ -10,6 +11,7 @@ from optodraw.core.beam import Beam, FocusingBeam, drawn_widths
 from optodraw.core.markup import latex
 from optodraw.core.routing import Route, bench_cable
 from optodraw.renderers.capabilities import RenderReport
+from optodraw.renderers.svg_renderer import _BACKGROUND_TYPES, _CARRIERS, _HOUSING_TYPES
 from optodraw.symbols.art import art_2d, library_tex, tikz_pic
 
 
@@ -42,6 +44,7 @@ class TikzRenderer:
         self._label_pt = 8.0                                   # the label size in scene units, as the SVG takes it
         self.report = RenderReport()
         self._colors: dict[str, str] = {}
+        self._color_by_hex: dict[str, str] = {}
         self._uses_library = False                             # an art node needs the symbol library
         self.beam_widths: dict[int, float] = {}             # id(beam) -> its drawn width, nested on a shared path
 
@@ -100,14 +103,12 @@ class TikzRenderer:
     def _color_name(self, value: str) -> str:
         if not value.startswith("#") or len(value) != 7:
             return value
-        if value not in self._colors.values():
+        name = self._color_by_hex.get(value)
+        if name is None:
             name = f"optodrawColor{len(self._colors) + 1}"
             self._colors[name] = value
-            return name
-        for name, existing in self._colors.items():
-            if existing == value:
-                return name
-        return value
+            self._color_by_hex[value] = name
+        return name
 
     @property
     def _font_option(self) -> str:
@@ -136,15 +137,25 @@ class TikzRenderer:
     def _render_node(self, node: Component) -> list[str]:
         if isinstance(node, Group):
             lines: list[str] = []
-            # a bench cable lies under the parts, as in the SVG: its end goes under its connector
-            cables = {id(c) for c in node.children
-                      if isinstance(c, Route) and bench_cable(c.kind, c.start_component, c.end_component)}
             children = list(node.children)
-            slots = [i for i, c in enumerate(children) if isinstance(c, Beam)]
-            widest_first = sorted((children[i] for i in slots), key=self._beam_width, reverse=True)
-            for i, beam in zip(slots, widest_first):           # as in the SVG, a lower beam shows round the next
-                children[i] = beam
-            for child in sorted(children, key=lambda c: id(c) not in cables):
+            # Match SVG z-order: carriers first, then housings, then beams (widest first) and bench cables, then optics.
+            background = sorted((c for c in children if getattr(c, "component_type", "") in _BACKGROUND_TYPES),
+                                key=lambda c: _CARRIERS.index(c.component_type))
+            background += [c for c in children if isinstance(c, Group)
+                           and any(getattr(p, "component_type", "") in _BACKGROUND_TYPES for p in c.walk())]
+            if background:
+                bg_ids = {id(c) for c in background}
+                children = background + [c for c in children if id(c) not in bg_ids]
+            beams = [c for c in children if isinstance(c, (Beam, FocusingBeam))]
+            cables = [c for c in children
+                      if isinstance(c, Route) and bench_cable(c.kind, c.start_component, c.end_component)]
+            if beams or cables:
+                under = background + [c for c in children if getattr(c, "component_type", "") in _HOUSING_TYPES
+                                      or getattr(c, "in_cryostat", False)]
+                beams.sort(key=self._beam_width, reverse=True)
+                placed = {id(c) for c in under + beams + cables}
+                children = under + beams + cables + [c for c in children if id(c) not in placed]
+            for child in children:
                 lines.extend(self._render_node(child))
             if isinstance(node, Assembly) and selected_as(node) is node and node.label:    # one name, as a part's
                 lines.append(self._label_node(node))
@@ -154,11 +165,17 @@ class TikzRenderer:
             return []  # drawn as a fill in SVG only
         if isinstance(node, Beam):
             color = node.color
-            return [self._polyline(node.resolve_points(), color, self._beam_width(node), opacity=node.opacity)]
+            bw = self._beam_width(node)
+            runs = [run for run in node.segments() if len(run) >= 2] or [node.resolve_points()]
+            return [self._polyline(run, color, bw, opacity=node.opacity) for run in runs if len(run) >= 2]
 
         if isinstance(node, Route):
             color = node.color
-            return [self._polyline(node.resolve_points(), color, node.width)]
+            pts = node.resolve_points()
+            width2 = getattr(node, "width2", None)
+            if width2 is not None and abs(float(width2) - float(node.width)) > 1e-9 and len(pts) >= 2:
+                return [self._tapered_polyline(pts, float(node.width), float(width2), color, node.opacity)]
+            return [self._polyline(pts, color, node.width)]
 
         if isinstance(node, FocusingBeam):
             return self._focusing_beam(node)
@@ -170,10 +187,19 @@ class TikzRenderer:
             angle = float(node.world_transform.rotation_deg.z)
         except Exception:
             angle = 0.0
-        if abs(angle) > 1e-9:
+        flip_x = bool(getattr(node, "flip_horizontal", False))
+        flip_y = bool(getattr(node, "flip_vertical", False))
+        if abs(angle) > 1e-9 or flip_x or flip_y:
             inner = self._render_geometry(geometry, 0.0, 0.0)
+            opts = [f"shift={{{self._fmt(pos.x, pos.y)}}}"]
+            if abs(angle) > 1e-9:
+                opts.append(f"rotate={angle:.3f}")
+            if flip_x:
+                opts.append("xscale=-1")
+            if flip_y:
+                opts.append("yscale=-1")
             lines = [
-                f"\\begin{{scope}}[shift={{{self._fmt(pos.x, pos.y)}}},rotate={angle:.3f}]",
+                f"\\begin{{scope}}[{','.join(opts)}]",
                 *inner,
                 "\\end{scope}",
             ]
@@ -209,6 +235,35 @@ class TikzRenderer:
         tikz_color = self._color_name(color)
         see_through = f",opacity={opacity:.3f}" if opacity is not None else ""
         return f"\\draw[line width={max(width, 0.4):.3f}pt,color={tikz_color}{see_through}] {coords};"
+
+    def _tapered_polyline(self, pts: list[tuple[float, float, float]], width1: float, width2: float,
+                          color: str, opacity: float) -> str:
+        xy = [(p[0], p[1]) for p in pts]
+        seg_len = [math.hypot(xy[i + 1][0] - xy[i][0], xy[i + 1][1] - xy[i][1]) for i in range(len(xy) - 1)]
+        total = sum(seg_len) or 1.0
+        normals = []
+        for i in range(len(xy)):
+            vecs = []
+            if i > 0:
+                vecs.append((xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]))
+            if i < len(xy) - 1:
+                vecs.append((xy[i + 1][0] - xy[i][0], xy[i + 1][1] - xy[i][1]))
+            ax = sum(v[0] for v in vecs) / len(vecs)
+            ay = sum(v[1] for v in vecs) / len(vecs)
+            norm = math.hypot(ax, ay) or 1.0
+            normals.append((-ay / norm, ax / norm))
+        left, right = [], []
+        acc = 0.0
+        for i, (x, y) in enumerate(xy):
+            if i > 0:
+                acc += seg_len[i - 1]
+            half = 0.5 * (width1 + (width2 - width1) * (acc / total))
+            nx, ny = normals[i]
+            left.append((x + nx * half, y + ny * half))
+            right.append((x - nx * half, y - ny * half))
+        outline = left + list(reversed(right))
+        coords = " -- ".join(self._fmt(x, y) for x, y in outline) + " -- cycle"
+        return f"\\path[fill={self._color_name(color)},fill opacity={opacity:.3f}] {coords};"
 
     @staticmethod
     def _latex_escape(text: str) -> str:

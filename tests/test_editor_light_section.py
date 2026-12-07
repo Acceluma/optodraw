@@ -133,3 +133,14 @@ def test_undo_brings_the_previous_light_value_back(page):
     assert page.knob(f"heater:{RING1}")["value"] == 0.0         # the inspector shows the restored value
 
 
+
+
+def test_a_page_opened_on_an_empty_scene_plays_the_light_of_its_first_beam(editor):
+    # the 2D canvas asks for the light of the scene; a page that opened empty got none and never asked again
+    editor.api("POST", "/api/scene/new", {})
+    editor.pipe.call("Page.navigate", {"url": editor.base + "/"}, editor.session)
+    editor.wait("!!document.querySelector('#canvas svg')"
+                " && performance.getEntriesByType('resource').some(e => e.name.endsWith('/api/animation/payloads'))")
+    payload = editor.api("POST", "/api/scene/preset", {"name": "qwp_circular_lab"})
+    editor.js(f"window.dispatchEvent(new CustomEvent('optodraw:scene-committed', {{detail: {{payload: {json.dumps(payload)}}}}}))")
+    editor.wait("document.querySelectorAll('#canvas svg [style*=\"stroke-dasharray\"]').length > 0")

@@ -64,17 +64,21 @@ def _load(wanted: Settings, *, again: bool = False) -> _Loaded | None:
         return None
     key = (wanted.source, wanted.models)
     with _lock:
-        if again or _loaded is None or _loaded.key != key:
-            last = _loaded if _loaded is not None and _loaded.key == key else _Loaded(key, None, None, {})
-            try:
-                inventory = Inventory.load(wanted.source, models=wanted.models or None, timeout=LOAD_TIMEOUT)
-                parts = {item.code: inventory.part(item.code).component_type for item in inventory}
-            except Exception as error:          # a fault of the list or the map is the list answer's error, not a 500
-                text = (str(error) if isinstance(error, InventoryError)
-                        else f"could not load {shown_url(wanted.source)}: {error}")
-                _loaded = last._replace(error=text)
-            else:
-                _loaded = _Loaded(key, inventory, None, parts)
+        current = _loaded
+        if not again and current is not None and current.key == key:
+            return current
+        last = current if current is not None and current.key == key else _Loaded(key, None, None, {})
+    try:
+        inventory = Inventory.load(wanted.source, models=wanted.models or None, timeout=LOAD_TIMEOUT)
+        parts = {item.code: inventory.part(item.code).component_type for item in inventory}
+    except Exception as error:          # a fault of the list or the map is the list answer's error, not a 500
+        text = (str(error) if isinstance(error, InventoryError)
+                else f"could not load {shown_url(wanted.source)}: {error}")
+        updated = last._replace(error=text)
+    else:
+        updated = _Loaded(key, inventory, None, parts)
+    with _lock:
+        _loaded = updated
         return _loaded
 
 
@@ -82,7 +86,9 @@ def loaded_inventory() -> Inventory | None:
     """The last good list the editor has read for the settings as they are now, or None (no list set, none read yet,
     or none that could be read). It reads nothing."""
 
-    wanted, state = settings(), _loaded
+    wanted = settings()
+    with _lock:
+        state = _loaded
     if not wanted.source or state is None or state.key != (wanted.source, wanted.models):
         return None
     return state.inventory
@@ -100,9 +106,13 @@ def reload_models() -> None:
         if not wanted.models or state is None or state.inventory is None or state.key != (wanted.source, wanted.models):
             return
         try:
-            state.inventory.models = load_models(wanted.models)
+            new_models = load_models(wanted.models)
+            state.inventory.models = new_models
+            parts = {item.code: state.inventory.part(item.code).component_type for item in state.inventory}
         except InventoryError as error:
             _loaded = state._replace(error=str(error))
+        else:
+            _loaded = state._replace(error=None, parts=parts)
 
 
 def _answer(wanted: Settings, state: _Loaded | None, q: str = "", limit: int = 200) -> dict[str, Any]:

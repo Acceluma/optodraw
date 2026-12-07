@@ -245,22 +245,28 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
     _refreshAnimator();
   }
 
+  let animSeq = 0;
+
   function _refreshAnimator() {
     if (svgAnimator) { svgAnimator.destroy(); svgAnimator = null; }
     const s = svgEl();
     if (!s) return;
-    if (!animPayloads || !Object.keys(animPayloads).length) {
-      // Auto-fetch payloads for the current scene if not yet provided
+    if (animPayloads === null) {
+      const seq = ++animSeq;
       fetch("/api/animation/payloads").then(r=>r.json()).then(m=>{
-        if (m && Object.keys(m).length) { animPayloads = m; _refreshAnimator(); }
+        if (seq !== animSeq || !m || typeof m !== "object" || !Object.keys(m).length) return;   // none yet: the next render asks again
+        animPayloads = m;
+        _refreshAnimator();
       }).catch(()=>{});
       return;
     }
+    if (!Object.keys(animPayloads).length) return;
     svgAnimator = createSvgAnimator(s, animPayloads, { duration: 4.0, fps: 30 });
     svgAnimator.play();
   }
 
   function setAnimPayloads(map) {
+    animSeq += 1;
     animPayloads = map || null;
     _refreshAnimator();
   }
@@ -1004,6 +1010,9 @@ export function createCanvas({ el, onSelect, onCommit, onLiveMove, getSnap, onVi
   });
   window.addEventListener("keyup", (e) => {
     if (e.code === "Space") { spaceDown = false; el.style.cursor = ""; }
+  });
+  window.addEventListener("blur", () => {
+    if (spaceDown) { spaceDown = false; el.style.cursor = ""; }
   });
   function isTyping(e) {
     const t = (e.target && e.target.tagName) || "";

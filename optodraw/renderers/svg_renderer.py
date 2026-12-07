@@ -12,10 +12,8 @@ from optodraw.core.component import ANNOTATION_TYPES, Component, Group, selected
 from optodraw.core.beam import Beam, FocusingBeam, band_quads, drawn_widths
 from optodraw.core.markup import has_markup, svg_text
 from optodraw.core.routing import Route, bench_cable
-from optodraw.components.optics import Lens, Mirror, BeamSplitter, Filter, Objective
-from optodraw.components.devices import Laser, Lamp, Camera, Photodiode, Spectrometer
-from optodraw.components.samples import Sample
-from optodraw.components.misc import Grid, Block
+from optodraw.components.optics import Lens
+from optodraw.components.misc import Grid
 from optodraw.renderers.capabilities import RenderReport
 from optodraw.renderers.dimension_overlay import DimensionMarker, append_dimension_overlay
 from optodraw.symbols.art import art_2d
@@ -315,7 +313,8 @@ class SvgRenderer:
             background += [c for c in children if isinstance(c, Group)
                            and any(getattr(p, "component_type", "") in _BACKGROUND_TYPES for p in c.walk())]
             if background:
-                children = background + [c for c in children if c not in background]
+                bg_ids = {id(c) for c in background}
+                children = background + [c for c in children if id(c) not in bg_ids]
             beams = [c for c in children if isinstance(c, (Beam, FocusingBeam))]
             cables = [c for c in children if isinstance(c, Route) and bench_cable(c.kind, c.start_component, c.end_component)]
             if beams or cables:
@@ -374,28 +373,6 @@ class SvgRenderer:
             self._draw_geometry(g, art)                       # painted with its symbol: see optodraw/symbols/art.py
         elif isinstance(node, Lens):
             self._draw_lens(g, node)
-        elif isinstance(node, Mirror):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, BeamSplitter):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Filter):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Objective):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Laser):
-            self._draw_geometry(g, node.geometry_2d())  # burst included in geometry
-        elif isinstance(node, Lamp):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Camera):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Photodiode):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Spectrometer):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Sample):
-            self._draw_geometry(g, node.geometry_2d())
-        elif isinstance(node, Block):
-            self._draw_geometry(g, node.geometry_2d())
         else:
             geometry = node.geometry_2d()
             if geometry:
@@ -553,15 +530,9 @@ class SvgRenderer:
         p.Z()
         g.append(p)
 
-    def _draw_blackbox(self, g, node, emission=False):
+    def _draw_blackbox(self, g, node):
         sz = getattr(node, "box_size", 5.0)
         g.append(draw.Rectangle(-sz, -sz / 2, sz, sz, fill="white", stroke="black", stroke_width=sz / 20))
-        if emission and hasattr(node, "color"):
-            import numpy as np
-            scatter = draw.Line(-sz / 2, 0, -sz / 8, 0, stroke=node.color, stroke_width=sz / 10, stroke_linecap="round")
-            g.append(scatter)
-            for a in np.linspace(0, 360, 7, endpoint=False):
-                g.append(draw.Use(scatter, 0, 0, transform=f"rotate({a},{-sz/2},0)"))
 
     @staticmethod
     def _partial_path_points(pts: list, fraction: float) -> list:
@@ -809,10 +780,8 @@ class SvgRenderer:
     def _draw_tapered_polyline(self, parent, pts, width1: float, width2: float, color: str, opacity: float) -> None:
         """Filled outline along a polyline with linearly varying width (a taper)."""
 
-        import math as _math
-
         xy = [(p[0], -p[1]) for p in pts]  # world y-up -> svg y-down
-        seg_len = [_math.dist(xy[i], xy[i + 1]) for i in range(len(xy) - 1)]
+        seg_len = [math.dist(xy[i], xy[i + 1]) for i in range(len(xy) - 1)]
         total = sum(seg_len) or 1.0
         # per-vertex outward normal = normalized average of adjacent segment normals
         normals = []
@@ -826,7 +795,7 @@ class SvgRenderer:
                 vecs.append((dx, dy))
             ax = sum(v[0] for v in vecs) / len(vecs)
             ay = sum(v[1] for v in vecs) / len(vecs)
-            norm = _math.hypot(ax, ay) or 1.0
+            norm = math.hypot(ax, ay) or 1.0
             normals.append((-ay / norm, ax / norm))
         left, right = [], []
         run = 0.0

@@ -68,15 +68,8 @@ class YBranch(ChipComponent):
         )
 
     def _draw_variant(self) -> YBranch:
-        if self.render_physical:
-            return self
-        return YBranch(
-            branch_length=self._draw("branch_length", self.branch_length),
-            stem_length=self._draw("stem_length", self.stem_length),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            branch_gap=self._draw("branch_gap", self.branch_gap),
-            branch_width=self._draw("branch_width", self.branch_width),
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("branch_length", "stem_length", "waveguide_width", "branch_gap", "branch_width"),
         )
 
     @property
@@ -308,17 +301,10 @@ class DirectionalCoupler(ChipComponent):
         ]
 
     def _draw_variant(self) -> DirectionalCoupler:
-        if self.render_physical:
-            return self
-        return DirectionalCoupler(
-            coupling_length=self._draw("coupling_length", self.coupling_length),
-            transition_length=self._draw("transition_length", self.transition_length),
-            straight_length=self._draw("straight_length", self.straight_length),
-            port_spacing=self._draw("port_spacing", self.port_spacing),
-            waveguide_gap=self._draw("waveguide_gap", self.waveguide_gap),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            coupling_ratio=self.coupling_ratio,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("coupling_length", "transition_length", "straight_length", "port_spacing",
+                   "waveguide_gap", "waveguide_width"),
+            kept=("coupling_ratio",),
         )
 
     @property

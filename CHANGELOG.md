@@ -15,6 +15,13 @@ All notable changes to Optodraw are documented here.
 - `Objective(style="mitutoyo")` is a long working distance objective (M Plan Apo class): satin chrome, a brass W26
   thread, a fluted grip ring and a wide front. A 10x on a post draws in 3D as the MY10X-803-class model in a 1 in
   lens mount with an SM1A27-class thread adapter. The default `style="rms"` is the standard RMS objective.
+- The MCP server has three new tools: `optodraw_describe_component` (a part's parameters and their choices),
+  `optodraw_check_figure` (the figure checks of `optodraw.check` and the editor's checks, such as unwired chip
+  ports) and `optodraw_export_figure` (SVG and PNG at a journal width). `optodraw_list_components` takes `platform`
+  and `query` to filter the list.
+- TikZ draws what the SVG draws: a flipped part, a route whose width changes along it (`width2`), a beam that stops
+  inside the parts it passes, and the same order of layers (tables and housings under the beams, the beams under
+  the optics).
 
 ### Changed
 
@@ -61,8 +68,25 @@ All notable changes to Optodraw are documented here.
   shows: the part seen from above in light tints, and over it the cut at the beam in each part's own colour (the
   walls of a tube, the glass in its ring, a cube's coated diagonal). A part that lies on the table is seen from
   above only. Before, most drew as a dark box.
+- `publication.export_figure` writes its PNG through resvg, as the rest of optodraw does, so it needs no cairo
+  library. `export_figure` is in `optodraw.publication.__all__`.
+- The JavaScript of the 3D page lives in files beside the renderer (`optodraw/renderers/js/`), not in Python
+  strings. The pages it writes are the same, byte for byte.
 
 ### Fixed
+
+- `route_bundle` gives each route of a bundle its own lane, `separation` apart. Before, the routes of a bundle that
+  turns ran down one shared lane. A detour round a part also works for a route that runs right to left or top to
+  bottom.
+- A ray trace treats an angle past 360 degrees as the same angle at a grating and at a lens, and a ray bundle starts
+  at the height `z` of its source.
+- `Scene.remove` also removes the beams and routes of a removed part that sit inside a group.
+- An HTML export escapes a label that holds `</script>`.
+- `OpticalIOBank` in the editor offers the coupler kinds the part takes (`grating`, `edge`, `fiber`).
+- The editor: a download keeps a title with non-ASCII characters or quotes; an upload stops at the size limit while
+  it arrives, not after; a failed undo or redo keeps its place; the undo history keeps the last 100 steps; a page
+  that opens on an empty scene plays the light of the first beam added to it.
+- `save_model_look` takes the file as a text path too.
 
 - The coated diagonal of `CatalogCubeSplitter`, `CatalogCageCube`, `CageCube` and a `PBS` drawn on a stage stood
   flat in 3D; it now stands upright and folds the input to the reflected port, as in 2D. The coating shows through

@@ -260,7 +260,7 @@ def _apply_grating_diffraction(
         return direction_deg, "pass"
 
     grating_normal = float(optic.world_transform.angle)
-    incident_from_normal = direction_deg - grating_normal
+    incident_from_normal = ((direction_deg - grating_normal + 180.0) % 360.0) - 180.0
     if abs(incident_from_normal) > 90.0:
         incident_from_normal -= 180.0 if incident_from_normal > 0 else -180.0
     if abs(incident_from_normal) > 5.0:
@@ -285,7 +285,8 @@ def _apply_thin_lens(direction_deg: float, optic: Any, current: Vec3, interactio
     axis_dir = _direction_vector(optic_angle)
     perp = Vec3(-axis_dir.y, axis_dir.x, 0.0)
     height_offset = (current - interaction).dot(perp)
-    slope_in = math.radians(direction_deg - optic_angle)
+    rel_angle = ((direction_deg - optic_angle + 180.0) % 360.0) - 180.0
+    slope_in = math.radians(rel_angle)
     slope_out = slope_in - height_offset / focal_length
     return optic_angle + math.degrees(slope_out), "thin_lens"
 
@@ -723,7 +724,8 @@ def trace_bundle(
         results: list[RayTraceResult] = []
         axis = plan.heights.get("start", 0.0) if plan is not None else 0.0
         for ray_index, (in_plane, out_of_plane) in enumerate(_bundle_offsets(int(rays), radius)):
-            origin = Vec3(start.x + across.x * in_plane, start.y + across.y * in_plane, axis + out_of_plane)
+            vz0 = float(start.z) + axis + out_of_plane
+            origin = Vec3(start.x + across.x * in_plane, start.y + across.y * in_plane, vz0)
             # a diverging source tilts each ray by how far off-axis it launches, so
             # the edge rays ride the cone and the chief ray stays on the axis
             ray_dir = start_dir + fan * (in_plane / radius) if fan and radius else start_dir
@@ -733,7 +735,7 @@ def trace_bundle(
                 origin, ray_dir, interfaces, -1, [origin], branch,
                 wavelength_nm=wavelength_nm, exit_length=exit_length,
                 diffraction_order=diffraction_order, budget=max_segments, power=1.0,
-                vz=float(start.z) + axis + out_of_plane, vslope=vslope, vaxis=axis, plan=plan,
+                vz=vz0, vslope=vslope, vaxis=axis, plan=plan,
             )
             for result in branch:
                 result.ray = ray_index

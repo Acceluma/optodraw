@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import field
 from typing import Any, Iterable, Sequence
 
 from optodraw.core.component import Component, port_owner
@@ -742,26 +741,6 @@ def _nudge_backbone_clear(points: list[Vec3], boxes: list, margin: float = 2.0) 
     pts = [[float(p.x), float(p.y), float(getattr(p, "z", 0.0))] for p in points]
     last = len(pts) - 1
 
-    def slide_corner(index: int, terminal: int, box, horizontal: bool) -> bool:
-        x0, y0, x1, y1 = box
-        corner = pts[index]
-        buddy = pts[index - 1] if index > 0 and terminal > index else pts[index + 1] if index < last else None
-        if horizontal:
-            new = (x0 - margin) if pts[terminal][0] < x0 else (x1 + margin) if pts[terminal][0] > x1 else None
-            if new is None:
-                return False
-            corner[0] = new
-            if buddy is not None and abs(buddy[0] - corner[0]) > 1e-9 and abs(buddy[1] - corner[1]) > 1e-9:
-                pass  # buddy no longer axis-aligned; leave (rounded later)
-            elif buddy is not None:
-                buddy[0] = new if abs(buddy[1] - corner[1]) > 1e-9 else buddy[0]
-        else:
-            new = (y0 - margin) if pts[terminal][1] < y0 else (y1 + margin) if pts[terminal][1] > y1 else None
-            if new is None:
-                return False
-            corner[1] = new
-        return True
-
     for _ in range(4):
         moved = False
         for i in range(len(pts) - 1):
@@ -914,10 +893,12 @@ def _detour_around_boxes(backbone, boxes, margin: float = 3.0, max_ratio: float 
 
     def candidate(lane: float) -> list[Vec3]:
         if horizontal:
-            return [start, Vec3(x0 - margin, start.y, start.z), Vec3(x0 - margin, lane, start.z),
-                    Vec3(x1 + margin, lane, start.z), Vec3(x1 + margin, end.y, end.z), end]
-        return [start, Vec3(start.x, y0 - margin, start.z), Vec3(lane, y0 - margin, start.z),
-                Vec3(lane, y1 + margin, start.z), Vec3(end.x, y1 + margin, end.z), end]
+            near_x, far_x = (x0 - margin, x1 + margin) if float(start.x) <= float(end.x) else (x1 + margin, x0 - margin)
+            return [start, Vec3(near_x, start.y, start.z), Vec3(near_x, lane, start.z),
+                    Vec3(far_x, lane, start.z), Vec3(far_x, end.y, end.z), end]
+        near_y, far_y = (y0 - margin, y1 + margin) if float(start.y) <= float(end.y) else (y1 + margin, y0 - margin)
+        return [start, Vec3(start.x, near_y, start.z), Vec3(lane, near_y, start.z),
+                Vec3(lane, far_y, start.z), Vec3(end.x, far_y, end.z), end]
 
     lanes = (y1 + margin, y0 - margin) if horizontal else (x1 + margin, x0 - margin)
     options = sorted((_polyline_length_um(candidate(lane)), lane) for lane in lanes)
@@ -1104,7 +1085,7 @@ class Route(Component):
 
     component_type = "Route"
 
-    points: list[Vec3] = field(default_factory=list)
+    points: list[Vec3]
     width: float = 0.5
     width2: float | None = None  # taper: width at the END (None = uniform)
     kind: str = "waveguide"
@@ -1483,7 +1464,7 @@ def route_ports(
     # ... and they must not run over the parts they merely pass either.
     if cabled is None and steps is None and path_type in {"manhattan", "straight", "L"}:
         obstacles = _obstacle_boxes(start_part, end_part)
-        if obstacles and path_type != "smooth" and _backbone_crosses_boxes(backbone, obstacles, clear_of_ends=0.0):
+        if obstacles and _backbone_crosses_boxes(backbone, obstacles, clear_of_ends=0.0):
             backbone = _manhattanize(_detour_around_boxes(backbone, obstacles))
 
     use_smooth = smooth if smooth is not None else (
@@ -1586,23 +1567,25 @@ def route_bundle(
         ) / (2 * len(start_pairs))
 
     center_index = (len(start_pairs) - 1) / 2.0
+    sign_x = 1.0 if dx >= 0 else -1.0
+    sign_y = 1.0 if dy >= 0 else -1.0
+    turn_sign = sign_x * sign_y
     for index, ((start, start_ref), (end, end_ref)) in enumerate(zip(start_pairs, end_pairs)):
         offset = (index - center_index) * separation
-        start_exit = start.outward(start_straight_length)
         end_entry = end.outward(end_straight_length)
 
         if horizontal_bundle:
+            lane_x = corridor_x - turn_sign * offset
             steps = [
-                {"y": start_exit.y + offset},
-                {"x": corridor_x},
-                {"y": end_entry.y + offset},
+                {"x": lane_x},
+                {"y": end_entry.y},
                 {"x": end_entry.x},
             ]
         else:
+            lane_y = corridor_y - turn_sign * offset
             steps = [
-                {"x": start_exit.x + offset},
-                {"y": corridor_y},
-                {"x": end_entry.x + offset},
+                {"y": lane_y},
+                {"x": end_entry.x},
                 {"y": end_entry.y},
             ]
 

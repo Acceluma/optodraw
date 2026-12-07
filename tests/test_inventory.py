@@ -591,6 +591,18 @@ def test_the_model_map_gives_the_part_the_look_and_the_size(tmp_path):
     assert saved.root.children[1].look.path == first.look.path and saved.refresh_items(inventory) == 0
 
 
+def test_a_look_given_as_a_text_path_goes_into_the_model_map(tmp_path):
+    # the map and the file can both be text paths, as a script gives them
+    from optodraw.hardware import catalog
+    from optodraw.inventory import save_model_look
+
+    glb = catalog.models()["table_cell_m6_25"].path("glb")
+    models = tmp_path / "models.json"
+    models.write_text(json.dumps({"AM-1": {"part": "Mirror"}}), encoding="utf-8")
+    assert save_model_look(str(models), "AM-1", str(glb)) == {"part": "Mirror", "look": "models/AM-1.glb"}
+    assert (tmp_path / "models" / "AM-1.glb").read_bytes() == glb.read_bytes()
+
+
 def test_the_model_map_names_a_parameter_the_part_does_not_have(tmp_path):
     # many parts take an unknown keyword and do nothing with it: the map does not load, and says which model and key
     # mutant: in _part_row take every key: the map loads, and the list row's lens has no warning

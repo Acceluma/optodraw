@@ -214,7 +214,7 @@ _COMPONENT_PARAM_CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
     "Shape": {"kind": Shape.KINDS},
     "FlipMirror": {"state": ("up", "down", "both")},
     "GratingCouplerArray": {"coupler_kind": ("vertical", "focused")},
-    "OpticalIOBank": {"coupler_kind": ("vertical", "focused"), "side": ("left", "right", "top", "bottom")},
+    "OpticalIOBank": {"coupler_kind": ("grating", "edge", "fiber"), "side": ("left", "right", "top", "bottom")},
     "ElectricalIOBank": {"side": ("left", "right", "top", "bottom")},
     "ChipSubstrate": {"kind": ("soi", "silicon", "sin", "inp")},
     "PCB": {"style": ("traces", "plain")},

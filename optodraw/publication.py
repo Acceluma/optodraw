@@ -236,8 +236,6 @@ def _fitted_svg(scene: Scene, options: dict[str, Any], *, width_mm: float) -> st
     """The 2D view framed on its content (labels included) and sized ``width_mm`` wide on the page, with the labels
     at ``options["font_size_pt"]`` points on the page whatever the scene's units."""
 
-    import re
-
     box, mm_per_unit, render_pt = _page_frame(scene, width_mm, float(options.get("font_size_pt", 8.0)))
     width, height = box[2] - box[0], box[3] - box[1]
     original = scene.width, scene.height
@@ -968,13 +966,11 @@ def _maybe_rasterize_svg(svg_path: Path, png_path: Path, *, dpi: int) -> tuple[P
     ``(None, reason)`` so callers can surface *why* PNG was skipped instead of
     silently dropping the requested format."""
     try:
-        from optodraw.gds.xsection.renderer_raster import rasterize_svg_to_png
-    except Exception as error:
-        return None, f"PNG raster backend unavailable ({error})"
-    try:
-        return rasterize_svg_to_png(svg_path, png_path, dpi=dpi), None
-    except ImportError:
-        return None, "PNG export needs the 'cairosvg' package — install it with: pip install cairosvg"
+        from optodraw.raster import svg_to_png
+
+        png_path.parent.mkdir(parents=True, exist_ok=True)
+        png_path.write_bytes(svg_to_png(svg_path.read_text(encoding="utf-8"), dpi=dpi))
+        return png_path, None
     except Exception as error:
         return None, f"PNG render failed: {error}"
 
@@ -1318,6 +1314,7 @@ def _attach_xsection_panel(
 
 __all__ = [
     "Panel",
+    "export_figure",
     "export_figure_bundle",
     "export_panels",
     "export_paper_figures",

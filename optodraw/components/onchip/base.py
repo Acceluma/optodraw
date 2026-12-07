@@ -562,6 +562,24 @@ class ChipComponent(Component):
             **self._stack_kwargs(),
         }
 
+    def _build_draw_variant(
+        self,
+        *,
+        drawn: tuple[str, ...] = (),
+        kept: tuple[str, ...] = (),
+        extra: dict[str, Any] | None = None,
+    ):
+        """Construct a render-local schematic variant with ``drawn`` scaled via ``_draw`` and ``kept`` copied."""
+
+        if self.render_physical:
+            return self
+        kwargs: dict[str, Any] = {name: self._draw(name, getattr(self, name)) for name in drawn}
+        for name in kept:
+            kwargs[name] = getattr(self, name)
+        if extra:
+            kwargs.update(extra)
+        return type(self)(**kwargs, **self._draw_variant_kwargs())
+
     def _stack_kwargs(self) -> dict[str, Any]:
         """The scene's foundry stack, for a part this part builds to draw: that part has no parent in the scene."""
 

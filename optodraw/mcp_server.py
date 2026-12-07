@@ -60,16 +60,30 @@ def _build_scene_from_spec(spec: dict) -> Any:
     return scene_from_spec(spec)
 
 
-def _get_available_components() -> list[dict[str, Any]]:
+def _get_available_components(
+    *,
+    category: str | None = None,
+    platform: str | None = None,
+    query: str | None = None,
+) -> list[dict[str, Any]]:
     """Return creatable components from the shared catalog (registry is source of truth)."""
     from optodraw.catalog import component_catalog
     from optodraw.registry import component_registry
 
     registry = component_registry()
+    cat_filter = category.strip().lower() if category else None
+    plat_filter = platform.strip().lower() if platform else None
+    query_filter = query.strip().lower() if query else None
     components: list[dict[str, Any]] = []
     for name, info in sorted(component_catalog().items()):
         spec = registry.get(name)
         if spec is None or not spec.creatable:
+            continue
+        if cat_filter and str(info["category"]).lower() != cat_filter:
+            continue
+        if plat_filter and str(info["platform"]).lower() != plat_filter:
+            continue
+        if query_filter and query_filter not in name.lower() and query_filter not in str(info["description"]).lower():
             continue
         components.append(
             {
@@ -287,6 +301,97 @@ def _handle_export_interactive_html(arguments: dict[str, Any]) -> str:
     return json.dumps(payload, indent=2)
 
 
+def _handle_describe_component(arguments: dict[str, Any]) -> str:
+    from optodraw.catalog import describe_component
+
+    name = arguments.get("name")
+    if not name:
+        raise ValueError("name is required")
+    return json.dumps(describe_component(str(name)), indent=2, default=str)
+
+
+def _handle_check_figure(arguments: dict[str, Any]) -> str:
+    from optodraw.app.validation import run_checks
+    from optodraw.check import check_figure
+
+    spec = arguments.get("spec")
+    if spec is None:
+        raise ValueError("spec is required")
+    scene = _build_scene_from_spec(spec)
+    preset = arguments.get("preset")
+    view = str(arguments.get("view", "both"))
+    figure_findings = check_figure(scene, preset=preset, view=view)
+    include_validation = bool(arguments.get("include_validation", True))
+    validation_issues = run_checks(scene) if include_validation else []
+    payload = {
+        "ok": not figure_findings and not any(issue.get("level") == "error" for issue in validation_issues),
+        "figure_findings": figure_findings,
+        "validation_issues": validation_issues,
+    }
+    return json.dumps(payload, indent=2)
+
+
+def _handle_export_figure(arguments: dict[str, Any]) -> str:
+    from optodraw.publication import export_figure
+
+    spec = arguments.get("spec")
+    if spec is None:
+        raise ValueError("spec is required")
+    output_path = arguments.get("output_path")
+    if not output_path:
+        raise ValueError("output_path is required")
+    resolved_output = _safe_output_path(output_path, "output_path")
+    scene = _build_scene_from_spec(spec)
+    formats = arguments.get("formats", ["svg", "png"])
+    written = export_figure(
+        scene,
+        resolved_output,
+        width_mm=float(arguments.get("width_mm", 89.0)),
+        font_size_pt=float(arguments.get("font_size_pt", 8.0)),
+        dpi=float(arguments.get("dpi", 800)),
+        formats=tuple(formats),
+    )
+    return json.dumps({"paths": {fmt: str(path) for fmt, path in written.items()}}, indent=2)
+
+
+def _handle_create_setup(arguments: dict[str, Any]) -> str:
+    spec = arguments["spec"]
+    scene = _build_scene_from_spec(spec)
+    results = [f"Created scene: {scene}"]
+    svg_file = arguments.get("output_svg")
+    if svg_file:
+        resolved_svg = _safe_output_path(svg_file, "output_svg")
+        resolved_svg.parent.mkdir(parents=True, exist_ok=True)
+        scene.render_svg(str(resolved_svg))
+        results.append(f"SVG saved to: {resolved_svg}")
+    html_file = arguments.get("output_3d")
+    if html_file:
+        resolved_html = _safe_output_path(html_file, "output_3d")
+        resolved_html.parent.mkdir(parents=True, exist_ok=True)
+        scene.render_threejs(str(resolved_html))
+        results.append(f"3D HTML saved to: {resolved_html}")
+    results.append(f"\nScene data:\n{json.dumps(scene.to_dict(), indent=2)}")
+    return "\n".join(results)
+
+
+def _handle_render_3d(arguments: dict[str, Any]) -> str:
+    spec = arguments["spec"]
+    target = _safe_output_path(
+        arguments.get("output_path") or arguments.get("filename") or "setup_3d.html",
+        "output_path",
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    scene = _build_scene_from_spec(spec)
+    scene.render_threejs(str(target))
+    return json.dumps(
+        {
+            "output_path": str(target),
+            "bytes": target.stat().st_size if target.is_file() else 0,
+        },
+        indent=2,
+    )
+
+
 def _get_available_presets() -> list[dict]:
     from optodraw import PRESETS
 
@@ -297,8 +402,68 @@ def _tool_definitions() -> list[dict[str, Any]]:
     return [
         {
             "name": "optodraw_list_components",
-            "description": "List creatable optical components and parameters from the shared catalog.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": (
+                "List creatable optical components and parameters from the shared catalog. "
+                "Supports optional category, platform, and text query filters."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string", "description": "Filter by component category (for example optics, on_chip, instruments)."},
+                    "platform": {"type": "string", "description": "Filter by platform (free_space, on_chip, mixed)."},
+                    "query": {"type": "string", "description": "Case-insensitive substring match against component name and description."},
+                },
+            },
+        },
+        {
+            "name": "optodraw_describe_component",
+            "description": "Return full parameter metadata, defaults, enum choices, and capabilities for one component.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Exact component class name (for example Mirror, OpticalIOBank, MZM)."},
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "optodraw_check_figure",
+            "description": (
+                "Audit a scene JSON spec for label overlaps, crossings, unconnected chip ports, and layout defects "
+                "using check_figure and validation checks."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "spec": {"type": "object", "description": "Scene JSON specification."},
+                    "preset": {"type": "string", "description": "Optional paper preset name (checks label size at print width)."},
+                    "view": {"type": "string", "enum": ["both", "2d", "1d"], "default": "both"},
+                    "include_validation": {"type": "boolean", "default": True},
+                },
+                "required": ["spec"],
+            },
+        },
+        {
+            "name": "optodraw_export_figure",
+            "description": (
+                "Export a publication-ready 2D figure sized to width_mm with calibrated font_size_pt in SVG, PDF, or PNG."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "spec": {"type": "object", "description": "Scene JSON specification."},
+                    "output_path": {"type": "string", "description": "Output stem path without extension."},
+                    "width_mm": {"type": "number", "default": 89.0},
+                    "font_size_pt": {"type": "number", "default": 8.0},
+                    "dpi": {"type": "number", "default": 800},
+                    "formats": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Output formats: svg, pdf, png.",
+                    },
+                },
+                "required": ["spec", "output_path"],
+            },
         },
         {
             "name": "optodraw_list_onchip_components",
@@ -500,79 +665,41 @@ def _tool_definitions() -> list[dict[str, Any]]:
     ]
 
 
+_TOOL_HANDLERS: dict[str, Any] = {
+    "optodraw_list_components": lambda args: json.dumps(
+        _get_available_components(
+            category=args.get("category"),
+            platform=args.get("platform"),
+            query=args.get("query"),
+        ),
+        indent=2,
+    ),
+    "optodraw_describe_component": _handle_describe_component,
+    "optodraw_check_figure": _handle_check_figure,
+    "optodraw_export_figure": _handle_export_figure,
+    "optodraw_list_onchip_components": lambda args: json.dumps(
+        _get_on_chip_components(
+            schematic_default=None if args.get("schematic_default") is None else bool(args["schematic_default"]),
+        ),
+        indent=2,
+    ),
+    "optodraw_list_workflows": lambda _args: json.dumps(_get_workflow_catalog(), indent=2),
+    "optodraw_list_presets": lambda _args: json.dumps(_get_available_presets(), indent=2),
+    "optodraw_create_setup": _handle_create_setup,
+    "optodraw_render_3d": _handle_render_3d,
+    "optodraw_export_xsection_bundle": _handle_export_xsection_bundle,
+    "optodraw_build_publication_bundle": _handle_build_publication_bundle,
+    "optodraw_physics_timeline_hints": _handle_physics_timeline_hints,
+    "optodraw_compile_physics_animation": _handle_compile_physics_animation,
+    "optodraw_export_interactive_html": _handle_export_interactive_html,
+}
+
+
 def dispatch_tool(name: str, arguments: dict[str, Any] | None = None) -> str:
     """Execute an MCP tool by name and return a text payload (for tests and stdio server)."""
-    arguments = arguments or {}
-
-    if name == "optodraw_list_components":
-        return json.dumps(_get_available_components(), indent=2)
-
-    if name == "optodraw_list_onchip_components":
-        schematic_default = arguments.get("schematic_default")
-        if schematic_default is not None:
-            schematic_default = bool(schematic_default)
-        return json.dumps(_get_on_chip_components(schematic_default=schematic_default), indent=2)
-
-    if name == "optodraw_list_workflows":
-        return json.dumps(_get_workflow_catalog(), indent=2)
-
-    if name == "optodraw_list_presets":
-        return json.dumps(_get_available_presets(), indent=2)
-
-    if name == "optodraw_create_setup":
-        spec = arguments["spec"]
-        scene = _build_scene_from_spec(spec)
-        results = [f"Created scene: {scene}"]
-        svg_file = arguments.get("output_svg")
-        if svg_file:
-            resolved_svg = _safe_output_path(svg_file, "output_svg")
-            resolved_svg.parent.mkdir(parents=True, exist_ok=True)
-            scene.render_svg(str(resolved_svg))
-            results.append(f"SVG saved to: {resolved_svg}")
-        html_file = arguments.get("output_3d")
-        if html_file:
-            resolved_html = _safe_output_path(html_file, "output_3d")
-            resolved_html.parent.mkdir(parents=True, exist_ok=True)
-            scene.render_threejs(str(resolved_html))
-            results.append(f"3D HTML saved to: {resolved_html}")
-        results.append(f"\nScene data:\n{json.dumps(scene.to_dict(), indent=2)}")
-        return "\n".join(results)
-
-    if name == "optodraw_render_3d":
-        spec = arguments["spec"]
-        # "filename" is the original argument; "output_path" is what every other
-        # tool here calls it, and what callers reach for. Accept both, and answer
-        # with the resolved path: a bare relative name told the caller neither
-        # where the page went nor that their argument had been ignored.
-        target = _safe_output_path(
-            arguments.get("output_path") or arguments.get("filename") or "setup_3d.html",
-            "output_path",
-        )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        scene = _build_scene_from_spec(spec)
-        scene.render_threejs(str(target))
-        return json.dumps(
-            {
-                "output_path": str(target),
-                "bytes": target.stat().st_size if target.is_file() else 0,
-            },
-            indent=2,
-        )
-
-    if name == "optodraw_export_xsection_bundle":
-        return _handle_export_xsection_bundle(arguments)
-
-    if name == "optodraw_build_publication_bundle":
-        return _handle_build_publication_bundle(arguments)
-
-    if name == "optodraw_physics_timeline_hints":
-        return _handle_physics_timeline_hints(arguments)
-
-    if name == "optodraw_compile_physics_animation":
-        return _handle_compile_physics_animation(arguments)
-
-    if name == "optodraw_export_interactive_html":
-        return _handle_export_interactive_html(arguments)
+    handler = _TOOL_HANDLERS.get(name)
+    if handler is not None:
+        return handler(arguments or {})
 
     # An unknown tool must surface as a protocol error, not a successful text
     # reply the client would read as a valid result.

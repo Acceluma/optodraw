@@ -86,17 +86,9 @@ class MZI(ChipComponent):
         )
 
     def _draw_variant(self) -> MZI:
-        if self.render_physical:
-            return self
-        return MZI(
-            coupler_length=self._draw("coupler_length", self.coupler_length),
-            coupler_width=self._draw("coupler_width", self.coupler_width),
-            arm_length=self._draw("arm_length", self.arm_length),
-            arm_gap=self._draw("arm_gap", self.arm_gap),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            taper_length=self._draw("taper_length", self.taper_length),
-            waveguide_gap=self._draw("waveguide_gap", self.waveguide_gap),
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("coupler_length", "coupler_width", "arm_length", "arm_gap",
+                   "waveguide_width", "taper_length", "waveguide_gap"),
         )
 
     def _anchor_points(self) -> dict[str, tuple[float, float]]:
@@ -475,22 +467,11 @@ class RingAssistedMZI(MZI):
         return tuple(g * scale for g in gaps)
 
     def _draw_variant(self) -> RingAssistedMZI:
-        if self.render_physical:
-            return self
-        return RingAssistedMZI(
-            rings_per_arm=self.rings_per_arm,
-            ring_radius=self._draw("ring_radius", self.ring_radius),
-            ring_gap=self._draw_ring_gaps(),
-            coupler=self.coupler,
-            with_heaters=self.with_heaters,
-            coupler_length=self._draw("coupler_length", self.coupler_length),
-            coupler_width=self._draw("coupler_width", self.coupler_width),
-            arm_length=self._draw("arm_length", self.arm_length),
-            arm_gap=self._draw("arm_gap", self.arm_gap),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            taper_length=self._draw("taper_length", self.taper_length),
-            waveguide_gap=self._draw("waveguide_gap", self.waveguide_gap),
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("ring_radius", "coupler_length", "coupler_width", "arm_length",
+                   "arm_gap", "waveguide_width", "taper_length", "waveguide_gap"),
+            kept=("rings_per_arm", "coupler", "with_heaters"),
+            extra={"ring_gap": self._draw_ring_gaps()},
         )
 
     def anim_behaviors(self) -> list[dict]:
@@ -911,22 +892,11 @@ class MZM(MZI):
         return PhysicalSpec(device_family=self.schematic_family, values=values)
 
     def _draw_variant(self) -> MZM:
-        if self.render_physical:
-            return self
-        return MZM(
-            coupler_length=self._draw("coupler_length", self.coupler_length),
-            coupler_width=self._draw("coupler_width", self.coupler_width),
-            arm_length=self._draw("arm_length", self.arm_length),
-            arm_gap=self._draw("arm_gap", self.arm_gap),
-            waveguide_width=self._draw("waveguide_width", self.waveguide_width),
-            taper_length=self._draw("taper_length", self.taper_length),
-            waveguide_gap=self._draw("waveguide_gap", self.waveguide_gap),
-            electrode_width=self._draw("metal_width", self.electrode_width),
-            electrode_length=self._draw("electrode_length", self.electrode_length),
-            drive_style=self.drive_style,
-            mechanism=self.mechanism,
-            splitter=self.splitter,
-            **self._draw_variant_kwargs(),
+        return self._build_draw_variant(
+            drawn=("coupler_length", "coupler_width", "arm_length", "arm_gap",
+                   "waveguide_width", "taper_length", "waveguide_gap", "electrode_length"),
+            kept=("drive_style", "mechanism", "splitter"),
+            extra={"electrode_width": self._draw("metal_width", self.electrode_width)},
         )
 
     def anim_behaviors(self) -> list[dict]:

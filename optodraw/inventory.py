@@ -15,7 +15,6 @@ import os
 import re
 import shutil
 import stat
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -582,26 +581,34 @@ def save_model_look(map_path: Any, model_number: str, source_file: Any) -> dict[
     data[model_number] = row
     temporary: list[str] = []
     try:
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".json", encoding="utf-8", delete=False) as new:
-            temporary.append(new.name)
+        def _new_temp(parent: Path, suffix: str = "") -> tuple[int, Path]:
+            # os.open with 0o666 lets the kernel apply the process umask atomically without mutating umask
+            for _ in range(32):
+                candidate = parent / f".tmp-{os.getpid()}-{os.urandom(6).hex()}{suffix}"
+                try:
+                    fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+                    temporary.append(str(candidate))
+                    return fd, candidate
+                except FileExistsError:
+                    continue
+            raise RuntimeError(f"Could not create a temporary file in {parent}")
+
+        new_fd, new_path = _new_temp(path.parent, ".json")
+        with os.fdopen(new_fd, "w", encoding="utf-8") as new:
             json.dump(data, new, indent=2, ensure_ascii=False)
             new.write("\n")
             new.flush()
             os.fsync(new.fileno())
-        load_models(new.name)                   # in the map's folder, so its looks are where the map's will be
+        load_models(str(new_path))              # in the map's folder, so its looks are where the map's will be
         folder = path.parent / "models"
         folder.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as kept:
-            temporary.append(kept.name)
-        shutil.copyfile(source_file, kept.name)
-        # a temporary file is for its owner alone: the map keeps the mode it had, and a new file gets the mode of any
-        # new file, so the others who share the map still read both
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(kept.name, 0o666 & ~mask)
-        os.chmod(new.name, stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o666 & ~mask)
-        os.replace(kept.name, folder / name)
-        os.replace(new.name, path)
+        kept_fd, kept_path = _new_temp(folder)
+        with os.fdopen(kept_fd, "wb") as dst, open(source_file, "rb") as src:
+            shutil.copyfileobj(src, dst)
+        if path.exists():
+            os.chmod(new_path, stat.S_IMODE(path.stat().st_mode))
+        os.replace(kept_path, folder / name)
+        os.replace(new_path, path)
     finally:
         for temp in temporary:
             Path(temp).unlink(missing_ok=True)

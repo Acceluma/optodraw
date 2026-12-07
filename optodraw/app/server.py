@@ -77,8 +77,6 @@ def create_app(
 
     if auth_token and auth_dependency is not None:
         raise ValueError("pass either auth_token or auth_dependency, not both")
-    if hosted and not auth_token and auth_dependency is None and not allow_anonymous_hosted:
-        raise ValueError("hosted mode requires auth_token or auth_dependency")
 
     app = FastAPI(title="optodraw editor", version=__version__)
 
@@ -99,18 +97,7 @@ def create_app(
                 return PlainTextResponse("The optodraw editor is local-only.", status_code=403)
         return await call_next(request)
 
-    if hosted:
-        from fastapi.middleware.cors import CORSMiddleware
-
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-
     if auth_token:
-        from fastapi import HTTPException
         from fastapi.responses import RedirectResponse
 
         auth_dependency = _token_check(auth_token)
@@ -142,31 +129,27 @@ def create_app(
     sweep_video_folders()          # the video job folders a stopped server left behind
     _fragments.sweep()             # the inset drawings no payload named for two weeks, and the oldest past the cap
 
-    if not hosted:
-        # The editor's HTML/CSS/JS are served fresh every load. Browsers — and VS
-        # Code's webview in particular — otherwise cache them aggressively, so edits
-        # appear not to take effect ("I can't see the changes"). A hosted deploy
-        # keeps normal caching (with hashed asset URLs) by leaving this off.
-        @app.middleware("http")
-        async def _no_cache_assets(request: Request, call_next):
-            response = await call_next(request)
-            if request.url.path == "/vendor/gds-lens.js":
-                return response              # pinned and versioned (?v=): it may be cached for good
-            response.headers["Cache-Control"] = "no-store, must-revalidate"
-            response.headers["Pragma"] = "no-cache"
-            for stale in ("etag", "ETag", "last-modified", "Last-Modified"):
-                if stale in response.headers:
-                    del response.headers[stale]
-            return response
+    # The editor's HTML/CSS/JS are served fresh every load. Browsers and VS
+    # Code's webview otherwise cache them aggressively, so edits appear not to
+    # take effect. Content-addressed fragments and pinned vendor scripts keep
+    # their own Cache-Control headers.
+    @app.middleware("http")
+    async def _no_cache_assets(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/vendor/gds-lens.js" or request.url.path.startswith("/api/fragment/"):
+            return response              # pinned or content-addressed: keep its Cache-Control
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        for stale in ("etag", "ETag", "last-modified", "Last-Modified"):
+            if stale in response.headers:
+                del response.headers[stale]
+        return response
 
-    if STATIC_DIR.is_dir() and not hosted:
+    if STATIC_DIR.is_dir():
         # Cache-busting: stamp every local asset URL with a token derived from the
-        # files' mtimes, and version the ES-module imports inside each .js too. This
-        # guarantees the browser fetches the current build even when it stubbornly
-        # holds a stale copy (the recurring "I can't see the changes" problem).
-        import re as _re
+        # files' mtimes, and version the ES-module imports inside each .js too.
+        import re
 
-        from fastapi import HTTPException
         from fastapi.responses import HTMLResponse, Response
 
         def _asset_token() -> str:
@@ -174,7 +157,7 @@ def create_app(
             return str(max((f.stat().st_mtime_ns for f in files), default=0))
 
         def _version_imports(src: str, token: str) -> str:
-            return _re.sub(
+            return re.sub(
                 r"""((?:from|import)\s+["']\./[\w./-]+\.js)(["'])""",
                 rf"\1?v={token}\2",
                 src,
@@ -190,16 +173,14 @@ def create_app(
 
         @app.get("/js/{fname}")
         def _serve_js(fname: str) -> Response:
-            import re as _re2
-
-            if not _re2.fullmatch(r"[A-Za-z0-9_.-]+\.js", fname):
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.js", fname):
                 raise HTTPException(status_code=404)
             path = STATIC_DIR / "js" / fname
             try:
                 if not path.resolve().is_relative_to(STATIC_DIR.resolve()):
                     raise HTTPException(status_code=404)
             except ValueError:
-                raise HTTPException(status_code=404)
+                raise HTTPException(status_code=404) from None
             if not path.is_file():
                 raise HTTPException(status_code=404)
             src = _version_imports(path.read_text(encoding="utf-8"), _asset_token())

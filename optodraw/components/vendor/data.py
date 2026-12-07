@@ -26,7 +26,7 @@ THREAD_OD = {
 }
 
 # --------------------------------------------------------------------------------------------- lenses
-# type: "pcx" (plano-convex, R1 on the curved face) or "achromat" (cemented doublet R1, R2, R3, CT1 + CT2).
+# "type": "pcx" (plano-convex, R1 on the curved face) or "achromat" (cemented doublet R1, R2, R3, CT1 + CT2).
 # Radii carry their signs: positive when the centre of curvature lies behind the surface (toward +x).
 LENSES = {
     # Edmund Optics (stock numbers), from the product pages
